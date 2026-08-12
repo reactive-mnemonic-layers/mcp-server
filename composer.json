@@ -11,7 +11,12 @@
     "license": "MIT",
     "autoload": {
         "psr-4": {
-            "AlcedoRml\\McpServer\\": "src/"
+            "Alcedo\\Rml\\McpServer\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Alcedo\\Rml\\McpServer\\Tests\\": "tests/"
         }
     },
     "authors": [

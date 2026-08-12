@@ -1,0 +1,28 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Tests\Resource;
+
+use Alcedo\Rml\McpServer\Resource\TextResourceContents;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+class TextResourceContentsTest extends TestCase
+{
+    public function testJsonSerialize(): void
+    {
+        $contents = new TextResourceContents('file:///notes.txt', 'hello', 'text/plain');
+
+        self::assertSame([
+            'uri' => 'file:///notes.txt',
+            'mimeType' => 'text/plain',
+            'text' => 'hello',
+        ], $contents->jsonSerialize());
+    }
+
+    public function testRejectsUriWithoutScheme(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new TextResourceContents('notes.txt', 'hello');
+    }
+}
