@@ -12,6 +12,12 @@ use JsonSerializable;
  */
 readonly class PromptMessage implements JsonSerializable
 {
+    /**
+     * Constructor method.
+     *
+     * @param Role $role The message's sender.
+     * @param ContentBlock $content The message's content.
+     */
     public function __construct(
         private Role $role,
         private ContentBlock $content
@@ -19,6 +25,11 @@ readonly class PromptMessage implements JsonSerializable
         // ...
     }
 
+    /**
+     * Serializes the message into its MCP wire representation.
+     *
+     * @return array
+     */
     public function jsonSerialize(): array
     {
         return [

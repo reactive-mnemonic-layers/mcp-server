@@ -10,6 +10,17 @@ use JsonSerializable;
  */
 readonly class ToolAnnotations implements JsonSerializable
 {
+    /**
+     * Constructor method.
+     *
+     * @param string|null $title A human-readable display name for the tool.
+     * @param bool|null $readOnlyHint Whether the tool does not modify its environment.
+     * @param bool|null $destructiveHint Whether the tool may perform destructive updates.
+     * @param bool|null $idempotentHint Whether repeated calls with the same arguments have no
+     *                                  additional effect.
+     * @param bool|null $openWorldHint Whether the tool interacts with an open world of external
+     *                                 entities, as opposed to a closed, well-known set.
+     */
     public function __construct(
         private ?string $title = null,
         private ?bool $readOnlyHint = null,
@@ -20,6 +31,11 @@ readonly class ToolAnnotations implements JsonSerializable
         // ...
     }
 
+    /**
+     * Serializes the annotations into their MCP wire representation, omitting unset fields.
+     *
+     * @return array
+     */
     public function jsonSerialize(): array
     {
         $return = [];

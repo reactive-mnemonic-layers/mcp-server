@@ -8,6 +8,13 @@ namespace Alcedo\Rml\McpServer;
  */
 enum Role: string
 {
+    /**
+     * The end user interacting with the client.
+     */
     case User = 'user';
+
+    /**
+     * The model behind the client.
+     */
     case Assistant = 'assistant';
 }

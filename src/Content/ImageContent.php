@@ -13,6 +13,15 @@ use InvalidArgumentException;
  */
 readonly class ImageContent implements ContentBlock
 {
+    /**
+     * Constructor method.
+     *
+     * @param string $data The base64-encoded image data.
+     * @param string $mimeType The image's MIME type, e.g. "image/png".
+     * @param Annotations|null $annotations Optional hints describing how the content should be used.
+     *
+     * @throws InvalidArgumentException If the data is not base64-encoded or the mime type is invalid.
+     */
     public function __construct(
         private string $data,
         private string $mimeType,
@@ -22,6 +31,15 @@ readonly class ImageContent implements ContentBlock
         $this->validateMimeType($this->mimeType);
     }
 
+    /**
+     * Validates that the data is base64-encoded.
+     *
+     * @param string $data The data to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the data is not base64-encoded.
+     */
     private function validateData(string $data): void
     {
         if ($data === '' || base64_decode($data, true) === false) {
@@ -29,6 +47,15 @@ readonly class ImageContent implements ContentBlock
         }
     }
 
+    /**
+     * Validates that the mime type is a well-formed "image/..." media type.
+     *
+     * @param string $mimeType The mime type to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the mime type is invalid.
+     */
     private function validateMimeType(string $mimeType): void
     {
         if (!preg_match('/^image\/[-\w.+]+$/i', $mimeType)) {
@@ -36,11 +63,21 @@ readonly class ImageContent implements ContentBlock
         }
     }
 
+    /**
+     * The MCP content type discriminator.
+     *
+     * @return string
+     */
     public function type(): string
     {
         return 'image';
     }
 
+    /**
+     * Serializes the content into its MCP wire representation, omitting unset optional fields.
+     *
+     * @return array
+     */
     public function jsonSerialize(): array
     {
         $return = ['type' => $this->type(), 'data' => $this->data, 'mimeType' => $this->mimeType];

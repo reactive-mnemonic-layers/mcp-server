@@ -14,6 +14,16 @@ use JsonSerializable;
  */
 readonly class Icon implements JsonSerializable
 {
+    /**
+     * Constructor method.
+     *
+     * @param string $src The icon's source; must be an http(s) URL or a data URI.
+     * @param string|null $mimeType The icon's MIME type, e.g. "image/png".
+     * @param array $sizes The sizes the icon is available in, e.g. ["48x48"].
+     * @param string|null $theme The theme the icon is designed for, e.g. "light" or "dark".
+     *
+     * @throws InvalidArgumentException If the source is not a valid http(s) URL or data URI.
+     */
     public function __construct(
         private string $src,
         private ?string $mimeType = null,
@@ -23,6 +33,15 @@ readonly class Icon implements JsonSerializable
         $this->validateSrc($this->src);
     }
 
+    /**
+     * Validates that the given source is an http(s) URL or a data URI.
+     *
+     * @param string $src The source to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the source is invalid.
+     */
     private function validateSrc(string $src): void
     {
         $regex = '/^(http(s?):\/\/|data:).*/i';
@@ -31,6 +50,11 @@ readonly class Icon implements JsonSerializable
         }
     }
 
+    /**
+     * Serializes the icon into its MCP wire representation, omitting unset optional fields.
+     *
+     * @return array
+     */
     public function jsonSerialize(): array
     {
         $return = ['src' => $this->src];

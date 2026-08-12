@@ -17,6 +17,18 @@ use InvalidArgumentException;
 #[Attribute(Attribute::TARGET_METHOD)]
 final readonly class Prompt
 {
+    /**
+     * Constructor method.
+     *
+     * @param string $name The prompt's programmatic identifier, exposed to the client.
+     * @param string|null $title A human-readable display name for the prompt.
+     * @param string|null $description A human-readable description of what the prompt does.
+     * @param PromptArgument[] $arguments The arguments the prompt template accepts.
+     * @param Icon[] $icons Icons representing the prompt.
+     *
+     * @throws InvalidArgumentException If the name is invalid, an argument is not a PromptArgument
+     *                                  instance, or an icon is not an Icon instance.
+     */
     public function __construct(
         public string $name,
         public ?string $title = null,
@@ -29,6 +41,15 @@ final readonly class Prompt
         $this->validateIcons($this->icons);
     }
 
+    /**
+     * Validates that the name matches the pattern expected by function-calling APIs.
+     *
+     * @param string $name The name to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the name is invalid.
+     */
     private function validateName(string $name): void
     {
         if (!preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
@@ -36,6 +57,15 @@ final readonly class Prompt
         }
     }
 
+    /**
+     * Validates that every argument is a PromptArgument instance.
+     *
+     * @param PromptArgument[] $arguments The arguments to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If an argument is not a PromptArgument instance.
+     */
     private function validateArguments(array $arguments): void
     {
         foreach ($arguments as $argument) {
@@ -45,6 +75,15 @@ final readonly class Prompt
         }
     }
 
+    /**
+     * Validates that every icon is an Icon instance.
+     *
+     * @param Icon[] $icons The icons to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If an icon is not an Icon instance.
+     */
     private function validateIcons(array $icons): void
     {
         foreach ($icons as $icon) {

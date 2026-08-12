@@ -13,6 +13,8 @@ interface ContentBlock extends JsonSerializable
     /**
      * The MCP content type discriminator, e.g. "text", "image", "audio",
      * "resource" or "resource_link".
+     *
+     * @return string
      */
     public function type(): string;
 }

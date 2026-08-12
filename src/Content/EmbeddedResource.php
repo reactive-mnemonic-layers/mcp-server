@@ -11,6 +11,12 @@ use Alcedo\Rml\McpServer\Resource\ResourceContents;
  */
 readonly class EmbeddedResource implements ContentBlock
 {
+    /**
+     * Constructor method.
+     *
+     * @param ResourceContents $resource The embedded resource's contents.
+     * @param Annotations|null $annotations Optional hints describing how the content should be used.
+     */
     public function __construct(
         private ResourceContents $resource,
         private ?Annotations $annotations = null
@@ -18,11 +24,21 @@ readonly class EmbeddedResource implements ContentBlock
         // ...
     }
 
+    /**
+     * The MCP content type discriminator.
+     *
+     * @return string
+     */
     public function type(): string
     {
         return 'resource';
     }
 
+    /**
+     * Serializes the content into its MCP wire representation, omitting unset optional fields.
+     *
+     * @return array
+     */
     public function jsonSerialize(): array
     {
         $return = ['type' => $this->type(), 'resource' => $this->resource];

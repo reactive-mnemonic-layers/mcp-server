@@ -14,6 +14,20 @@ use InvalidArgumentException;
  */
 readonly class ResourceLink implements ContentBlock
 {
+    /**
+     * Constructor method.
+     *
+     * @param string $uri The linked resource's uri; must include a scheme.
+     * @param string $name A programmatic identifier for the linked resource.
+     * @param string|null $title A human-readable display name for the linked resource.
+     * @param string|null $description A human-readable description of the linked resource's contents.
+     * @param string|null $mimeType The MIME type of the linked resource's contents, if known.
+     * @param int|null $size The size of the linked resource's contents in bytes, if known.
+     * @param Annotations|null $annotations Optional hints describing how the content should be used.
+     *
+     * @throws InvalidArgumentException If the uri has no scheme, the name is empty, or the size
+     *                                  is negative.
+     */
     public function __construct(
         private string $uri,
         private string $name,
@@ -28,6 +42,15 @@ readonly class ResourceLink implements ContentBlock
         $this->validateSize($this->size);
     }
 
+    /**
+     * Validates that the uri includes a scheme.
+     *
+     * @param string $uri The uri to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the uri has no scheme.
+     */
     private function validateUri(string $uri): void
     {
         if (!preg_match('/^[a-zA-Z][a-zA-Z0-9+.\-]*:/', $uri)) {
@@ -35,6 +58,15 @@ readonly class ResourceLink implements ContentBlock
         }
     }
 
+    /**
+     * Validates that the name is not empty.
+     *
+     * @param string $name The name to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the name is empty.
+     */
     private function validateName(string $name): void
     {
         if (trim($name) === '') {
@@ -42,6 +74,15 @@ readonly class ResourceLink implements ContentBlock
         }
     }
 
+    /**
+     * Validates that the size, when given, is not negative.
+     *
+     * @param int|null $size The size to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the size is negative.
+     */
     private function validateSize(?int $size): void
     {
         if ($size !== null && $size < 0) {
@@ -49,11 +90,21 @@ readonly class ResourceLink implements ContentBlock
         }
     }
 
+    /**
+     * The MCP content type discriminator.
+     *
+     * @return string
+     */
     public function type(): string
     {
         return 'resource_link';
     }
 
+    /**
+     * Serializes the content into its MCP wire representation, omitting unset optional fields.
+     *
+     * @return array
+     */
     public function jsonSerialize(): array
     {
         $return = ['type' => $this->type(), 'uri' => $this->uri, 'name' => $this->name];

@@ -13,6 +13,16 @@ use JsonSerializable;
  */
 readonly class PromptArgument implements JsonSerializable
 {
+    /**
+     * Constructor method.
+     *
+     * @param string $name The argument's programmatic identifier.
+     * @param string|null $title A human-readable display name for the argument.
+     * @param string|null $description A human-readable description of the argument.
+     * @param bool $required Whether the argument must be supplied when the prompt is requested.
+     *
+     * @throws InvalidArgumentException If the name is empty.
+     */
     public function __construct(
         private string $name,
         private ?string $title = null,
@@ -22,6 +32,15 @@ readonly class PromptArgument implements JsonSerializable
         $this->validateName($this->name);
     }
 
+    /**
+     * Validates that the name is not empty.
+     *
+     * @param string $name The name to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the name is empty.
+     */
     private function validateName(string $name): void
     {
         if (trim($name) === '') {
@@ -29,6 +48,11 @@ readonly class PromptArgument implements JsonSerializable
         }
     }
 
+    /**
+     * Serializes the argument into its MCP wire representation, omitting unset optional fields.
+     *
+     * @return array
+     */
     public function jsonSerialize(): array
     {
         $return = ['name' => $this->name];

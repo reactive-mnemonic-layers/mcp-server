@@ -11,6 +11,15 @@ use InvalidArgumentException;
  */
 readonly class BlobResourceContents extends ResourceContents
 {
+    /**
+     * Constructor method.
+     *
+     * @param string $uri The resource's uri; must include a scheme.
+     * @param string $blob The resource's base64-encoded binary contents.
+     * @param string|null $mimeType The MIME type of the resource's contents, if known.
+     *
+     * @throws InvalidArgumentException If the blob is not base64-encoded.
+     */
     public function __construct(
         string $uri,
         private string $blob,
@@ -20,6 +29,15 @@ readonly class BlobResourceContents extends ResourceContents
         $this->validateBlob($this->blob);
     }
 
+    /**
+     * Validates that the blob is base64-encoded.
+     *
+     * @param string $blob The blob to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the blob is not base64-encoded.
+     */
     private function validateBlob(string $blob): void
     {
         if ($blob === '' || base64_decode($blob, true) === false) {
@@ -27,6 +45,11 @@ readonly class BlobResourceContents extends ResourceContents
         }
     }
 
+    /**
+     * Serializes the resource contents into their MCP wire representation.
+     *
+     * @return array
+     */
     public function jsonSerialize(): array
     {
         return array_merge($this->baseFields(), ['blob' => $this->blob]);

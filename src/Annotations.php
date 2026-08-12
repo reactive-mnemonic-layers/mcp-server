@@ -18,7 +18,14 @@ use JsonSerializable;
 readonly class Annotations implements JsonSerializable
 {
     /**
-     * @param Role[] $audience
+     * Constructor method.
+     *
+     * @param Role[] $audience The intended recipient(s) of the annotated content.
+     * @param float|null $priority The importance of the annotated content, from 0.0 (least) to 1.0 (most).
+     * @param string|null $lastModified The ISO 8601 date-time the annotated content was last modified.
+     *
+     * @throws InvalidArgumentException If audience contains a non-Role entry, priority is out of range,
+     *                                  or lastModified is not a parseable date-time string.
      */
     public function __construct(
         private array $audience = [],
@@ -30,6 +37,15 @@ readonly class Annotations implements JsonSerializable
         $this->validateLastModified($this->lastModified);
     }
 
+    /**
+     * Validates that every audience entry is a Role instance.
+     *
+     * @param Role[] $audience The audience to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If an entry is not a Role instance.
+     */
     private function validateAudience(array $audience): void
     {
         foreach ($audience as $role) {
@@ -39,6 +55,15 @@ readonly class Annotations implements JsonSerializable
         }
     }
 
+    /**
+     * Validates that the priority, when given, is within the 0.0-1.0 range.
+     *
+     * @param float|null $priority The priority to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the priority is out of range.
+     */
     private function validatePriority(?float $priority): void
     {
         if ($priority !== null && ($priority < 0.0 || $priority > 1.0)) {
@@ -46,6 +71,15 @@ readonly class Annotations implements JsonSerializable
         }
     }
 
+    /**
+     * Validates that lastModified, when given, is a parseable date-time string.
+     *
+     * @param string|null $lastModified The date-time string to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the date-time string cannot be parsed.
+     */
     private function validateLastModified(?string $lastModified): void
     {
         if ($lastModified === null) {
@@ -59,6 +93,11 @@ readonly class Annotations implements JsonSerializable
         }
     }
 
+    /**
+     * Serializes the annotations into their MCP wire representation, omitting unset fields.
+     *
+     * @return array
+     */
     public function jsonSerialize(): array
     {
         $return = [];
