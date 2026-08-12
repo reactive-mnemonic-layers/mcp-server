@@ -14,6 +14,11 @@
             "Alcedo\\Rml\\McpServer\\": "src/"
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "Alcedo\\Rml\\McpServer\\Tests\\": "tests/"
+        }
+    },
     "authors": [
         {
             "name": "Kiril Savchev",

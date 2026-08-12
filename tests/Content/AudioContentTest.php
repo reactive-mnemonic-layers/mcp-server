@@ -1,0 +1,35 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Tests\Content;
+
+use Alcedo\Rml\McpServer\Content\AudioContent;
+use InvalidArgumentException;
+use PHPUnit\Framework\TestCase;
+
+class AudioContentTest extends TestCase
+{
+    public function testJsonSerialize(): void
+    {
+        $content = new AudioContent(base64_encode('binary'), 'audio/mpeg');
+
+        self::assertSame([
+            'type' => 'audio',
+            'data' => base64_encode('binary'),
+            'mimeType' => 'audio/mpeg',
+        ], $content->jsonSerialize());
+    }
+
+    public function testRejectsNonBase64Data(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new AudioContent('not base64!!', 'audio/mpeg');
+    }
+
+    public function testRejectsNonAudioMimeType(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        new AudioContent(base64_encode('binary'), 'image/png');
+    }
+}
