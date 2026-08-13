@@ -3,7 +3,8 @@
     "description": "MCP server implementation",
     "type": "library",
     "require": {
-        "alcedo-rml/json-rpc-server": "^2.2"
+        "alcedo-rml/json-rpc-server": "^2.2",
+        "psr/log": "^3.0"
     },
     "require-dev": {
         "phpunit/phpunit": "^13.3"
