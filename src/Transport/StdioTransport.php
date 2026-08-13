@@ -12,8 +12,19 @@ use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 
+/**
+ * Transport that reads newline-delimited JSON-RPC requests from an input
+ * stream and writes responses to an output stream (e.g. STDIN/STDOUT).
+ */
 class StdioTransport extends BaseTransport
 {
+    /**
+     * Creates a new STDIO transport.
+     *
+     * @param resource $inputStream Readable stream resource the JSON-RPC request is read from.
+     * @param resource $outputStream Writable stream resource the JSON-RPC response is written to.
+     * @param LoggerInterface $logger Logger used to record transport activity.
+     */
     public function __construct(
         private $inputStream,
         private $outputStream,
@@ -23,6 +34,14 @@ class StdioTransport extends BaseTransport
         parent::__construct($logger);
     }
 
+    /**
+     * Reads all available lines from the input stream and decodes them into
+     * a single request or a batch request.
+     *
+     * @return Request|BatchRequest
+     *
+     * @throws InputReadFailedException When the input stream is invalid or no valid input was read.
+     */
     public function readInput(): Request|BatchRequest
     {
         if (!is_resource($this->inputStream)) {
@@ -54,6 +73,15 @@ class StdioTransport extends BaseTransport
         throw new InputReadFailedException('Input is empty');
     }
 
+    /**
+     * Encodes the JSON-RPC response and writes it to the output stream.
+     *
+     * @param Response|BatchResponse $response The response that must be sent to the output
+     *
+     * @return int Bytes, written to output
+     *
+     * @throws OutputWriteFailedException When the output stream is invalid, the response cannot be encoded, or the write fails.
+     */
     public function writeOutput(Response|BatchResponse $response): int
     {
         if (!is_resource($this->outputStream)) {

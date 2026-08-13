@@ -9,6 +9,10 @@ use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 
+/**
+ * Defines the contract for reading MCP JSON-RPC requests from, and writing
+ * responses to, a transport-specific channel (e.g. STDIO, HTTP).
+ */
 interface TransportInterface
 {
     /**
