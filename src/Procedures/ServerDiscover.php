@@ -2,17 +2,19 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
+use Alcedo\Rml\McpServer\Repository\ServerRepository;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Exception\ProtocolVersionException;
 
 readonly class ServerDiscover
 {
-    public function __construct(private Server $server)
+    public function __construct(private ServerRepository $serverRepository)
     {
         // ...
     }
 
     /**
+     * @param string $name
      * @param string $protocolVersion
      * @param array $clientInfo
      *
@@ -20,15 +22,19 @@ readonly class ServerDiscover
      *
      * @throws ProtocolVersionException
      */
-    public function __invoke(string $protocolVersion, array $clientInfo)
+    public function __invoke(string $name, string $protocolVersion, array $clientInfo)
     {
-        if (!$this->server->supportsVersion($protocolVersion)) {
+        $server = $this->serverRepository->findByName($name);
+        if (!$server) {
+            throw new \InvalidArgumentException('Server with name "'. $name .'" not found', 404);
+        }
+        if (!$server->supportsVersion($protocolVersion)) {
             throw ProtocolVersionException::withProtocolVersions(
-                $this->server->supportedVersions(),
+                $server->supportedVersions(),
                 $protocolVersion
             );
         }
 
-        return $this->server;
+        return $server;
     }
 }

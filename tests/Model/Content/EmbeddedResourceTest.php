@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests\Content;
+namespace Alcedo\Rml\McpServer\Tests\Model\Content;
 
 use Alcedo\Rml\McpServer\Model\Content\EmbeddedResource;
 use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;

@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests;
+namespace Alcedo\Rml\McpServer\Tests\Model;
 
 use Alcedo\Rml\McpServer\Model\Icon;
 use InvalidArgumentException;

@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests\Resource;
+namespace Alcedo\Rml\McpServer\Tests\Model\Resource;
 
 use Alcedo\Rml\McpServer\Model\Resource\BlobResourceContents;
 use InvalidArgumentException;

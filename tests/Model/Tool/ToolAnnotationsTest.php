@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests\Tool;
+namespace Alcedo\Rml\McpServer\Tests\Model\Tool;
 
 use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
 use PHPUnit\Framework\TestCase;

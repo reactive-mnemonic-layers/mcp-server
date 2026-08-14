@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Model\Content;
 
-use Alcedo\Rml\McpServer\Annotations;
-use Alcedo\Rml\McpServer\Resource\ResourceContents;
+use Alcedo\Rml\McpServer\Model\Annotations;
+use Alcedo\Rml\McpServer\Model\Resource\ResourceContents;
 
 /**
  * The contents of a resource, embedded as content, as defined by the

@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model\Prompt;
 
-use Alcedo\Rml\McpServer\Content\ContentBlock;
+use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Role;
 use JsonSerializable;
 

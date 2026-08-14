@@ -1,6 +1,6 @@
 <?php
 
-namespace Exception;
+namespace Alcedo\Rml\McpServer\Exception;
 
 class ProcedureException extends \Exception
 {

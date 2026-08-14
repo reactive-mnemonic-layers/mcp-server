@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model\Content;
 
-use Alcedo\Rml\McpServer\Annotations;
+use Alcedo\Rml\McpServer\Model\Annotations;
 use InvalidArgumentException;
 
 /**

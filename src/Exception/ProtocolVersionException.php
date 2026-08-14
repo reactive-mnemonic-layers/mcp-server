@@ -2,8 +2,6 @@
 
 namespace Alcedo\Rml\McpServer\Exception;
 
-use Exception\ProcedureException;
-
 class ProtocolVersionException extends ProcedureException
 {
     private const ERROR_CODE = -32022;

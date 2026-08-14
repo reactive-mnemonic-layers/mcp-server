@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests\Prompt;
+namespace Alcedo\Rml\McpServer\Tests\Model\Prompt;
 
 use Alcedo\Rml\McpServer\Model\Prompt\PromptArgument;
 use InvalidArgumentException;

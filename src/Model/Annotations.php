@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model;
 
+use Alcedo\Rml\McpServer\Role;
 use DateTimeImmutable;
 use Exception;
 use InvalidArgumentException;
