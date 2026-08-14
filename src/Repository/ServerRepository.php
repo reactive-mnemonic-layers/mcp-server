@@ -6,5 +6,5 @@ use Alcedo\Rml\McpServer\Model\Server;
 
 interface ServerRepository
 {
-    public function findByName(string $name, string $protocol = ''): ?Server;
+    public function findByName(string $name, string $version = ''): ?Server;
 }

@@ -8,16 +8,16 @@
     "packages": [
         {
             "name": "alcedo-rml/json-rpc-server",
-            "version": "v2.2.0",
+            "version": "v2.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/reactive-mnemonic-layers/json-rpc-server.git",
-                "reference": "8f75f3e97ebf55a3c77f373ebdf85f71907aba26"
+                "reference": "4ea6e365abb6afacdbc2223f96e5dd7fb76929ec"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/reactive-mnemonic-layers/json-rpc-server/zipball/8f75f3e97ebf55a3c77f373ebdf85f71907aba26",
-                "reference": "8f75f3e97ebf55a3c77f373ebdf85f71907aba26",
+                "url": "https://api.github.com/repos/reactive-mnemonic-layers/json-rpc-server/zipball/4ea6e365abb6afacdbc2223f96e5dd7fb76929ec",
+                "reference": "4ea6e365abb6afacdbc2223f96e5dd7fb76929ec",
                 "shasum": ""
             },
             "require": {
@@ -51,9 +51,9 @@
             "description": "JSON-RPC server for executing functions remotely.",
             "support": {
                 "issues": "https://github.com/reactive-mnemonic-layers/json-rpc-server/issues",
-                "source": "https://github.com/reactive-mnemonic-layers/json-rpc-server/tree/v2.2.0"
+                "source": "https://github.com/reactive-mnemonic-layers/json-rpc-server/tree/v2.3.0"
             },
-            "time": "2026-08-02T14:04:48+00:00"
+            "time": "2026-08-14T13:54:32+00:00"
         },
         {
             "name": "psr/container",
