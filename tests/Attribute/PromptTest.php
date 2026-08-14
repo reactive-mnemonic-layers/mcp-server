@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Attribute;
 
-use Alcedo\Rml\McpServer\Attribute\Prompt;
-use Alcedo\Rml\McpServer\Prompt\PromptArgument;
+use Alcedo\Rml\McpServer\Model\Attribute\Prompt;
+use Alcedo\Rml\McpServer\Model\Prompt\PromptArgument;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

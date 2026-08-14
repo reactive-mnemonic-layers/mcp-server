@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Resource;
+namespace Alcedo\Rml\McpServer\Model\Resource;
 
 /**
  * The text contents of a resource, as defined by the MCP specification.

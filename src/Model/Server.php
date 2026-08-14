@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer;
+namespace Alcedo\Rml\McpServer\Model;
 
 readonly class Server implements \JsonSerializable
 {
@@ -12,11 +12,10 @@ readonly class Server implements \JsonSerializable
         private array $supportedVersions = [],
         private array $capabilities = [],
         private string $instructions = '',
-        int $ttlMs = 0,
-        string $cacheScope = 'public',
+        protected int $ttlMs = 0,
+        protected string $cacheScope = 'public',
     ) {
-        $this->ttlMs = $ttlMs;
-        $this->cacheScope = $cacheScope;
+        // ...
     }
 
     public function jsonSerialize(): mixed

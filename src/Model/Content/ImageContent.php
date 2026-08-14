@@ -1,23 +1,23 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Content;
+namespace Alcedo\Rml\McpServer\Model\Content;
 
 use Alcedo\Rml\McpServer\Annotations;
 use InvalidArgumentException;
 
 /**
- * An audio content block, as defined by the MCP specification.
+ * An image content block, as defined by the MCP specification.
  *
  * The constructor validates that the data is base64-encoded and that the
- * mime type is a well-formed "audio/..." media type.
+ * mime type is a well-formed "image/..." media type.
  */
-readonly class AudioContent implements ContentBlock
+readonly class ImageContent implements ContentBlock
 {
     /**
      * Constructor method.
      *
-     * @param string $data The base64-encoded audio data.
-     * @param string $mimeType The audio's MIME type, e.g. "audio/mpeg".
+     * @param string $data The base64-encoded image data.
+     * @param string $mimeType The image's MIME type, e.g. "image/png".
      * @param Annotations|null $annotations Optional hints describing how the content should be used.
      *
      * @throws InvalidArgumentException If the data is not base64-encoded or the mime type is invalid.
@@ -43,12 +43,12 @@ readonly class AudioContent implements ContentBlock
     private function validateData(string $data): void
     {
         if ($data === '' || base64_decode($data, true) === false) {
-            throw new InvalidArgumentException('Audio data must be base64-encoded');
+            throw new InvalidArgumentException('Image data must be base64-encoded');
         }
     }
 
     /**
-     * Validates that the mime type is a well-formed "audio/..." media type.
+     * Validates that the mime type is a well-formed "image/..." media type.
      *
      * @param string $mimeType The mime type to validate.
      *
@@ -58,8 +58,8 @@ readonly class AudioContent implements ContentBlock
      */
     private function validateMimeType(string $mimeType): void
     {
-        if (!preg_match('/^audio\/[-\w.+]+$/i', $mimeType)) {
-            throw new InvalidArgumentException('Invalid audio mime type');
+        if (!preg_match('/^image\/[-\w.+]+$/i', $mimeType)) {
+            throw new InvalidArgumentException('Invalid image mime type');
         }
     }
 
@@ -70,7 +70,7 @@ readonly class AudioContent implements ContentBlock
      */
     public function type(): string
     {
-        return 'audio';
+        return 'image';
     }
 
     /**

@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Resource;
+namespace Alcedo\Rml\McpServer\Model\Resource;
 
 use InvalidArgumentException;
 

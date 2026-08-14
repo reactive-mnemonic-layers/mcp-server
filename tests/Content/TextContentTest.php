@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Content;
 
-use Alcedo\Rml\McpServer\Annotations;
-use Alcedo\Rml\McpServer\Content\TextContent;
+use Alcedo\Rml\McpServer\Model\Annotations;
+use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use PHPUnit\Framework\TestCase;
 
 class TextContentTest extends TestCase

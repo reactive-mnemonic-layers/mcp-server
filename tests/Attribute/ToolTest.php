@@ -2,9 +2,9 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Attribute;
 
-use Alcedo\Rml\McpServer\Attribute\Tool;
-use Alcedo\Rml\McpServer\Icon;
-use Alcedo\Rml\McpServer\Tool\ToolAnnotations;
+use Alcedo\Rml\McpServer\Model\Attribute\Tool;
+use Alcedo\Rml\McpServer\Model\Icon;
+use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;

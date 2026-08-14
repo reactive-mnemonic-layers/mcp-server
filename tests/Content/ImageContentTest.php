@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Content;
 
-use Alcedo\Rml\McpServer\Content\ImageContent;
+use Alcedo\Rml\McpServer\Model\Content\ImageContent;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

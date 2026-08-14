@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Attribute;
 
-use Alcedo\Rml\McpServer\Attribute\ResourceTemplate;
+use Alcedo\Rml\McpServer\Model\Attribute\ResourceTemplate;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

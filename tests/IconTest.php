@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests;
 
-use Alcedo\Rml\McpServer\Icon;
+use Alcedo\Rml\McpServer\Model\Icon;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

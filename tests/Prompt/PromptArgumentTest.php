@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Prompt;
 
-use Alcedo\Rml\McpServer\Prompt\PromptArgument;
+use Alcedo\Rml\McpServer\Model\Prompt\PromptArgument;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

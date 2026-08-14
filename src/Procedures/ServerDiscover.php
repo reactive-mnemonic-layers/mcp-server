@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
-use Alcedo\Rml\McpServer\Server;
-use Exception\ProtocolVersionException;
+use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Exception\ProtocolVersionException;
 
 readonly class ServerDiscover
 {
@@ -12,17 +12,21 @@ readonly class ServerDiscover
         // ...
     }
 
+    /**
+     * @param string $protocolVersion
+     * @param array $clientInfo
+     *
+     * @return Server
+     *
+     * @throws ProtocolVersionException
+     */
     public function __invoke(string $protocolVersion, array $clientInfo)
     {
         if (!$this->server->supportsVersion($protocolVersion)) {
-            $message = 'The server does not support the version of the protocol. ' . PHP_EOL;
-            $message .= 'The supported versions are: %s';
-
-            throw new ProtocolVersionException(sprintf(
-                $message,
-                $protocolVersion,
-                implode(', ', $this->server->supportedVersions())
-            ));
+            throw ProtocolVersionException::withProtocolVersions(
+                $this->server->supportedVersions(),
+                $protocolVersion
+            );
         }
 
         return $this->server;

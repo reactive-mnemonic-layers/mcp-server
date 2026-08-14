@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tool;
+namespace Alcedo\Rml\McpServer\Model\Tool;
 
 use JsonSerializable;
 

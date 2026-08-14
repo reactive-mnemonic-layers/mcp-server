@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Resource;
 
-use Alcedo\Rml\McpServer\Resource\BlobResourceContents;
+use Alcedo\Rml\McpServer\Model\Resource\BlobResourceContents;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

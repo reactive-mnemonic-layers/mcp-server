@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Content;
 
-use Alcedo\Rml\McpServer\Content\ResourceLink;
+use Alcedo\Rml\McpServer\Model\Content\ResourceLink;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

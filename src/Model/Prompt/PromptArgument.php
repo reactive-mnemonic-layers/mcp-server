@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Prompt;
+namespace Alcedo\Rml\McpServer\Model\Prompt;
 
 use InvalidArgumentException;
 use JsonSerializable;

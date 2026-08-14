@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Resource;
 
-use Alcedo\Rml\McpServer\Resource\TextResourceContents;
+use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

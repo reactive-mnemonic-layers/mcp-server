@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests;
 
-use Alcedo\Rml\McpServer\Annotations;
+use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Role;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;

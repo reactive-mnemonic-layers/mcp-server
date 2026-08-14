@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Content;
 
-use Alcedo\Rml\McpServer\Content\AudioContent;
+use Alcedo\Rml\McpServer\Model\Content\AudioContent;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 

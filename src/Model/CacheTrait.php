@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer;
+namespace Alcedo\Rml\McpServer\Model;
 
 trait CacheTrait
 {

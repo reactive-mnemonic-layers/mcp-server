@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Tool;
 
-use Alcedo\Rml\McpServer\Tool\ToolAnnotations;
+use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
 use PHPUnit\Framework\TestCase;
 
 class ToolAnnotationsTest extends TestCase

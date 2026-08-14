@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Content;
 
-use Alcedo\Rml\McpServer\Content\EmbeddedResource;
-use Alcedo\Rml\McpServer\Resource\TextResourceContents;
+use Alcedo\Rml\McpServer\Model\Content\EmbeddedResource;
+use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
 use PHPUnit\Framework\TestCase;
 
 class EmbeddedResourceTest extends TestCase
