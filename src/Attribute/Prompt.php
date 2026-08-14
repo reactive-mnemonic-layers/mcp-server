@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Attribute;
 
-use Alcedo\Rml\McpServer\Icon;
-use Alcedo\Rml\McpServer\Prompt\PromptArgument;
+use Alcedo\Rml\McpServer\Model\Icon;
+use Alcedo\Rml\McpServer\Model\Prompt\PromptArgument;
 use Attribute;
 use InvalidArgumentException;
 

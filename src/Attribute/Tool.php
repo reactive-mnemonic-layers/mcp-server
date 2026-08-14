@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Attribute;
 
-use Alcedo\Rml\McpServer\Icon;
-use Alcedo\Rml\McpServer\Tool\ToolAnnotations;
+use Alcedo\Rml\McpServer\Model\Icon;
+use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
 use Attribute;
 use InvalidArgumentException;
 
