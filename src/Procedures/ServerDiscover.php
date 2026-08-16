@@ -4,7 +4,6 @@ namespace Alcedo\Rml\McpServer\Procedures;
 
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
-use Alcedo\Rml\JsonRpc\Factory\ErrorFactory;
 use Alcedo\Rml\McpServer\Repository\ServerRepository;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Exception\ProtocolVersionException;
@@ -33,7 +32,7 @@ readonly class ServerDiscover
             throw new \InvalidArgumentException('Server with name "'. $name .'" not found', 404);
         }
         if (!$server->supportsVersion($params['protocolVersion'])) {
-            throw ProtocolVersionException::withProtocolVersions(
+            throw ProtocolVersionException::requestedVersionNotSupported(
                 $server->supportedVersions(),
                 $params['protocolVersion']
             );

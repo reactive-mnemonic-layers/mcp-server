@@ -5,7 +5,8 @@ require_once __DIR__ . '/../vendor/autoload.php';
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\DTO\Error;
-use Alcedo\Rml\McpServer\McpServer;
+use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
+use Alcedo\Rml\JsonRpc\Server;
 use Alcedo\Rml\McpServer\Model\Server as ServerModel;
 use Alcedo\Rml\McpServer\Procedures\ServerDiscover;
 use Alcedo\Rml\McpServer\Transport\StdioTransport;
@@ -39,7 +40,7 @@ class ServerRepository implements ServerRepositoryInterface
     }
 }
 
-$server = new McpServer(new class implements ContainerInterface
+$server = new Server(new RequestFactory(), new class implements ContainerInterface
 {
     private array $procedures = [
         'server/discover' => ServerDiscover::class
