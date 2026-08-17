@@ -25,14 +25,19 @@ class HttpTransport extends BaseTransport
      *
      * @param RequestInterface $request The PSR-7 request whose body carries the JSON-RPC payload.
      * @param ResponseInterface $response The PSR-7 response whose body will receive the JSON-RPC payload.
-     * @param LoggerInterface $logger Logger used to record transport activity.
+     * @param LoggerInterface?null $logger Optional logger used to record transport activity.
      */
     public function __construct(
         private readonly RequestInterface $request,
-        private readonly ResponseInterface $response,
-        LoggerInterface $logger
+        private ResponseInterface $response,
+        ?LoggerInterface $logger = null
     ) {
         parent::__construct($logger);
+    }
+
+    public function updateResponse(ResponseInterface $response): void
+    {
+        $this->response = $response;
     }
 
     /**
@@ -53,7 +58,15 @@ class HttpTransport extends BaseTransport
         }
         $factory = new RequestFactory();
 
-        return $factory->fromArray($body);
+        $request = $factory->fromArray($body);
+        if ($request instanceof Response && $request->isError()) {
+            $message = 'Error occurred when reading the request: ' . $request->error()->message();
+            $this->log($message, LogLevel::ERROR);
+
+            throw new InputReadFailedException($message, previous: $request->error()->originalException());
+        }
+
+        return $request;
     }
 
     /**

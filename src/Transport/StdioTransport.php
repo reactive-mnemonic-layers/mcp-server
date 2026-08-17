@@ -23,12 +23,12 @@ class StdioTransport extends BaseTransport
      *
      * @param resource $inputStream Readable stream resource the JSON-RPC request is read from.
      * @param resource $outputStream Writable stream resource the JSON-RPC response is written to.
-     * @param LoggerInterface $logger Logger used to record transport activity.
+     * @param LoggerInterface|null $logger Optional logger used to record transport activity.
      */
     public function __construct(
         private $inputStream,
         private $outputStream,
-        LoggerInterface $logger
+        ?LoggerInterface $logger = null
     )
     {
         parent::__construct($logger);

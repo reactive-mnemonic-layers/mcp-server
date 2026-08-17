@@ -20,7 +20,7 @@ readonly class Server implements \JsonSerializable
 
     public function jsonSerialize(): mixed
     {
-        return array_filter([
+        $return = array_filter([
             'supportedVersions' => $this->supportedVersions(),
             'capabilities' => $this->capabilities(),
             '_meta' => [
@@ -33,6 +33,11 @@ readonly class Server implements \JsonSerializable
             'ttlMs' => $this->ttlMs(),
             'cacheScope' => $this->cacheScope(),
         ], fn ($el) => !empty($el));
+        if (!array_key_exists('ttlMs', $return) && array_key_exists('cacheScope', $return)) {
+            unset($return['cacheScope']);
+        }
+
+        return $return;
     }
 
     public function supportsVersion(string $version): bool
