@@ -19,28 +19,31 @@ $input = $psrFactory->createStreamFromResource(fopen('php://input', 'r'));
 $request = $psrFactory->createServerRequest($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'])
     ->withBody($input);
 $response  = $psrFactory->createResponse()->withHeader('Content-Type', 'application/json');
-$transport = new HttpTransport($request, $response, new NullLogger());
+$transport = new HttpTransport();
 
 try {
-    $rpcRequest = $transport->readInput();
+    $rpcRequest = $transport->readInput($request);
     $rpcResponse = $server->execute($rpcRequest);
     if ($rpcResponse->isError()) {
         $error = $rpcResponse->error();
         $code = $error->code();
         $originalException = $error->originalException();
         if ($code >= ErrorCodes::SERVER_ERROR_START && $code <= ErrorCodes::SERVER_ERROR_END && $originalException instanceof ProcedureException) {
-            $transport->updateResponse($response = $response->withStatus($originalException->getHttpCode()));
+            $response = $response->withStatus($originalException->getHttpCode());
         }
     }
     if (!$rpcResponse->isNotification()) {
-        $transport->writeOutput($rpcResponse);
+        $transport->writeOutput($rpcResponse, $response);
     }
 } catch (\Throwable $exception) {
     if (!$rpcRequest->isNotification()) {
-        $transport->writeOutput(new Response(
-            error: new Error($exception->getCode(), $exception->getMessage()),
-            id: $rpcRequest->id()
-        ));
+        $transport->writeOutput(
+            new Response(
+                error: new Error($exception->getCode(), $exception->getMessage()),
+                id: $rpcRequest->id()
+            ),
+            $response
+        );
     }
 }
 

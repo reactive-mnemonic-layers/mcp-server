@@ -37,7 +37,7 @@ class HttpTransportTest extends TestCase
         $this->response = $this->createMock(ResponseInterface::class);
         $this->outputStream = $this->createMock(StreamInterface::class);
         $this->logger = $this->createMock(LoggerInterface::class);
-        $this->transport = new HttpTransport($this->request, $this->response, $this->logger);
+        $this->transport = new HttpTransport($this->logger);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -57,7 +57,7 @@ class HttpTransportTest extends TestCase
 
         $this->expectException(InputReadFailedException::class);
         $this->expectExceptionMessageIs('Cannot parse request body: Syntax error');
-        $this->transport->readInput();
+        $this->transport->readInput($this->request);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -75,7 +75,7 @@ class HttpTransportTest extends TestCase
         $this->logger->expects($this->never())
             ->method('log');
 
-        $result = $this->transport->readInput();
+        $result = $this->transport->readInput($this->request);
         $this->assertEquals($request, $result);
     }
 
@@ -96,7 +96,7 @@ class HttpTransportTest extends TestCase
             ->with(LogLevel::ERROR, $message);
         $this->expectException(OutputWriteFailedException::class);
         $this->expectExceptionMessageIs($message);
-        $this->transport->writeOutput(new Response());
+        $this->transport->writeOutput(new Response(), $this->response);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -120,7 +120,7 @@ class HttpTransportTest extends TestCase
             ->with(LogLevel::ERROR, $message);
         $this->expectException(OutputWriteFailedException::class);
         $this->expectExceptionMessageIs($message);
-        $this->transport->writeOutput(new Response());
+        $this->transport->writeOutput(new Response(), $this->response);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -159,7 +159,7 @@ class HttpTransportTest extends TestCase
             ->method('log')
             ->with(LogLevel::DEBUG, sprintf('Successfully write %d bytes', $bytes));
 
-        $outputBytes = $this->transport->writeOutput($response);
+        $outputBytes = $this->transport->writeOutput($response, $this->response);
 
         $this->assertEquals($bytes, $outputBytes);
     }

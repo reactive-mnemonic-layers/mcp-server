@@ -20,21 +20,6 @@ use Psr\Log\LogLevel;
  */
 class HttpTransport extends BaseTransport
 {
-    /**
-     * Creates a new HTTP transport.
-     *
-     * @param RequestInterface $request The PSR-7 request whose body carries the JSON-RPC payload.
-     * @param ResponseInterface $response The PSR-7 response whose body will receive the JSON-RPC payload.
-     * @param LoggerInterface?null $logger Optional logger used to record transport activity.
-     */
-    public function __construct(
-        private readonly RequestInterface $request,
-        private ResponseInterface $response,
-        ?LoggerInterface $logger = null
-    ) {
-        parent::__construct($logger);
-    }
-
     public function updateResponse(ResponseInterface $response): void
     {
         $this->response = $response;
@@ -43,13 +28,21 @@ class HttpTransport extends BaseTransport
     /**
      * Reads and decodes the JSON-RPC request from the HTTP request body.
      *
+     * @param mixed $input
      * @return Request|BatchRequest
      *
      * @throws InputReadFailedException When the request body is not valid JSON.
+     * @throws \InvalidArgumentException
      */
-    public function readInput(): Request|BatchRequest
+    public function readInput(mixed $input): Request|BatchRequest
     {
-        $body = json_decode($this->request->getBody()->getContents(), true);
+        if (!($input instanceof RequestInterface)) {
+            $message = 'The input must be an instance of ' . RequestInterface::class;
+            $this->log($message, LogLevel::ERROR);
+
+            throw new \InvalidArgumentException($message);
+        }
+        $body = json_decode($input->getBody()->getContents(), true);
         if (json_last_error()) {
             $message = 'Cannot parse request body: ' . json_last_error_msg();
             $this->log($message, LogLevel::ERROR);
@@ -72,15 +65,22 @@ class HttpTransport extends BaseTransport
     /**
      * Encodes the JSON-RPC response and writes it to the HTTP response body.
      *
-     * @param Response|BatchResponse $response The response that must be sent to the output
+     * @param Response $response The response that must be sent to the output
+     * @param mixed $output
      *
      * @return int Bytes, written to output
      *
      * @throws OutputWriteFailedException When the response body is not writable, is not empty, or the write fails.
      */
-    public function writeOutput(Response|BatchResponse $response): int
+    public function writeOutput(Response $response, mixed $output): int
     {
-        $body = $this->response->getBody();
+        if (!$output instanceof ResponseInterface) {
+            $message = 'Output is not a valid response object';
+            $this->log($message, LogLevel::ERROR);
+
+            throw new \InvalidArgumentException($message);
+        }
+        $body = $output->getBody();
         if (!$body->isWritable()) {
             $message = 'Output is not writable';
             $this->log($message, LogLevel::ERROR);
@@ -96,8 +96,7 @@ class HttpTransport extends BaseTransport
         if ($body->isSeekable() && $body->tell()) {
             $body->rewind();
         }
-        $output = json_encode($response);
-        $bytes = $body->write($output);
+        $bytes = $body->write(json_encode($response));
         $this->log(sprintf('Successfully write %d bytes', $bytes));
 
         return $bytes;

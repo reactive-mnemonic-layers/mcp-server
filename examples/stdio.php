@@ -12,12 +12,15 @@ require_once 'server.php';
 
 /** @var Server $server */
 
-$transport = new StdioTransport(STDIN, STDOUT, new NullLogger());
+$transport = new StdioTransport();
 
 try {
-    $request = $transport->readInput();
+    $request = $transport->readInput(STDIN);
     $response = $server->execute($request);
-    $transport->writeOutput($response);
+    $transport->writeOutput($response, STDOUT);
 } catch (\Throwable $exception) {
-    $transport->writeOutput(new Response(error: new Error($exception->getCode(), $exception->getMessage())));
+    $transport->writeOutput(
+        new Response(error: new Error($exception->getCode(), $exception->getMessage())),
+        STDOUT
+    );
 }

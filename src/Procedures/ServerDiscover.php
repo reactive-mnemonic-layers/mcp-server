@@ -6,7 +6,7 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Repository\ServerRepository;
 use Alcedo\Rml\McpServer\Model\Server;
-use Alcedo\Rml\McpServer\Exception\ProtocolVersionException;
+use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 
 readonly class ServerDiscover
 {
@@ -20,10 +20,10 @@ readonly class ServerDiscover
      *
      * @return Server
      *
-     * @throws ProtocolVersionException
+     * @throws UnsupportedProtocolVersionError
      * @throws ErrorException
      */
-    public function __invoke(array $_meta)
+    public function __invoke(array $_meta): Server
     {
         $name = 'server-discover';
         $params = $this->transformMeta($_meta);
@@ -32,7 +32,7 @@ readonly class ServerDiscover
             throw new \InvalidArgumentException('Server with name "'. $name .'" not found', 404);
         }
         if (!$server->supportsVersion($params['protocolVersion'])) {
-            throw ProtocolVersionException::requestedVersionNotSupported(
+            throw UnsupportedProtocolVersionError::requestedVersionNotSupported(
                 $server->supportedVersions(),
                 $params['protocolVersion']
             );

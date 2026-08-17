@@ -18,7 +18,6 @@ class ServerTest extends TestCase
                     'version' => '1.0.0',
                 ],
             ],
-            'cacheScope' => 'public',
         ], $server->jsonSerialize());
     }
 
