@@ -29,10 +29,15 @@ class HttpTransport extends BaseTransport
      */
     public function __construct(
         private readonly RequestInterface $request,
-        private readonly ResponseInterface $response,
+        private ResponseInterface $response,
         ?LoggerInterface $logger = null
     ) {
         parent::__construct($logger);
+    }
+
+    public function updateResponse(ResponseInterface $response): void
+    {
+        $this->response = $response;
     }
 
     /**
