@@ -8,7 +8,7 @@ class ProcedureException extends \Exception
         string $message,
         int $code = 0,
         protected array $data = [],
-        protected int $httpCode = 400
+        protected int $httpCode = 200
     ) {
         parent::__construct($message, $code);
     }

@@ -21,10 +21,10 @@ class ServerDiscoverTest extends TestCase
 
     public function testInvokeReturnsServerWhenVersionIsSupported(): void
     {
-        $server = new Server('server-discover', '1.0.0', ['2026-01-01', '2026-06-01']);
+        $server = new Server('default', '1.0.0', ['2026-01-01', '2026-06-01']);
         $this->serverRepository->expects(self::once())
             ->method('findByName')
-            ->with('server-discover')
+            ->with('default')
             ->willReturn($server);
 
         $discover = new ServerDiscover($this->serverRepository);
@@ -41,13 +41,13 @@ class ServerDiscoverTest extends TestCase
     {
         $this->serverRepository->expects(self::once())
             ->method('findByName')
-            ->with('server-discover')
+            ->with('default')
             ->willReturn(null);
 
         $discover = new ServerDiscover($this->serverRepository);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessageIs('Server with name "server-discover" not found');
+        $this->expectExceptionMessageIs('Server with name "default" not found');
         $this->expectExceptionCode(404);
 
         $discover([
@@ -58,10 +58,10 @@ class ServerDiscoverTest extends TestCase
 
     public function testInvokeThrowsWhenVersionIsNotSupported(): void
     {
-        $server = new Server('server-discover', '1.0.0', ['2026-01-01', '2026-06-28']);
+        $server = new Server('default', '1.0.0', ['2026-01-01', '2026-06-28']);
         $this->serverRepository->expects(self::once())
             ->method('findByName')
-            ->with('server-discover')
+            ->with('default')
             ->willReturn($server);
 
         $discover = new ServerDiscover($this->serverRepository);
@@ -77,17 +77,17 @@ class ServerDiscoverTest extends TestCase
             self::assertSame(-32022, $exception->getCode());
             self::assertSame([
                 'supported' => ['2026-01-01', '2026-06-28'],
-                'request' => '2025-11-01',
+                'requested' => '2025-11-01',
             ], $exception->getData());
         }
     }
 
     public function testInvokeThrowsWhenServerSupportsNoVersions(): void
     {
-        $server = new Server('server-discover', '1.0.0');
+        $server = new Server('default', '1.0.0');
         $this->serverRepository->expects(self::once())
             ->method('findByName')
-            ->with('server-discover')
+            ->with('default')
             ->willReturn($server);
 
         $discover = new ServerDiscover($this->serverRepository);

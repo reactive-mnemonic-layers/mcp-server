@@ -7,7 +7,7 @@ readonly class Server implements \JsonSerializable
     use CacheTrait;
 
     public function __construct(
-        private string $serverName,
+        private string $name,
         private string $serverVersion,
         private array $supportedVersions = [],
         private array $capabilities = [],
@@ -62,7 +62,7 @@ readonly class Server implements \JsonSerializable
 
     public function serverName(): string
     {
-        return $this->serverName;
+        return $this->name;
     }
 
     public function serverVersion(): string

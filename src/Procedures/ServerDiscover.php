@@ -23,9 +23,8 @@ readonly class ServerDiscover
      * @throws UnsupportedProtocolVersionError
      * @throws ErrorException
      */
-    public function __invoke(array $_meta): Server
+    public function __invoke(array $_meta, string $name = 'default'): Server
     {
-        $name = 'server-discover';
         $params = $this->transformMeta($_meta);
         $server = $this->serverRepository->findByName($name);
         if (!$server) {

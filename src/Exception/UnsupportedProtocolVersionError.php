@@ -10,7 +10,7 @@ class UnsupportedProtocolVersionError extends ProcedureException
     {
         return new self('Unsupported protocol version', self::ERROR_CODE, [
             'supported' => $supported,
-            'request' => $requested,
+            'requested' => $requested,
         ]);
     }
 }
