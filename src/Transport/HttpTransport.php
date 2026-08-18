@@ -3,7 +3,6 @@
 namespace Alcedo\Rml\McpServer\Transport;
 
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
-use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
@@ -55,11 +54,6 @@ class HttpTransport extends BaseTransport
         ];
     }
 
-    public function updateResponse(ResponseInterface $response): void
-    {
-        $this->response = $response;
-    }
-
     /**
      * Checks that the request satisfies every precondition required before
      * it can be handed off for JSON-RPC processing (e.g. HTTP method,
@@ -88,7 +82,6 @@ class HttpTransport extends BaseTransport
      * @return Request|BatchRequest
      *
      * @throws InputReadFailedException When the request body is not valid JSON.
-     * @throws \InvalidArgumentException
      */
     public function readInput(mixed $input): Request|BatchRequest
     {
@@ -96,7 +89,7 @@ class HttpTransport extends BaseTransport
             $message = 'The input must be an instance of ' . RequestInterface::class;
             $this->log($message, LogLevel::ERROR);
 
-            throw new \InvalidArgumentException($message);
+            throw new InputReadFailedException($message);
         }
         $body = json_decode($input->getBody()->getContents(), true);
         if (json_last_error()) {
@@ -134,7 +127,7 @@ class HttpTransport extends BaseTransport
             $message = 'Output is not a valid response object';
             $this->log($message, LogLevel::ERROR);
 
-            throw new \InvalidArgumentException($message);
+            throw new OutputWriteFailedException($message);
         }
         $body = $output->getBody();
         if (!$body->isWritable()) {

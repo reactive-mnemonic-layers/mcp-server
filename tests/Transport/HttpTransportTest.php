@@ -12,7 +12,6 @@ use Alcedo\Rml\McpServer\Exception\UnsupportedContentTypeException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedHttpMethodException;
 use Alcedo\Rml\McpServer\Transport\HttpTransport;
 use Alcedo\Rml\McpServer\Transport\Validation\RequestValidatorInterface;
-use InvalidArgumentException;
 use Nyholm\Psr7\Request as HttpRequest;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -94,7 +93,7 @@ class HttpTransportTest extends TestCase
             ->method('log')
             ->with(LogLevel::ERROR, $message);
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(InputReadFailedException::class);
         $this->expectExceptionMessageIs($message);
         $this->transport->readInput('not-a-request');
     }
@@ -213,7 +212,7 @@ class HttpTransportTest extends TestCase
             ->method('log')
             ->with(LogLevel::ERROR, $message);
 
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(OutputWriteFailedException::class);
         $this->expectExceptionMessageIs($message);
         $this->transport->writeOutput(new Response(), 'not-a-response');
     }
