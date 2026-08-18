@@ -9,6 +9,11 @@ use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
+use Alcedo\Rml\McpServer\Exception\ProcedureException;
+use Alcedo\Rml\McpServer\Transport\Validation\AcceptHeaderValidator;
+use Alcedo\Rml\McpServer\Transport\Validation\ContentTypeValidator;
+use Alcedo\Rml\McpServer\Transport\Validation\HttpMethodValidator;
+use Alcedo\Rml\McpServer\Transport\Validation\RequestValidatorInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -20,9 +25,60 @@ use Psr\Log\LogLevel;
  */
 class HttpTransport extends BaseTransport
 {
+    /**
+     * @var RequestValidatorInterface[]
+     */
+    private readonly array $validators;
+
+    /**
+     * @param LoggerInterface|null $logger Optional logger used to record transport activity.
+     * @param RequestValidatorInterface[]|null $validators Preconditions a request must satisfy before
+     *                                                      JSON-RPC processing. Defaults to the standard
+     *                                                      HTTP method, Content-Type and Accept checks.
+     */
+    public function __construct(?LoggerInterface $logger = null, ?array $validators = null)
+    {
+        parent::__construct($logger);
+
+        $this->validators = $validators ?? self::defaultValidators();
+    }
+
+    /**
+     * @return RequestValidatorInterface[]
+     */
+    private static function defaultValidators(): array
+    {
+        return [
+            new HttpMethodValidator(),
+            new ContentTypeValidator(),
+            new AcceptHeaderValidator(),
+        ];
+    }
+
     public function updateResponse(ResponseInterface $response): void
     {
         $this->response = $response;
+    }
+
+    /**
+     * Checks that the request satisfies every precondition required before
+     * it can be handed off for JSON-RPC processing (e.g. HTTP method,
+     * Content-Type, Accept).
+     *
+     * @throws ProcedureException When a precondition is not satisfied. The concrete exception carries
+     *                            the HTTP status code that should be returned to the client.
+     */
+    public function validateRequest(RequestInterface $request): void
+    {
+        try {
+            foreach ($this->validators as $validator) {
+                $validator->validate($request);
+            }
+        } catch (ProcedureException $exception) {
+            $this->log($exception->getMessage(), LogLevel::ERROR);
+
+            throw $exception;
+        }
     }
 
     /**
