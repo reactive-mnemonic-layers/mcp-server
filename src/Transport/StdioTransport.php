@@ -62,14 +62,14 @@ class StdioTransport extends BaseTransport
     /**
      * Encodes the JSON-RPC response and writes it to the output stream.
      *
-     * @param Response $response The response that must be sent to the output
+     * @param BatchResponse|Response $response The response that must be sent to the output
      * @param mixed $output
      *
      * @return int Bytes, written to output
      *
      * @throws OutputWriteFailedException When the output stream is invalid, the response cannot be encoded, or the write fails.
      */
-    public function writeOutput(Response $response, mixed $output): int
+    public function writeOutput(Response|BatchResponse $response, mixed $output): int
     {
         if (!is_resource($output)) {
             $message = 'Output stream is invalid';

@@ -28,12 +28,12 @@ interface TransportInterface
     /**
      * Write the response of the called MCP procedure to the output
      *
-     * @param Response $response The response that must be sent to the output
+     * @param BatchResponse|Response $response The response that must be sent to the output
      * @param mixed $output
      *
      * @return int Bytes, written to output
      *
      * @throws OutputWriteFailedException The output can't be written
      */
-    public function writeOutput(Response $response, mixed $output): int;
+    public function writeOutput(Response|BatchResponse $response, mixed $output): int;
 }

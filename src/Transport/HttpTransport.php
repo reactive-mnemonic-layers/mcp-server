@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Transport;
 
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
+use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
@@ -114,14 +115,14 @@ class HttpTransport extends BaseTransport
     /**
      * Encodes the JSON-RPC response and writes it to the HTTP response body.
      *
-     * @param Response $response The response that must be sent to the output
+     * @param BatchResponse|Response $response The response that must be sent to the output
      * @param mixed $output
      *
      * @return int Bytes, written to output
      *
      * @throws OutputWriteFailedException When the response body is not writable, is not empty, or the write fails.
      */
-    public function writeOutput(Response $response, mixed $output): int
+    public function writeOutput(Response|BatchResponse $response, mixed $output): int
     {
         if (!$output instanceof ResponseInterface) {
             $message = 'Output is not a valid response object';
