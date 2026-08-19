@@ -28,7 +28,7 @@ class StdioTransportTest extends TestCase
         $this->input = fopen('php://memory', 'w+');
         $this->output = fopen('php://temp', 'w+');
         $this->logger = $this->createMock(LoggerInterface::class);
-        $this->transport = new StdioTransport($this->input, $this->output, $this->logger);
+        $this->transport = new StdioTransport($this->logger);
     }
 
     public function testReadInvalidInputStream(): void
@@ -37,7 +37,7 @@ class StdioTransportTest extends TestCase
         fclose($this->input);
         $this->expectException(InputReadFailedException::class);
         $this->expectExceptionMessageIs('Input stream is invalid');
-        $this->transport->readInput();
+        $this->transport->readInput($this->input);
     }
 
     public function testReadEmptyInput(): void
@@ -46,7 +46,7 @@ class StdioTransportTest extends TestCase
         $this->logger->expects($this->never())->method('log');
         $this->expectException(InputReadFailedException::class);
         $this->expectExceptionMessageIs('Input is empty');
-        $this->transport->readInput();
+        $this->transport->readInput($this->input);
     }
 
     public function testReadInvalidJsonInput(): void
@@ -58,7 +58,7 @@ class StdioTransportTest extends TestCase
             ->with(LogLevel::ERROR, 'Invalid JSON: Syntax error');
         $this->expectException(InputReadFailedException::class);
         $this->expectExceptionMessageIs('Input is empty');
-        $this->transport->readInput();
+        $this->transport->readInput($this->input);
     }
 
     public function testReadValidInputRequest(): void
@@ -70,7 +70,7 @@ class StdioTransportTest extends TestCase
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::DEBUG, 'Bytes read from input: ' . strlen($inputString)+2);
-        $request = $this->transport->readInput();
+        $request = $this->transport->readInput($this->input);
         $this->assertInstanceOf(Request::class, $request);
         $this->assertJsonStringEqualsJsonString($inputString, json_encode($request));
     }
@@ -87,7 +87,7 @@ class StdioTransportTest extends TestCase
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::DEBUG, 'Bytes read from input: ' . strlen($inputString)+2);
-        $request = $this->transport->readInput();
+        $request = $this->transport->readInput($this->input);
         $this->assertInstanceOf(BatchRequest::class, $request);
         $this->assertJsonStringEqualsJsonString(json_encode($jsonRequest), json_encode($request));
     }
@@ -100,7 +100,7 @@ class StdioTransportTest extends TestCase
         fclose($this->output);
         $this->expectException(OutputWriteFailedException::class);
         $this->expectExceptionMessageIs('Output stream is invalid');
-        $this->transport->writeOutput(new Response());
+        $this->transport->writeOutput(new Response(), $this->output);
     }
 
     public function testWriteInvalidJsonOutput(): void
@@ -114,7 +114,7 @@ class StdioTransportTest extends TestCase
             ->with(LogLevel::ERROR, 'Cannot serialize output to JSON: Inf and NaN cannot be JSON encoded');
         $this->expectException(OutputWriteFailedException::class);
         $this->expectExceptionMessageIs('Cannot serialize output to JSON: Inf and NaN cannot be JSON encoded');
-        $this->transport->writeOutput($response);
+        $this->transport->writeOutput($response, $this->output);
     }
 
     public function testWriteErrorToStream(): void
@@ -124,10 +124,10 @@ class StdioTransportTest extends TestCase
             ->with(LogLevel::ERROR, 'Cannot write to output stream');
         fclose($this->output);
         $this->output = fopen('php://temp', 'r');
-        $this->transport = new StdioTransport($this->input, $this->output, $this->logger);
+        $this->transport = new StdioTransport($this->logger);
         $this->expectException(OutputWriteFailedException::class);
         $this->expectExceptionMessageIs('Cannot write to output stream');
-        $this->transport->writeOutput(new Response());
+        $this->transport->writeOutput(new Response(), $this->output);
     }
 
     public function testWriteToOutputSuccessfully(): void
@@ -139,7 +139,7 @@ class StdioTransportTest extends TestCase
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::DEBUG, sprintf('Successfully write %d bytes', $length));
-        $bytes = $this->transport->writeOutput($response);
+        $bytes = $this->transport->writeOutput($response, $this->output);
         $this->assertEquals($length, $bytes);
     }
 

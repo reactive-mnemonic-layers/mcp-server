@@ -19,52 +19,38 @@ use Psr\Log\LogLevel;
 class StdioTransport extends BaseTransport
 {
     /**
-     * Creates a new STDIO transport.
-     *
-     * @param resource $inputStream Readable stream resource the JSON-RPC request is read from.
-     * @param resource $outputStream Writable stream resource the JSON-RPC response is written to.
-     * @param LoggerInterface|null $logger Optional logger used to record transport activity.
-     */
-    public function __construct(
-        private $inputStream,
-        private $outputStream,
-        ?LoggerInterface $logger = null
-    )
-    {
-        parent::__construct($logger);
-    }
-
-    /**
      * Reads all available lines from the input stream and decodes them into
      * a single request or a batch request.
+     *
+     * @param mixed $input
      *
      * @return Request|BatchRequest
      *
      * @throws InputReadFailedException When the input stream is invalid or no valid input was read.
      */
-    public function readInput(): Request|BatchRequest
+    public function readInput(mixed $input): Request|BatchRequest
     {
-        if (!is_resource($this->inputStream)) {
+        if (!is_resource($input)) {
             throw new InputReadFailedException('Input stream is invalid');
         }
 
-        $input = [];
-        while (($line = fgets($this->inputStream)) !== false) {
+        $lines = [];
+        while (($line = fgets($input)) !== false) {
             $line = trim($line, PHP_EOL);
             $json = json_decode($line, true);
             if (json_last_error() !== JSON_ERROR_NONE) {
                 $this->log('Invalid JSON: ' . json_last_error_msg(), LogLevel::ERROR);
             } else {
-                $input[] = $json;
+                $lines[] = $json;
             }
         }
-        if ($input) {
-            $this->log('Bytes read from input: ' . strlen(json_encode($input)));
+        if ($lines) {
+            $this->log('Bytes read from input: ' . strlen(json_encode($lines)));
             $factory = new RequestFactory();
-            if (count($input) === 1) {
-                $request = $factory->fromArray($input[0]);
+            if (count($lines) === 1) {
+                $request = $factory->fromArray($lines[0]);
             } else {
-                $request = $factory->fromArray($input);
+                $request = $factory->fromArray($lines);
             }
 
             return $request;
@@ -76,15 +62,16 @@ class StdioTransport extends BaseTransport
     /**
      * Encodes the JSON-RPC response and writes it to the output stream.
      *
-     * @param Response|BatchResponse $response The response that must be sent to the output
+     * @param BatchResponse|Response $response The response that must be sent to the output
+     * @param mixed $output
      *
      * @return int Bytes, written to output
      *
      * @throws OutputWriteFailedException When the output stream is invalid, the response cannot be encoded, or the write fails.
      */
-    public function writeOutput(Response|BatchResponse $response): int
+    public function writeOutput(Response|BatchResponse $response, mixed $output): int
     {
-        if (!is_resource($this->outputStream)) {
+        if (!is_resource($output)) {
             $message = 'Output stream is invalid';
             $this->log($message, LogLevel::ERROR);
 
@@ -99,7 +86,7 @@ class StdioTransport extends BaseTransport
             throw new OutputWriteFailedException($message);
         }
 
-        $bytes = fwrite($this->outputStream, $outputToWrite);
+        $bytes = fwrite($output, $outputToWrite);
         if ($bytes === false) {
             $message = 'Cannot write to output stream';
             $this->log($message, LogLevel::ERROR);

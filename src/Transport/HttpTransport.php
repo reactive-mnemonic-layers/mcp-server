@@ -9,6 +9,11 @@ use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
+use Alcedo\Rml\McpServer\Exception\ProcedureException;
+use Alcedo\Rml\McpServer\Transport\Validation\AcceptHeaderValidator;
+use Alcedo\Rml\McpServer\Transport\Validation\ContentTypeValidator;
+use Alcedo\Rml\McpServer\Transport\Validation\HttpMethodValidator;
+use Alcedo\Rml\McpServer\Transport\Validation\RequestValidatorInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -21,35 +26,73 @@ use Psr\Log\LogLevel;
 class HttpTransport extends BaseTransport
 {
     /**
-     * Creates a new HTTP transport.
-     *
-     * @param RequestInterface $request The PSR-7 request whose body carries the JSON-RPC payload.
-     * @param ResponseInterface $response The PSR-7 response whose body will receive the JSON-RPC payload.
-     * @param LoggerInterface?null $logger Optional logger used to record transport activity.
+     * @var RequestValidatorInterface[]
      */
-    public function __construct(
-        private readonly RequestInterface $request,
-        private ResponseInterface $response,
-        ?LoggerInterface $logger = null
-    ) {
+    private readonly array $validators;
+
+    /**
+     * @param LoggerInterface|null $logger Optional logger used to record transport activity.
+     * @param RequestValidatorInterface[]|null $validators Preconditions a request must satisfy before
+     *                                                      JSON-RPC processing. Defaults to the standard
+     *                                                      HTTP method, Content-Type and Accept checks.
+     */
+    public function __construct(?LoggerInterface $logger = null, ?array $validators = null)
+    {
         parent::__construct($logger);
+
+        $this->validators = $validators ?? self::defaultValidators();
     }
 
-    public function updateResponse(ResponseInterface $response): void
+    /**
+     * @return RequestValidatorInterface[]
+     */
+    private static function defaultValidators(): array
     {
-        $this->response = $response;
+        return [
+            new HttpMethodValidator(),
+            new ContentTypeValidator(),
+            new AcceptHeaderValidator(),
+        ];
+    }
+
+    /**
+     * Checks that the request satisfies every precondition required before
+     * it can be handed off for JSON-RPC processing (e.g. HTTP method,
+     * Content-Type, Accept).
+     *
+     * @throws ProcedureException When a precondition is not satisfied. The concrete exception carries
+     *                            the HTTP status code that should be returned to the client.
+     */
+    public function validateRequest(RequestInterface $request): void
+    {
+        try {
+            foreach ($this->validators as $validator) {
+                $validator->validate($request);
+            }
+        } catch (ProcedureException $exception) {
+            $this->log($exception->getMessage(), LogLevel::ERROR);
+
+            throw $exception;
+        }
     }
 
     /**
      * Reads and decodes the JSON-RPC request from the HTTP request body.
      *
+     * @param mixed $input
      * @return Request|BatchRequest
      *
      * @throws InputReadFailedException When the request body is not valid JSON.
      */
-    public function readInput(): Request|BatchRequest
+    public function readInput(mixed $input): Request|BatchRequest
     {
-        $body = json_decode($this->request->getBody()->getContents(), true);
+        if (!($input instanceof RequestInterface)) {
+            $message = 'The input must be an instance of ' . RequestInterface::class;
+            $this->log($message, LogLevel::ERROR);
+
+            throw new InputReadFailedException($message);
+        }
+        $body = json_decode($input->getBody()->getContents(), true);
         if (json_last_error()) {
             $message = 'Cannot parse request body: ' . json_last_error_msg();
             $this->log($message, LogLevel::ERROR);
@@ -72,15 +115,22 @@ class HttpTransport extends BaseTransport
     /**
      * Encodes the JSON-RPC response and writes it to the HTTP response body.
      *
-     * @param Response|BatchResponse $response The response that must be sent to the output
+     * @param BatchResponse|Response $response The response that must be sent to the output
+     * @param mixed $output
      *
      * @return int Bytes, written to output
      *
      * @throws OutputWriteFailedException When the response body is not writable, is not empty, or the write fails.
      */
-    public function writeOutput(Response|BatchResponse $response): int
+    public function writeOutput(Response|BatchResponse $response, mixed $output): int
     {
-        $body = $this->response->getBody();
+        if (!$output instanceof ResponseInterface) {
+            $message = 'Output is not a valid response object';
+            $this->log($message, LogLevel::ERROR);
+
+            throw new OutputWriteFailedException($message);
+        }
+        $body = $output->getBody();
         if (!$body->isWritable()) {
             $message = 'Output is not writable';
             $this->log($message, LogLevel::ERROR);
@@ -96,8 +146,7 @@ class HttpTransport extends BaseTransport
         if ($body->isSeekable() && $body->tell()) {
             $body->rewind();
         }
-        $output = json_encode($response);
-        $bytes = $body->write($output);
+        $bytes = $body->write(json_encode($response));
         $this->log(sprintf('Successfully write %d bytes', $bytes));
 
         return $bytes;

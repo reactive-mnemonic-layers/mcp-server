@@ -18,14 +18,13 @@ class ServerTest extends TestCase
                     'version' => '1.0.0',
                 ],
             ],
-            'cacheScope' => 'public',
         ], $server->jsonSerialize());
     }
 
     public function testJsonSerializeIncludesGivenFields(): void
     {
         $server = new Server(
-            serverName: 'test-server',
+            name: 'test-server',
             serverVersion: '1.0.0',
             supportedVersions: ['2026-01-01', '2026-06-01'],
             capabilities: ['tools' => ['listChanged' => true]],

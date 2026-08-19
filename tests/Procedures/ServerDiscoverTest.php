@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
-use Alcedo\Rml\McpServer\Exception\ProtocolVersionException;
+use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ServerDiscover;
 use Alcedo\Rml\McpServer\Repository\ServerRepository;
@@ -21,15 +21,18 @@ class ServerDiscoverTest extends TestCase
 
     public function testInvokeReturnsServerWhenVersionIsSupported(): void
     {
-        $server = new Server('test-server', '1.0.0', ['2026-01-01', '2026-06-01']);
+        $server = new Server('default', '1.0.0', ['2026-01-01', '2026-06-01']);
         $this->serverRepository->expects(self::once())
             ->method('findByName')
-            ->with('test-server')
+            ->with('default')
             ->willReturn($server);
 
         $discover = new ServerDiscover($this->serverRepository);
 
-        $result = $discover('test-server', '2026-06-01', ['name' => 'test-client', 'version' => '1.0.0']);
+        $result = $discover([
+            'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+            'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+        ]);
 
         self::assertSame($server, $result);
     }
@@ -38,53 +41,62 @@ class ServerDiscoverTest extends TestCase
     {
         $this->serverRepository->expects(self::once())
             ->method('findByName')
-            ->with('missing-server')
+            ->with('default')
             ->willReturn(null);
 
         $discover = new ServerDiscover($this->serverRepository);
 
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessageIs('Server with name "missing-server" not found');
+        $this->expectExceptionMessageIs('Server with name "default" not found');
         $this->expectExceptionCode(404);
 
-        $discover('missing-server', '2026-06-01', ['name' => 'test-client', 'version' => '1.0.0']);
+        $discover([
+            'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+            'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0']
+        ]);
     }
 
     public function testInvokeThrowsWhenVersionIsNotSupported(): void
     {
-        $server = new Server('test-server', '1.0.0', ['2026-01-01', '2026-06-01']);
+        $server = new Server('default', '1.0.0', ['2026-01-01', '2026-06-28']);
         $this->serverRepository->expects(self::once())
             ->method('findByName')
-            ->with('test-server')
+            ->with('default')
             ->willReturn($server);
 
         $discover = new ServerDiscover($this->serverRepository);
 
         try {
-            $discover('test-server', '1999-01-01', ['name' => 'test-client', 'version' => '1.0.0']);
-            self::fail('Expected ProtocolVersionException was not thrown.');
-        } catch (ProtocolVersionException $exception) {
+            $discover([
+                'io.modelcontextprotocol/protocolVersion' => '2025-11-01',
+                'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+            ]);
+            self::fail('Expected UnsupportedProtocolVersionError was not thrown.');
+        } catch (UnsupportedProtocolVersionError $exception) {
             self::assertSame('Unsupported protocol version', $exception->getMessage());
             self::assertSame(-32022, $exception->getCode());
             self::assertSame([
-                'supported' => ['2026-01-01', '2026-06-01'],
-                'request' => '1999-01-01',
+                'supported' => ['2026-01-01', '2026-06-28'],
+                'requested' => '2025-11-01',
             ], $exception->getData());
         }
     }
 
     public function testInvokeThrowsWhenServerSupportsNoVersions(): void
     {
-        $server = new Server('test-server', '1.0.0');
+        $server = new Server('default', '1.0.0');
         $this->serverRepository->expects(self::once())
             ->method('findByName')
-            ->with('test-server')
+            ->with('default')
             ->willReturn($server);
 
         $discover = new ServerDiscover($this->serverRepository);
 
-        $this->expectException(ProtocolVersionException::class);
+        $this->expectException(UnsupportedProtocolVersionError::class);
 
-        $discover('test-server', '2026-06-01', []);
+        $discover([
+            'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+            'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+        ]);
     }
 }
