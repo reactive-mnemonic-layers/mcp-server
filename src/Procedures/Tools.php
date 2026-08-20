@@ -1,11 +1,21 @@
 <?php
 
-namespace Procedures;
+namespace Alcedo\Rml\McpServer\Procedures;
 
-class Tools
+use Alcedo\Rml\McpServer\Model\Result;
+use Alcedo\Rml\McpServer\Repository\ToolRepository;
+
+final readonly class Tools
 {
-    public function list(): array
+    public function __construct(private ToolRepository $repository)
     {
+        // ...
+    }
 
+    public function list(string $cursor): Result
+    {
+        $tools = $this->repository->findList($cursor);
+
+        return Result::fromModel('complete', $tools);
     }
 }
