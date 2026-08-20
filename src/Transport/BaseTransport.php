@@ -26,11 +26,12 @@ abstract class BaseTransport implements TransportInterface
      *
      * @param string $message The message to log.
      * @param LogLevel|string $level The severity level of the message.
+     * @param array $context The context of the message
      *
      * @return void
      */
-    protected function log(string $message, LogLevel|string $level = LogLevel::DEBUG): void
+    protected function log(string $message, LogLevel|string $level = LogLevel::DEBUG, array $context = []): void
     {
-        $this->logger?->log($level, $message);
+        $this->logger?->log($level, $message, $context);
     }
 }

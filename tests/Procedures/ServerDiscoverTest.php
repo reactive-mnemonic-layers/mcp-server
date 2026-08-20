@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
+use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ServerDiscover;
 use Alcedo\Rml\McpServer\Repository\ServerRepository;
@@ -34,7 +35,7 @@ class ServerDiscoverTest extends TestCase
             'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
         ]);
 
-        self::assertSame($server, $result);
+        self::assertEquals(Result::fromModel('complete', $server), $result);
     }
 
     public function testInvokeThrowsWhenServerIsNotFound(): void

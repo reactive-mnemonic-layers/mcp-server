@@ -33,7 +33,7 @@ class ServerTest extends TestCase
             cacheScope: 'private',
         );
 
-        self::assertSame([
+        self::assertJsonStringEqualsJsonString(json_encode([
             'supportedVersions' => ['2026-01-01', '2026-06-01'],
             'capabilities' => ['tools' => ['listChanged' => true]],
             '_meta' => [
@@ -45,7 +45,7 @@ class ServerTest extends TestCase
             'instructions' => 'Call the tools listed under capabilities.',
             'ttlMs' => 60000,
             'cacheScope' => 'private',
-        ], $server->jsonSerialize());
+        ]), json_encode($server));
     }
 
     public function testJsonSerializeOmitsEmptyCacheScope(): void

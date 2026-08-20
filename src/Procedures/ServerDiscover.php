@@ -4,6 +4,7 @@ namespace Alcedo\Rml\McpServer\Procedures;
 
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Repository\ServerRepository;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
@@ -23,7 +24,7 @@ readonly class ServerDiscover
      * @throws UnsupportedProtocolVersionError
      * @throws ErrorException
      */
-    public function __invoke(array $_meta, string $name = 'default'): Server
+    public function __invoke(array $_meta, string $name = 'default'): Result
     {
         $params = $this->transformMeta($_meta);
         $server = $this->serverRepository->findByName($name);
@@ -37,7 +38,7 @@ readonly class ServerDiscover
             );
         }
 
-        return $server;
+        return Result::fromModel('complete', $server);
     }
 
     private function transformMeta(array $meta): array

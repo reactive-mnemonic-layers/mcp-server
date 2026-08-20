@@ -69,6 +69,7 @@ class HttpTransport extends BaseTransport
             foreach ($this->validators as $validator) {
                 $validator->validate($request);
             }
+            $this->log('Request is validated');
         } catch (ProcedureException $exception) {
             $this->log($exception->getMessage(), LogLevel::ERROR);
 
@@ -99,15 +100,17 @@ class HttpTransport extends BaseTransport
 
             throw new InputReadFailedException($message);
         }
-        $factory = new RequestFactory();
 
+        $factory = new RequestFactory();
         $request = $factory->fromArray($body);
+
         if ($request instanceof Response && $request->isError()) {
             $message = 'Error occurred when reading the request: ' . $request->error()->message();
             $this->log($message, LogLevel::ERROR);
 
             throw new InputReadFailedException($message, previous: $request->error()->originalException());
         }
+        $this->log('Input read successfully', context: $request->jsonSerialize());
 
         return $request;
     }
