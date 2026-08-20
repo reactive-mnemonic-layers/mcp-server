@@ -50,6 +50,24 @@ readonly class Tool implements JsonSerializable, ModelInterface
         $this->validateIcons($this->icons);
     }
 
+    public static function fromArray(array $data): Tool
+    {
+        $icons = [];
+        foreach ($data['icons'] ?? [] as $icon) {
+            $icons[] = new Icon(...$icon);
+        }
+        return new Tool(
+            $data['name'],
+            $data['title'] ?? null,
+            $data['description'] ?? null,
+            $data['inputSchema'] ?? null,
+            $data['outputSchema'] ?? null,
+            $data['annotations'] ? new ToolAnnotations(...$data['annotations']) : null,
+            $icons,
+            $data['meta'] ?? []
+        );
+    }
+
     /**
      * Validates that the name matches the pattern expected by function-calling APIs.
      *

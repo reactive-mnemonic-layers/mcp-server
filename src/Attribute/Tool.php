@@ -14,7 +14,7 @@ use InvalidArgumentException;
  * function-calling APIs, that a given input/output schema is an object
  * schema, and that every icon is an Icon instance.
  */
-#[Attribute(Attribute::TARGET_METHOD)]
+#[Attribute(Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
 final readonly class Tool
 {
     /**
@@ -38,7 +38,8 @@ final readonly class Tool
         public array $inputSchema = ['type' => 'object'],
         public ?array $outputSchema = null,
         public ?ToolAnnotations $annotations = null,
-        public array $icons = []
+        public array $icons = [],
+        public string $method = '__invoke'
     ) {
         $this->validateName($this->name);
         $this->validateSchema($this->inputSchema);
@@ -46,6 +47,20 @@ final readonly class Tool
             $this->validateSchema($this->outputSchema);
         }
         $this->validateIcons($this->icons);
+    }
+
+    public function toArray(): array
+    {
+        return [
+            'name' => $this->name,
+            'title' => $this->title,
+            'description' => $this->description,
+            'inputSchema' => $this->inputSchema,
+            'outputSchema' => $this->outputSchema,
+            'annotations' => $this->annotations->jsonSerialize(),
+            'icons' => array_map(fn (Icon $icon) => $icon->jsonSerialize(), $this->icons),
+            'method' => $this->method,
+        ];
     }
 
     /**
