@@ -78,8 +78,9 @@ class HttpTransportTest extends TestCase
             ->method('getBody')
             ->willReturn($this->inputStream);
 
-        $this->logger->expects($this->never())
-            ->method('log');
+        $this->logger->expects($this->once())
+            ->method('log')
+            ->with(LogLevel::DEBUG, 'Input read successfully', $request->jsonSerialize());
 
         $result = $this->transport->readInput($this->request);
         $this->assertEquals($request, $result);
@@ -220,7 +221,9 @@ class HttpTransportTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testValidateRequestPassesForAValidRequest(): void
     {
-        $this->logger->expects($this->never())->method('log');
+        $this->logger->expects($this->once())
+            ->method('log')
+            ->with(LogLevel::DEBUG, 'Request is validated', []);
 
         $this->transport->validateRequest(new HttpRequest('POST', '/mcp', [
             'Content-Type' => 'application/json',

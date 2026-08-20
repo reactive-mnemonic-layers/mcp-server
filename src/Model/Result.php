@@ -26,6 +26,11 @@ class Result implements \JsonSerializable
         // ...
     }
 
+    public static function fromModel(string $resultType, ModelInterface $model): self
+    {
+        return new self($resultType, $model->properties(), $model->meta());
+    }
+
     /**
      * Sets a metadata entry, replacing any existing value for the same key.
      *

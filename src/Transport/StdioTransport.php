@@ -39,13 +39,13 @@ class StdioTransport extends BaseTransport
             $line = trim($line, PHP_EOL);
             $json = json_decode($line, true);
             if (json_last_error() !== JSON_ERROR_NONE) {
-                $this->log('Invalid JSON: ' . json_last_error_msg(), LogLevel::ERROR);
+                $this->log('Invalid JSON: ' . json_last_error_msg(), LogLevel::ERROR, []);
             } else {
                 $lines[] = $json;
             }
         }
         if ($lines) {
-            $this->log('Bytes read from input: ' . strlen(json_encode($lines)));
+            $this->log('Bytes read from input: ' . strlen(json_encode($lines)), LogLevel::DEBUG, []);
             $factory = new RequestFactory();
             if (count($lines) === 1) {
                 $request = $factory->fromArray($lines[0]);
@@ -73,7 +73,7 @@ class StdioTransport extends BaseTransport
     {
         if (!is_resource($output)) {
             $message = 'Output stream is invalid';
-            $this->log($message, LogLevel::ERROR);
+            $this->log($message, LogLevel::ERROR, []);
 
             throw new OutputWriteFailedException($message);
         }
@@ -81,7 +81,7 @@ class StdioTransport extends BaseTransport
         $outputToWrite = json_encode($response);
         if (json_last_error() !== JSON_ERROR_NONE) {
             $message = 'Cannot serialize output to JSON: ' . json_last_error_msg();
-            $this->log($message, LogLevel::ERROR);
+            $this->log($message, LogLevel::ERROR, []);
 
             throw new OutputWriteFailedException($message);
         }
@@ -89,12 +89,12 @@ class StdioTransport extends BaseTransport
         $bytes = fwrite($output, $outputToWrite);
         if ($bytes === false) {
             $message = 'Cannot write to output stream';
-            $this->log($message, LogLevel::ERROR);
+            $this->log($message, LogLevel::ERROR, []);
 
             throw new OutputWriteFailedException($message);
         }
 
-        $this->log(sprintf('Successfully write %d bytes', $bytes));
+        $this->log(sprintf('Successfully write %d bytes', $bytes), LogLevel::DEBUG, []);
 
         return $bytes;
     }

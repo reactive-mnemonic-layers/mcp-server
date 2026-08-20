@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model;
 
-readonly class Server implements \JsonSerializable
+readonly class Server implements ModelInterface, \JsonSerializable
 {
     use CacheTrait;
 
@@ -20,19 +20,11 @@ readonly class Server implements \JsonSerializable
 
     public function jsonSerialize(): mixed
     {
-        $return = array_filter([
-            'supportedVersions' => $this->supportedVersions(),
-            'capabilities' => $this->capabilities(),
-            '_meta' => [
-                'io.modelcontextprotocol/serverInfo' => [
-                    'name' => $this->serverName(),
-                    'version' => $this->serverVersion(),
-                ],
-            ],
-            'instructions' => $this->instructions(),
-            'ttlMs' => $this->ttlMs(),
-            'cacheScope' => $this->cacheScope(),
-        ], fn ($el) => !empty($el));
+        $return = array_filter(
+            array_merge(['_meta' => $this->meta()], $this->properties()),
+            fn ($el) => !empty($el)
+        );
+
         if (!array_key_exists('ttlMs', $return) && array_key_exists('cacheScope', $return)) {
             unset($return['cacheScope']);
         }
@@ -68,5 +60,26 @@ readonly class Server implements \JsonSerializable
     public function serverVersion(): string
     {
         return $this->serverVersion;
+    }
+
+    public function properties(): array
+    {
+        return [
+            'supportedVersions' => $this->supportedVersions(),
+            'capabilities' => $this->capabilities(),
+            'instructions' => $this->instructions(),
+            'ttlMs' => $this->ttlMs(),
+            'cacheScope' => $this->cacheScope(),
+        ];
+    }
+
+    public function meta(): array
+    {
+        return [
+            'io.modelcontextprotocol/serverInfo' => [
+                'name' => $this->serverName(),
+                'version' => $this->serverVersion(),
+            ],
+        ];
     }
 }

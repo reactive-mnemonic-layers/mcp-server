@@ -18,15 +18,9 @@ class ServerRepository implements ServerRepositoryInterface
             $version,
             ['2026-07-28'],
             [
-                'lifecycles' => [],
-                'tools' => [],
-                'resources' => [],
-                'prompts' => [],
-                'samplings' => [],
-                'elicitations' => [],
-                'roots' => [],
-                'completions' => [],
-                'loggings' => [],
+                'tools' => [
+                    'listChanged' => true,
+                ],
             ],
             'This is an example of MCP server using the STDIO',
             3600000,
