@@ -2,6 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Model;
 
+use Alcedo\Rml\McpServer\Contract\Model;
+
 /**
  * Represents a result structure that can be serialized into JSON.
  * Allows managing metadata and properties associated with the result.
@@ -26,7 +28,7 @@ class Result implements \JsonSerializable
         // ...
     }
 
-    public static function fromModel(string $resultType, ModelInterface $model): self
+    public static function fromModel(string $resultType, Model $model): self
     {
         return new self($resultType, $model->properties(), $model->meta());
     }

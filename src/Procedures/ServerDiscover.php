@@ -18,11 +18,12 @@ readonly class ServerDiscover
 
     /**
      * @param array $_meta
+     * @param string $name
      *
-     * @return Server
+     * @return Result
      *
-     * @throws UnsupportedProtocolVersionError
      * @throws ErrorException
+     * @throws UnsupportedProtocolVersionError
      */
     public function __invoke(array $_meta, string $name = 'default'): Result
     {
