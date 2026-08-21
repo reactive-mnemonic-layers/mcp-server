@@ -2,9 +2,12 @@
 
 namespace Alcedo\Rml\McpServer\Model\Tool;
 
-use Alcedo\Rml\McpServer\Model\Icon;
-use Alcedo\Rml\McpServer\Model\ModelInterface;
+use Alcedo\Rml\McpServer\Validator\IconsValidator;
+use Alcedo\Rml\McpServer\Validator\NameValidator;
+use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Model\Icon;
+use Alcedo\Rml\McpServer\Contract\Model;
 use JsonSerializable;
 
 /**
@@ -15,7 +18,7 @@ use JsonSerializable;
  * function-calling APIs, that a given input/output schema is a JSON Schema
  * object, and that every icon is an Icon instance.
  */
-readonly class Tool implements JsonSerializable, ModelInterface
+readonly class Tool implements JsonSerializable, Model
 {
     /**
      * Constructor method.
@@ -79,9 +82,7 @@ readonly class Tool implements JsonSerializable, ModelInterface
      */
     private function validateName(string $name): void
     {
-        if (!preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
-            throw new InvalidArgumentException('Invalid tool name');
-        }
+        new NameValidator()->validate($name);
     }
 
     /**
@@ -95,9 +96,7 @@ readonly class Tool implements JsonSerializable, ModelInterface
      */
     private function validateSchema(array $schema): void
     {
-        if ($schema !== [] && ($schema['type'] ?? null) !== 'object') {
-            throw new InvalidArgumentException('Tool schema must be a JSON Schema object');
-        }
+        new SchemaValidator()->validate($schema);
     }
 
     /**
@@ -111,11 +110,7 @@ readonly class Tool implements JsonSerializable, ModelInterface
      */
     private function validateIcons(array $icons): void
     {
-        foreach ($icons as $icon) {
-            if (!$icon instanceof Icon) {
-                throw new InvalidArgumentException('Every icon must be an instance of ' . Icon::class);
-            }
-        }
+        new IconsValidator()->validate($icons);
     }
 
     /**

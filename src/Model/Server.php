@@ -2,7 +2,10 @@
 
 namespace Alcedo\Rml\McpServer\Model;
 
-readonly class Server implements ModelInterface, \JsonSerializable
+use Alcedo\Rml\McpServer\Contract\Model;
+use JsonSerializable;
+
+readonly class Server implements Model, JsonSerializable
 {
     use CacheTrait;
 

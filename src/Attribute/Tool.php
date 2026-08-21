@@ -23,10 +23,7 @@ final readonly class Tool
      * @param string $name The tool's programmatic identifier, exposed to the model.
      * @param string|null $title A human-readable display name for the tool.
      * @param string|null $description A human-readable description of what the tool does.
-     * @param array $inputSchema The JSON Schema describing the tool's expected arguments.
-     * @param array|null $outputSchema The JSON Schema describing the tool's structured output, if any.
-     * @param ToolAnnotations|null $annotations Additional, non-authoritative hints about the tool's behavior.
-     * @param Icon[] $icons Icons representing the tool.
+     * @param string $method The name of the method to be called.
      *
      * @throws InvalidArgumentException If the name is invalid, a schema is not a JSON Schema object,
      *                                  or an icon is not an Icon instance.
@@ -35,18 +32,9 @@ final readonly class Tool
         public string $name,
         public ?string $title = null,
         public ?string $description = null,
-        public array $inputSchema = ['type' => 'object'],
-        public ?array $outputSchema = null,
-        public ?ToolAnnotations $annotations = null,
-        public array $icons = [],
         public string $method = '__invoke'
     ) {
         $this->validateName($this->name);
-        $this->validateSchema($this->inputSchema);
-        if ($this->outputSchema !== null) {
-            $this->validateSchema($this->outputSchema);
-        }
-        $this->validateIcons($this->icons);
     }
 
     public function toArray(): array
@@ -55,10 +43,6 @@ final readonly class Tool
             'name' => $this->name,
             'title' => $this->title,
             'description' => $this->description,
-            'inputSchema' => $this->inputSchema,
-            'outputSchema' => $this->outputSchema,
-            'annotations' => $this->annotations->jsonSerialize(),
-            'icons' => array_map(fn (Icon $icon) => $icon->jsonSerialize(), $this->icons),
             'method' => $this->method,
         ];
     }
@@ -76,40 +60,6 @@ final readonly class Tool
     {
         if (!preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
             throw new InvalidArgumentException('Invalid tool name');
-        }
-    }
-
-    /**
-     * Validates that a given, non-empty schema is a JSON Schema object.
-     *
-     * @param array $schema The schema to validate.
-     *
-     * @return void
-     *
-     * @throws InvalidArgumentException If the schema is not a JSON Schema object.
-     */
-    private function validateSchema(array $schema): void
-    {
-        if ($schema !== [] && ($schema['type'] ?? null) !== 'object') {
-            throw new InvalidArgumentException('Tool schema must be a JSON Schema object');
-        }
-    }
-
-    /**
-     * Validates that every icon is an Icon instance.
-     *
-     * @param Icon[] $icons The icons to validate.
-     *
-     * @return void
-     *
-     * @throws InvalidArgumentException If an icon is not an Icon instance.
-     */
-    private function validateIcons(array $icons): void
-    {
-        foreach ($icons as $icon) {
-            if (!$icon instanceof Icon) {
-                throw new InvalidArgumentException('Every icon must be an instance of ' . Icon::class);
-            }
         }
     }
 }

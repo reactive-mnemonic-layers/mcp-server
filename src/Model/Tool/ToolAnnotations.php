@@ -2,13 +2,14 @@
 
 namespace Alcedo\Rml\McpServer\Model\Tool;
 
+use Alcedo\Rml\McpServer\Contract\Annotations;
 use JsonSerializable;
 
 /**
  * Additional, non-authoritative hints describing a tool's behavior, as
  * defined by the MCP specification.
  */
-readonly class ToolAnnotations implements JsonSerializable
+readonly class ToolAnnotations implements Annotations, JsonSerializable
 {
     /**
      * Constructor method.
@@ -37,6 +38,11 @@ readonly class ToolAnnotations implements JsonSerializable
      * @return array
      */
     public function jsonSerialize(): array
+    {
+        return $this->toArray();
+    }
+
+    public function toArray(): array
     {
         $return = [];
         if ($this->title !== null) {

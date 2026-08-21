@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Model\Tool;
 
+use Alcedo\Rml\McpServer\Contract\Model;
 use Alcedo\Rml\McpServer\Model\CacheTrait;
-use Alcedo\Rml\McpServer\Model\ModelInterface;
 use InvalidArgumentException;
 use JsonSerializable;
 
@@ -13,7 +13,7 @@ use JsonSerializable;
  *
  * The constructor validates that every tool is a Tool instance.
  */
-readonly class ListToolsResult implements ModelInterface, JsonSerializable
+readonly class ListToolsResult implements Model, JsonSerializable
 {
     use CacheTrait;
 

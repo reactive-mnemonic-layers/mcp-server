@@ -1,11 +1,11 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Model;
+namespace Alcedo\Rml\McpServer\Contract;
 
 /**
  * Interface for models
  */
-interface ModelInterface
+interface Model
 {
     /**
      * @return array
