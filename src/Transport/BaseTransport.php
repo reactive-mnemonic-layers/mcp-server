@@ -20,8 +20,11 @@ abstract class BaseTransport implements TransportInterface
      *
      * @param LoggerInterface|null $logger Optional logger used to record transport activity.
      */
-    public function __construct(protected ?LoggerInterface $logger = null)
-    {
+    public function __construct(
+        protected mixed $input,
+        protected mixed $output,
+        protected ?LoggerInterface $logger = null
+    ) {
         // ...
     }
 

@@ -4,8 +4,10 @@ namespace Alcedo\Rml\McpServer\Transport;
 
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
@@ -18,24 +20,45 @@ use Psr\Log\LogLevel;
  */
 class StdioTransport extends BaseTransport
 {
+    public function validateInput(): void
+    {
+        $message = '';
+        if (!is_resource($this->input)) {
+            $message = 'The input stream must be of type resource';
+        } else {
+            $meta = stream_get_meta_data($this->input);
+            $readableModes = '/(r|w\+|a\+|x\+|c\+)/';
+            if (!preg_match($readableModes, $meta['mode'])) {
+                $message = 'The input is not readable';
+            }
+        }
+
+        if ($message) {
+            $this->log($message, LogLevel::ERROR);
+
+            throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, data: [
+                'message' => $message,
+            ]);
+        }
+    }
+
     /**
      * Reads all available lines from the input stream and decodes them into
      * a single request or a batch request.
      *
-     * @param mixed $input
      *
      * @return Request|BatchRequest
      *
      * @throws InputReadFailedException When the input stream is invalid or no valid input was read.
      */
-    public function readInput(mixed $input): Request|BatchRequest
+    public function read(): Request|BatchRequest
     {
-        if (!is_resource($input)) {
+        if (!is_resource($this->input)) {
             throw new InputReadFailedException('Input stream is invalid');
         }
 
         $lines = [];
-        while (($line = fgets($input)) !== false) {
+        while (($line = fgets($this->input)) !== false) {
             $line = trim($line, PHP_EOL);
             $json = json_decode($line, true);
             if (json_last_error() !== JSON_ERROR_NONE) {
@@ -63,15 +86,14 @@ class StdioTransport extends BaseTransport
      * Encodes the JSON-RPC response and writes it to the output stream.
      *
      * @param BatchResponse|Response $response The response that must be sent to the output
-     * @param mixed $output
      *
      * @return int Bytes, written to output
      *
      * @throws OutputWriteFailedException When the output stream is invalid, the response cannot be encoded, or the write fails.
      */
-    public function writeOutput(Response|BatchResponse $response, mixed $output): int
+    public function write(Response|BatchResponse $response): int
     {
-        if (!is_resource($output)) {
+        if (!is_resource($this->output)) {
             $message = 'Output stream is invalid';
             $this->log($message, LogLevel::ERROR, []);
 
@@ -86,7 +108,7 @@ class StdioTransport extends BaseTransport
             throw new OutputWriteFailedException($message);
         }
 
-        $bytes = fwrite($output, $outputToWrite);
+        $bytes = fwrite($this->output, $outputToWrite);
         if ($bytes === false) {
             $message = 'Cannot write to output stream';
             $this->log($message, LogLevel::ERROR, []);

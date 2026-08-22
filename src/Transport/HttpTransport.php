@@ -36,10 +36,13 @@ class HttpTransport extends BaseTransport
      *                                                      JSON-RPC processing. Defaults to the standard
      *                                                      HTTP method, Content-Type and Accept checks.
      */
-    public function __construct(?LoggerInterface $logger = null, ?array $validators = null)
-    {
-        parent::__construct($logger);
-
+    public function __construct(
+        RequestInterface $input,
+        ResponseInterface $output,
+        ?LoggerInterface $logger = null,
+        ?array $validators = null
+    ) {
+        parent::__construct($input, $output, $logger);
         $this->validators = $validators ?? self::defaultValidators();
     }
 
@@ -63,11 +66,11 @@ class HttpTransport extends BaseTransport
      * @throws ProcedureException When a precondition is not satisfied. The concrete exception carries
      *                            the HTTP status code that should be returned to the client.
      */
-    public function validateRequest(RequestInterface $request): void
+    public function validateInput(): void
     {
         try {
             foreach ($this->validators as $validator) {
-                $validator->validate($request);
+                $validator->validate($this->input);
             }
             $this->log('Request is validated');
         } catch (ProcedureException $exception) {
@@ -80,20 +83,19 @@ class HttpTransport extends BaseTransport
     /**
      * Reads and decodes the JSON-RPC request from the HTTP request body.
      *
-     * @param mixed $input
      * @return Request|BatchRequest
      *
      * @throws InputReadFailedException When the request body is not valid JSON.
      */
-    public function readInput(mixed $input): Request|BatchRequest
+    public function read(): Request|BatchRequest
     {
-        if (!($input instanceof RequestInterface)) {
+        if (!($this->input instanceof RequestInterface)) {
             $message = 'The input must be an instance of ' . RequestInterface::class;
             $this->log($message, LogLevel::ERROR);
 
             throw new InputReadFailedException($message);
         }
-        $body = json_decode($input->getBody()->getContents(), true);
+        $body = json_decode($this->input->getBody()->getContents(), true);
         if (json_last_error()) {
             $message = 'Cannot parse request body: ' . json_last_error_msg();
             $this->log($message, LogLevel::ERROR);
@@ -119,21 +121,20 @@ class HttpTransport extends BaseTransport
      * Encodes the JSON-RPC response and writes it to the HTTP response body.
      *
      * @param BatchResponse|Response $response The response that must be sent to the output
-     * @param mixed $output
      *
      * @return int Bytes, written to output
      *
      * @throws OutputWriteFailedException When the response body is not writable, is not empty, or the write fails.
      */
-    public function writeOutput(Response|BatchResponse $response, mixed $output): int
+    public function write(Response|BatchResponse $response): int
     {
-        if (!$output instanceof ResponseInterface) {
+        if (!$this->output instanceof ResponseInterface) {
             $message = 'Output is not a valid response object';
             $this->log($message, LogLevel::ERROR);
 
             throw new OutputWriteFailedException($message);
         }
-        $body = $output->getBody();
+        $body = $this->output->getBody();
         if (!$body->isWritable()) {
             $message = 'Output is not writable';
             $this->log($message, LogLevel::ERROR);

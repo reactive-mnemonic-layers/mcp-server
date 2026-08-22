@@ -79,11 +79,7 @@ class ToolTest extends TestCase
 
     public function testFromArrayWithMinimalData(): void
     {
-        $tool = Tool::fromArray([
-            'name' => 'search',
-            'inputSchema' => ['type' => 'object'],
-            'annotations' => null,
-        ]);
+        $tool = Tool::fromArray(['name' => 'search']);
 
         self::assertSame([
             'name' => 'search',

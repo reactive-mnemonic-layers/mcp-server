@@ -21,7 +21,7 @@ class BaseTransportTest extends TestCase
     protected function setUp(): void
     {
         $this->logger = $this->createMock(LoggerInterface::class);
-        $this->transport = new StdioTransport($this->logger);
+        $this->transport = new StdioTransport(null, null, $this->logger);
     }
 
     private function validRequest(): Request
@@ -117,7 +117,7 @@ class BaseTransportTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testWorksWithoutALogger(): void
     {
-        $transport = new StdioTransport();
+        $transport = new StdioTransport(null, null);
 
         $transport->validatePreExecution($this->validRequest());
 
