@@ -44,10 +44,6 @@ readonly class ServerDiscover
 
     private function transformMeta(array $meta): array
     {
-        if (!array_key_exists('io.modelcontextprotocol/protocolVersion', $meta)) {
-            throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS);
-        }
-
         return [
             'protocolVersion' => $meta['io.modelcontextprotocol/protocolVersion'],
             'clientInfo' => $meta['io.modelcontextprotocol/clientInfo'] ?? [],
