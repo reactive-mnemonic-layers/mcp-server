@@ -76,4 +76,43 @@ class ToolTest extends TestCase
         /** @phpstan-ignore-next-line */
         new Tool('search', icons: ['not-an-icon']);
     }
+
+    public function testFromArrayWithMinimalData(): void
+    {
+        $tool = Tool::fromArray([
+            'name' => 'search',
+            'inputSchema' => ['type' => 'object'],
+            'annotations' => null,
+        ]);
+
+        self::assertSame([
+            'name' => 'search',
+            'inputSchema' => ['type' => 'object'],
+        ], $tool->jsonSerialize());
+    }
+
+    public function testFromArrayWithFullData(): void
+    {
+        $tool = Tool::fromArray([
+            'name' => 'search',
+            'title' => 'Search',
+            'description' => 'Searches the web',
+            'inputSchema' => ['type' => 'object'],
+            'outputSchema' => ['type' => 'object'],
+            'annotations' => ['readOnlyHint' => true],
+            'icons' => [['src' => 'https://example.com/icon.png']],
+            'meta' => ['foo' => 'bar'],
+        ]);
+
+        self::assertEquals([
+            '_meta' => ['foo' => 'bar'],
+            'name' => 'search',
+            'title' => 'Search',
+            'description' => 'Searches the web',
+            'inputSchema' => ['type' => 'object'],
+            'outputSchema' => ['type' => 'object'],
+            'annotations' => new ToolAnnotations(readOnlyHint: true),
+            'icons' => [new Icon('https://example.com/icon.png')],
+        ], $tool->jsonSerialize());
+    }
 }

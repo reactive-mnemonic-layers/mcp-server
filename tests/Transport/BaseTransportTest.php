@@ -1,0 +1,126 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Tests\Transport;
+
+use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
+use Alcedo\Rml\JsonRpc\DTO\Request;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Transport\StdioTransport;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\LogLevel;
+
+class BaseTransportTest extends TestCase
+{
+    private LoggerInterface|MockObject $logger;
+
+    private StdioTransport $transport;
+
+    protected function setUp(): void
+    {
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->transport = new StdioTransport($this->logger);
+    }
+
+    private function validRequest(): Request
+    {
+        return new Request('test-method', [
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+                'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+            ],
+        ]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionPassesForAValidRequest(): void
+    {
+        $this->transport->validatePreExecution($this->validRequest());
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionPassesForAValidBatchRequest(): void
+    {
+        $batch = new BatchRequest([$this->validRequest(), $this->validRequest()]);
+
+        $this->transport->validatePreExecution($batch);
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsMissingMeta(): void
+    {
+        $message = 'Request must has at least meta parameters';
+        $this->logger->expects($this->once())
+            ->method('log')
+            ->with(LogLevel::ERROR, $message);
+
+        $this->expectException(ErrorException::class);
+        $this->expectExceptionMessageIs('Invalid params');
+
+        $this->transport->validatePreExecution(new Request('test-method'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsMissingProtocolVersion(): void
+    {
+        $message = 'No protocol version specified in the request';
+        $this->logger->expects($this->once())
+            ->method('log')
+            ->with(LogLevel::ERROR, $message);
+
+        $this->expectException(ErrorException::class);
+
+        $this->transport->validatePreExecution(new Request('test-method', [
+            '_meta' => [
+                'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+            ],
+        ]));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsMissingClientInfo(): void
+    {
+        $message = 'No client info specified in the request';
+        $this->logger->expects($this->once())
+            ->method('log')
+            ->with(LogLevel::ERROR, $message);
+
+        $this->expectException(ErrorException::class);
+
+        $this->transport->validatePreExecution(new Request('test-method', [
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+            ],
+        ]));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsInvalidRequestWithinBatch(): void
+    {
+        $message = 'Request must has at least meta parameters';
+        $this->logger->expects($this->once())
+            ->method('log')
+            ->with(LogLevel::ERROR, $message);
+
+        $this->expectException(ErrorException::class);
+
+        $batch = new BatchRequest([$this->validRequest(), new Request('test-method')]);
+        $this->transport->validatePreExecution($batch);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testWorksWithoutALogger(): void
+    {
+        $transport = new StdioTransport();
+
+        $transport->validatePreExecution($this->validRequest());
+
+        $this->addToAssertionCount(1);
+    }
+}

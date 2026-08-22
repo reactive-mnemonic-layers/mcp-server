@@ -3,11 +3,9 @@
 namespace Alcedo\Rml\McpServer\Tests\Attribute;
 
 use Alcedo\Rml\McpServer\Attribute\Tool;
-use Alcedo\Rml\McpServer\Model\Icon;
-use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
 use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
-use ReflectionMethod;
+use ReflectionClass;
 
 class ToolTest extends TestCase
 {
@@ -16,8 +14,19 @@ class ToolTest extends TestCase
         $tool = new Tool('search');
 
         self::assertSame('search', $tool->name);
-        self::assertSame(['type' => 'object'], $tool->inputSchema);
-        self::assertNull($tool->outputSchema);
+        self::assertNull($tool->title);
+        self::assertNull($tool->description);
+        self::assertSame('__invoke', $tool->method);
+    }
+
+    public function testConstructorAssignsAllProperties(): void
+    {
+        $tool = new Tool('search', 'Search', 'Searches things', 'search');
+
+        self::assertSame('search', $tool->name);
+        self::assertSame('Search', $tool->title);
+        self::assertSame('Searches things', $tool->description);
+        self::assertSame('search', $tool->method);
     }
 
     public function testRejectsInvalidName(): void
@@ -27,46 +36,49 @@ class ToolTest extends TestCase
         new Tool('has spaces');
     }
 
-    public function testRejectsNonObjectInputSchema(): void
+    public function testToArray(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $tool = new Tool('search', 'Search', 'Searches things', 'search');
 
-        new Tool('search', inputSchema: ['type' => 'array']);
+        self::assertSame([
+            'name' => 'search',
+            'title' => 'Search',
+            'description' => 'Searches things',
+            'method' => 'search',
+        ], $tool->toArray());
     }
 
-    public function testRejectsNonIconEntries(): void
+    public function testReadableViaReflectionOnDecoratedClass(): void
     {
-        $this->expectException(InvalidArgumentException::class);
-
-        /** @phpstan-ignore-next-line */
-        new Tool('search', icons: ['not-an-icon']);
-    }
-
-    public function testReadableViaReflectionOnDecoratedMethod(): void
-    {
-        $reflection = new ReflectionMethod(ToolFixture::class, 'search');
+        $reflection = new ReflectionClass(ToolFixture::class);
         $attribute = $reflection->getAttributes(Tool::class)[0]->newInstance();
 
         self::assertInstanceOf(Tool::class, $attribute);
         self::assertSame('search', $attribute->name);
-        self::assertInstanceOf(ToolAnnotations::class, $attribute->annotations);
-        self::assertCount(1, $attribute->icons);
-        self::assertInstanceOf(Icon::class, $attribute->icons[0]);
-        self::assertSame(
-            ['title' => 'Search', 'readOnlyHint' => true],
-            $attribute->annotations->jsonSerialize()
-        );
+        self::assertSame('Search', $attribute->title);
+        self::assertSame('search', $attribute->method);
+    }
+
+    public function testIsRepeatableOnClass(): void
+    {
+        $reflection = new ReflectionClass(ToolFixture::class);
+        $attributes = $reflection->getAttributes(Tool::class);
+
+        self::assertCount(2, $attributes);
+        self::assertSame('search', $attributes[0]->newInstance()->name);
+        self::assertSame('search-more', $attributes[1]->newInstance()->name);
     }
 }
 
+#[Tool(name: 'search', title: 'Search', method: 'search')]
+#[Tool(name: 'search-more', method: 'searchMore')]
 class ToolFixture
 {
-    #[Tool(
-        name: 'search',
-        annotations: new ToolAnnotations(title: 'Search', readOnlyHint: true),
-        icons: [new Icon('https://example.com/icon.png')]
-    )]
     public function search(): void
+    {
+    }
+
+    public function searchMore(): void
     {
     }
 }
