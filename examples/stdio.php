@@ -24,3 +24,8 @@ try {
         STDOUT
     );
 }
+
+// Init transport with input and output in constructor.
+// $server = $repository->findByName($name = 'default');
+// $server->serve($rpcServer, $transport)
+// Model\Server::server($rpcServer, $transport) { $transport->readInput() |> $rpcServer->execute() |> $transport->writeOutput(); }

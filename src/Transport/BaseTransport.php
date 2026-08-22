@@ -2,6 +2,10 @@
 
 namespace Alcedo\Rml\McpServer\Transport;
 
+use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\JsonRpc\DTO\Request;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 
@@ -19,6 +23,33 @@ abstract class BaseTransport implements TransportInterface
     public function __construct(protected ?LoggerInterface $logger = null)
     {
         // ...
+    }
+
+    public function validatePreExecution(Request|BatchRequest $request): void
+    {
+        if ($request instanceof BatchRequest) {
+            foreach ($request->getArrayCopy() as $rpcRequest) {
+                $this->validatePreExecution($rpcRequest);
+            }
+        } else {
+            $params = $request->params();
+            $message = '';
+            if (!$params || !array_key_exists('_meta', $params)) {
+                $message = 'Request must has at least meta parameters';
+            } else if (!array_key_exists('io.modelcontextprotocol/protocolVersion', $params['_meta'])) {
+                $message = 'No protocol version specified in the request';
+            } else if (!array_key_exists('io.modelcontextprotocol/clientInfo', $params['_meta'])) {
+                $message = 'No client info specified in the request';
+            }
+
+            if ($message) {
+                $this->log($message, LogLevel::ERROR);
+
+                throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, data: [
+                    'message' => $message,
+                ]);
+            }
+        }
     }
 
     /**
