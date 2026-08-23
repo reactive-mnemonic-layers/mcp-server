@@ -29,7 +29,10 @@ class ToolsTest extends TestCase
 
         $tools = new Tools($this->repository);
 
-        $result = $tools->list('cursor-0');
+        $result = $tools->list('cursor-0', [
+            'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+            'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+        ]);
 
         self::assertEquals(Result::fromModel('complete', $listToolsResult), $result);
     }

@@ -55,15 +55,21 @@ class BaseTransportTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testValidatePreExecutionRejectsMissingMeta(): void
     {
-        $message = 'Request must has at least meta parameters';
+        $message = 'Request must has "_meta" parameter';
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::ERROR, $message);
 
-        $this->expectException(ErrorException::class);
-        $this->expectExceptionMessageIs('Invalid params');
-
-        $this->transport->validatePreExecution(new Request('test-method'));
+        try {
+            $this->transport->validatePreExecution(new Request('test-method'));
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame('Invalid params', $exception->getMessage());
+            self::assertSame([
+                'reason' => $message,
+                'params' => [],
+            ], $exception->toError()->data());
+        }
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -103,7 +109,7 @@ class BaseTransportTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testValidatePreExecutionRejectsInvalidRequestWithinBatch(): void
     {
-        $message = 'Request must has at least meta parameters';
+        $message = 'Request must has "_meta" parameter';
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::ERROR, $message);

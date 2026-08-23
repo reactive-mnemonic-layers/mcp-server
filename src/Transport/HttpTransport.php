@@ -89,12 +89,6 @@ class HttpTransport extends BaseTransport
      */
     public function read(): Request|BatchRequest
     {
-        if (!($this->input instanceof RequestInterface)) {
-            $message = 'The input must be an instance of ' . RequestInterface::class;
-            $this->log($message, LogLevel::ERROR);
-
-            throw new InputReadFailedException($message);
-        }
         $body = json_decode($this->input->getBody()->getContents(), true);
         if (json_last_error()) {
             $message = 'Cannot parse request body: ' . json_last_error_msg();
@@ -128,12 +122,6 @@ class HttpTransport extends BaseTransport
      */
     public function write(Response|BatchResponse $response): int
     {
-        if (!$this->output instanceof ResponseInterface) {
-            $message = 'Output is not a valid response object';
-            $this->log($message, LogLevel::ERROR);
-
-            throw new OutputWriteFailedException($message);
-        }
         $body = $this->output->getBody();
         if (!$body->isWritable()) {
             $message = 'Output is not writable';

@@ -19,6 +19,16 @@ class PromptArgumentTest extends TestCase
         ], $argument->jsonSerialize());
     }
 
+    public function testJsonSerializeIncludesTitleWhenSet(): void
+    {
+        $argument = new PromptArgument('topic', title: 'Topic');
+
+        self::assertSame([
+            'name' => 'topic',
+            'title' => 'Topic',
+        ], $argument->jsonSerialize());
+    }
+
     public function testRejectsEmptyName(): void
     {
         $this->expectException(InvalidArgumentException::class);

@@ -12,7 +12,7 @@ final readonly class Tools
         // ...
     }
 
-    public function list(string $cursor): Result
+    public function list(string $cursor, array $_meta): Result
     {
         $tools = $this->repository->findList($cursor);
 

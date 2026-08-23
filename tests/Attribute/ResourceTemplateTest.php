@@ -28,4 +28,12 @@ class ResourceTemplateTest extends TestCase
 
         new ResourceTemplate('file:///{path}', ' ');
     }
+
+    public function testRejectsNonIconEntries(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        /** @phpstan-ignore-next-line */
+        new ResourceTemplate('file:///{path}', 'file', icons: ['not-an-icon']);
+    }
 }

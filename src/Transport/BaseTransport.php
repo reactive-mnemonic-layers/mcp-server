@@ -38,7 +38,7 @@ abstract class BaseTransport implements TransportInterface
             $params = $request->params();
             $message = '';
             if (!$params || !array_key_exists('_meta', $params)) {
-                $message = 'Request must has at least meta parameters';
+                $message = 'Request must has "_meta" parameter';
             } else if (!array_key_exists('io.modelcontextprotocol/protocolVersion', $params['_meta'])) {
                 $message = 'No protocol version specified in the request';
             } else if (!array_key_exists('io.modelcontextprotocol/clientInfo', $params['_meta'])) {
@@ -48,8 +48,9 @@ abstract class BaseTransport implements TransportInterface
             if ($message) {
                 $this->log($message, LogLevel::ERROR);
 
-                throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, data: [
-                    'message' => $message,
+                throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, null, [
+                    'reason' => $message,
+                    'params' => $params,
                 ]);
             }
         }

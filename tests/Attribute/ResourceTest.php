@@ -36,4 +36,12 @@ class ResourceTest extends TestCase
 
         new Resource('file:///notes.txt', 'notes', size: -1);
     }
+
+    public function testRejectsNonIconEntries(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        /** @phpstan-ignore-next-line */
+        new Resource('file:///notes.txt', 'notes', icons: ['not-an-icon']);
+    }
 }

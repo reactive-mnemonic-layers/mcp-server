@@ -20,6 +20,16 @@ class ListToolsResultTest extends TestCase
         ], $result->jsonSerialize());
     }
 
+    public function testToolsAndNextCursorAccessors(): void
+    {
+        $tool = new Tool('search');
+
+        $result = new ListToolsResult([$tool], 'cursor-1');
+
+        self::assertSame([$tool], $result->tools());
+        self::assertSame('cursor-1', $result->nextCursor());
+    }
+
     public function testJsonSerializeIncludesSetFields(): void
     {
         $tool = new Tool('search');
