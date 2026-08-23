@@ -4,6 +4,7 @@ namespace Alcedo\Rml\McpServer\Transport;
 
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
@@ -142,5 +143,17 @@ class HttpTransport extends BaseTransport
         $this->log(sprintf('Successfully write %d bytes', $bytes));
 
         return $bytes;
+    }
+
+    public function validatePostExecution(Response|BatchResponse $response): void
+    {
+        if ($response->isError()) {
+            $error = $response->error();
+            $code = $error->code();
+            $originalException = $error->originalException();
+            if ($code >= ErrorCodes::SERVER_ERROR_START && $code <= ErrorCodes::SERVER_ERROR_END && $originalException instanceof ProcedureException) {
+                $this->input = $this->input->withStatus($originalException->getHttpCode());
+            }
+        }
     }
 }

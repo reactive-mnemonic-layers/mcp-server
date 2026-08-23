@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Transport;
+namespace Alcedo\Rml\McpServer\Contract;
 
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
@@ -13,10 +13,20 @@ use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
  * Defines the contract for reading MCP JSON-RPC requests from, and writing
  * responses to, a transport-specific channel (e.g. STDIO, HTTP).
  */
-interface TransportInterface
+interface Transport
 {
+    /**
+     * Validate the given request or batch request before execution.
+     *
+     * @param Request|BatchRequest $request The request to validate
+     */
     public function validatePreExecution(Request|BatchRequest $request): void;
 
+    /**
+     * Validate the input to ensure it meets the required criteria
+     *
+     * @return void
+     */
     public function validateInput(): void;
 
     /**
@@ -27,6 +37,13 @@ interface TransportInterface
      * @throws InputReadFailedException When the input cannot be read
      */
     public function read(): Request|BatchRequest;
+
+    /**
+     * Validate the response or batch response after execution
+     *
+     * @param Response|BatchResponse $response The response to validate
+     */
+    public function validatePostExecution(Response|BatchResponse $response): void;
 
     /**
      * Write the response of the called MCP procedure to the output

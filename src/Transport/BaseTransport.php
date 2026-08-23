@@ -2,6 +2,9 @@
 
 namespace Alcedo\Rml\McpServer\Transport;
 
+use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
+use Alcedo\Rml\JsonRpc\DTO\Response;
+use Alcedo\Rml\McpServer\Contract\Transport;
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
@@ -13,7 +16,7 @@ use Psr\Log\LogLevel;
  * Base implementation shared by all transports, providing optional PSR-3
  * logging support to concrete transport implementations.
  */
-abstract class BaseTransport implements TransportInterface
+abstract class BaseTransport implements Transport
 {
     /**
      * Creates a new transport.
@@ -54,6 +57,11 @@ abstract class BaseTransport implements TransportInterface
                 ]);
             }
         }
+    }
+
+    public function validatePostExecution(Response|BatchResponse $response): void
+    {
+        // TODO: Implement validatePostExecution() method.
     }
 
     /**
