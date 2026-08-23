@@ -21,12 +21,13 @@ $input = $psrFactory->createStreamFromResource(fopen('php://input', 'r'));
 $request = $psrFactory->createServerRequest($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'])
     ->withBody($input);
 $response  = $psrFactory->createResponse()->withHeader('Content-Type', 'application/json');
-$transport = new HttpTransport();
+$transport = new HttpTransport($request, $response);
 
 $rpcRequest = null;
 try {
-    $transport->validateRequest($request);
-    $rpcRequest = $transport->readInput($request);
+    $transport->validateInput();
+    $rpcRequest = $transport->read();
+    $transport->validatePreExecution($rpcRequest);
     $rpcResponse = $server->execute($rpcRequest);
     if ($rpcResponse->isError()) {
         $error = $rpcResponse->error();
@@ -37,24 +38,22 @@ try {
         }
     }
     if (!$rpcResponse->isNotification()) {
-        $transport->writeOutput($rpcResponse, $response);
+        $transport->write($rpcResponse);
     }
 } catch (ProcedureException $exception) {
     // Thrown by validateRequest() before a request id is known, so the
     // JSON-RPC error response is sent with id: null, same as a parse error.
     $response = $response->withStatus($exception->getHttpCode());
-    $transport->writeOutput(
-        new Response(error: new Error($exception->getCode(), $exception->getMessage(), $exception->getData())),
-        $response
+    $transport->write(
+        new Response(error: new Error($exception->getCode(), $exception->getMessage(), $exception->getData()))
     );
 } catch (\Throwable $exception) {
     if ($rpcRequest && !$rpcRequest->isNotification()) {
-        $transport->writeOutput(
+        $transport->write(
             new Response(
                 error: new Error($exception->getCode(), $exception->getMessage()),
                 id: $rpcRequest->id()
-            ),
-            $response
+            )
         );
     } else {
         $response->getBody()->write($exception->getMessage());

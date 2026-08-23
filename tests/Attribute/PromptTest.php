@@ -31,4 +31,12 @@ class PromptTest extends TestCase
         /** @phpstan-ignore-next-line */
         new Prompt('summarize', arguments: ['topic']);
     }
+
+    public function testRejectsNonIconEntries(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        /** @phpstan-ignore-next-line */
+        new Prompt('summarize', icons: ['not-an-icon']);
+    }
 }

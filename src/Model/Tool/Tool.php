@@ -63,9 +63,9 @@ readonly class Tool implements JsonSerializable, Model
             $data['name'],
             $data['title'] ?? null,
             $data['description'] ?? null,
-            $data['inputSchema'] ?? null,
+            $data['inputSchema'] ?? ['type' => 'object'],
             $data['outputSchema'] ?? null,
-            $data['annotations'] ? new ToolAnnotations(...$data['annotations']) : null,
+            !empty($data['annotations']) ? new ToolAnnotations(...$data['annotations']) : null,
             $icons,
             $data['meta'] ?? []
         );

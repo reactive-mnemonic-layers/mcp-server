@@ -24,8 +24,6 @@ use Psr\Log\LogLevel;
 
 class HttpTransportTest extends TestCase
 {
-    private HttpTransport $transport;
-
     private RequestInterface|MockObject $request;
 
     private ResponseInterface|MockObject $response;
@@ -43,11 +41,15 @@ class HttpTransportTest extends TestCase
         $this->response = $this->createMock(ResponseInterface::class);
         $this->outputStream = $this->createMock(StreamInterface::class);
         $this->logger = $this->createMock(LoggerInterface::class);
-        $this->transport = new HttpTransport($this->logger);
+    }
+
+    private function transport(?array $validators = null): HttpTransport
+    {
+        return new HttpTransport($this->request, $this->response, $this->logger, $validators);
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testReadInputWithInvalidJSON(): void
+    public function testReadWithInvalidJSON(): void
     {
         $this->inputStream->expects($this->once())
             ->method('getContents')
@@ -63,11 +65,11 @@ class HttpTransportTest extends TestCase
 
         $this->expectException(InputReadFailedException::class);
         $this->expectExceptionMessageIs('Cannot parse request body: Syntax error');
-        $this->transport->readInput($this->request);
+        $this->transport()->read();
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testReadInput(): void
+    public function testRead(): void
     {
         $request = new Request('test-method', ['a' => 1], 'test-id');
         $this->inputStream->expects($this->once())
@@ -82,25 +84,12 @@ class HttpTransportTest extends TestCase
             ->method('log')
             ->with(LogLevel::DEBUG, 'Input read successfully', $request->jsonSerialize());
 
-        $result = $this->transport->readInput($this->request);
+        $result = $this->transport()->read();
         $this->assertEquals($request, $result);
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testReadInputWithNonRequestInterfaceInput(): void
-    {
-        $message = 'The input must be an instance of ' . RequestInterface::class;
-        $this->logger->expects($this->once())
-            ->method('log')
-            ->with(LogLevel::ERROR, $message);
-
-        $this->expectException(InputReadFailedException::class);
-        $this->expectExceptionMessageIs($message);
-        $this->transport->readInput('not-a-request');
-    }
-
-    #[AllowMockObjectsWithoutExpectations]
-    public function testReadInputWithUpstreamErrorResponse(): void
+    public function testReadWithUpstreamErrorResponse(): void
     {
         $this->inputStream->expects($this->once())
             ->method('getContents')
@@ -117,7 +106,7 @@ class HttpTransportTest extends TestCase
 
         $this->expectException(InputReadFailedException::class);
         $this->expectExceptionMessageIs($message);
-        $this->transport->readInput($this->request);
+        $this->transport()->read();
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -137,7 +126,7 @@ class HttpTransportTest extends TestCase
             ->with(LogLevel::ERROR, $message);
         $this->expectException(OutputWriteFailedException::class);
         $this->expectExceptionMessageIs($message);
-        $this->transport->writeOutput(new Response(), $this->response);
+        $this->transport()->write(new Response());
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -161,11 +150,11 @@ class HttpTransportTest extends TestCase
             ->with(LogLevel::ERROR, $message);
         $this->expectException(OutputWriteFailedException::class);
         $this->expectExceptionMessageIs($message);
-        $this->transport->writeOutput(new Response(), $this->response);
+        $this->transport()->write(new Response());
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testWriteOutput(): void
+    public function testWrite(): void
     {
         $response = new Response(result: 5, id: 'test-id');
         $content = json_encode($response);
@@ -200,42 +189,36 @@ class HttpTransportTest extends TestCase
             ->method('log')
             ->with(LogLevel::DEBUG, sprintf('Successfully write %d bytes', $bytes));
 
-        $outputBytes = $this->transport->writeOutput($response, $this->response);
+        $outputBytes = $this->transport()->write($response);
 
         $this->assertEquals($bytes, $outputBytes);
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testWriteOutputWithNonResponseInterfaceOutput(): void
+    public function testValidateInputPassesForAValidRequest(): void
     {
-        $message = 'Output is not a valid response object';
-        $this->logger->expects($this->once())
-            ->method('log')
-            ->with(LogLevel::ERROR, $message);
+        $this->request = new HttpRequest('POST', '/mcp', [
+            'Content-Type' => 'application/json',
+            'Accept' => 'application/json',
+        ]);
 
-        $this->expectException(OutputWriteFailedException::class);
-        $this->expectExceptionMessageIs($message);
-        $this->transport->writeOutput(new Response(), 'not-a-response');
-    }
-
-    #[AllowMockObjectsWithoutExpectations]
-    public function testValidateRequestPassesForAValidRequest(): void
-    {
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::DEBUG, 'Request is validated', []);
 
-        $this->transport->validateRequest(new HttpRequest('POST', '/mcp', [
-            'Content-Type' => 'application/json',
-            'Accept' => 'application/json',
-        ]));
+        $this->transport()->validateInput();
 
         $this->addToAssertionCount(1);
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testValidateRequestRejectsDisallowedMethod(): void
+    public function testValidateInputRejectsDisallowedMethod(): void
     {
+        $this->request = new HttpRequest('GET', '/mcp', [
+            'Content-Type' => 'application/json',
+            'Accept' => 'application/json',
+        ]);
+
         $message = 'HTTP method "GET" is not allowed. Allowed methods: POST.';
         $this->logger->expects($this->once())
             ->method('log')
@@ -243,15 +226,14 @@ class HttpTransportTest extends TestCase
 
         $this->expectException(UnsupportedHttpMethodException::class);
         $this->expectExceptionMessageIs($message);
-        $this->transport->validateRequest(new HttpRequest('GET', '/mcp', [
-            'Content-Type' => 'application/json',
-            'Accept' => 'application/json',
-        ]));
+        $this->transport()->validateInput();
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testValidateRequestRejectsMissingContentType(): void
+    public function testValidateInputRejectsMissingContentType(): void
     {
+        $this->request = new HttpRequest('POST', '/mcp', ['Accept' => 'application/json']);
+
         $message = 'The "Content-Type" header is required.';
         $this->logger->expects($this->once())
             ->method('log')
@@ -259,12 +241,17 @@ class HttpTransportTest extends TestCase
 
         $this->expectException(MissingHeaderException::class);
         $this->expectExceptionMessageIs($message);
-        $this->transport->validateRequest(new HttpRequest('POST', '/mcp', ['Accept' => 'application/json']));
+        $this->transport()->validateInput();
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testValidateRequestRejectsUnsupportedContentType(): void
+    public function testValidateInputRejectsUnsupportedContentType(): void
     {
+        $this->request = new HttpRequest('POST', '/mcp', [
+            'Content-Type' => 'text/plain',
+            'Accept' => 'application/json',
+        ]);
+
         $message = 'Unsupported Content-Type "text/plain". Supported: application/json.';
         $this->logger->expects($this->once())
             ->method('log')
@@ -272,15 +259,17 @@ class HttpTransportTest extends TestCase
 
         $this->expectException(UnsupportedContentTypeException::class);
         $this->expectExceptionMessageIs($message);
-        $this->transport->validateRequest(new HttpRequest('POST', '/mcp', [
-            'Content-Type' => 'text/plain',
-            'Accept' => 'application/json',
-        ]));
+        $this->transport()->validateInput();
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testValidateRequestRejectsUnacceptableAcceptHeader(): void
+    public function testValidateInputRejectsUnacceptableAcceptHeader(): void
     {
+        $this->request = new HttpRequest('POST', '/mcp', [
+            'Content-Type' => 'application/json',
+            'Accept' => 'text/plain',
+        ]);
+
         $message = 'None of the requested media types "text/plain" are supported. Supported: application/json.';
         $this->logger->expects($this->once())
             ->method('log')
@@ -288,23 +277,19 @@ class HttpTransportTest extends TestCase
 
         $this->expectException(NotAcceptableException::class);
         $this->expectExceptionMessageIs($message);
-        $this->transport->validateRequest(new HttpRequest('POST', '/mcp', [
-            'Content-Type' => 'application/json',
-            'Accept' => 'text/plain',
-        ]));
+        $this->transport()->validateInput();
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testValidateRequestUsesInjectedValidators(): void
+    public function testValidateInputUsesInjectedValidators(): void
     {
-        $request = new HttpRequest('POST', '/mcp');
+        $this->request = new HttpRequest('POST', '/mcp');
         $validator = $this->createMock(RequestValidatorInterface::class);
         $validator->expects($this->once())
             ->method('validate')
-            ->with($request);
+            ->with($this->request);
 
-        $transport = new HttpTransport($this->logger, [$validator]);
-        $transport->validateRequest($request);
+        $this->transport([$validator])->validateInput();
 
         $this->addToAssertionCount(1);
     }

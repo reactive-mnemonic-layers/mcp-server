@@ -15,25 +15,27 @@ use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
  */
 interface TransportInterface
 {
+    public function validatePreExecution(Request|BatchRequest $request): void;
+
+    public function validateInput(): void;
+
     /**
      * Read the input and transform it to request or batch request
      *
-     * @param mixed $input
      * @return Request|BatchRequest
      *
      * @throws InputReadFailedException When the input cannot be read
      */
-    public function readInput(mixed $input): Request|BatchRequest;
+    public function read(): Request|BatchRequest;
 
     /**
      * Write the response of the called MCP procedure to the output
      *
      * @param BatchResponse|Response $response The response that must be sent to the output
-     * @param mixed $output
      *
      * @return int Bytes, written to output
      *
      * @throws OutputWriteFailedException The output can't be written
      */
-    public function writeOutput(Response|BatchResponse $response, mixed $output): int;
+    public function write(Response|BatchResponse $response): int;
 }
