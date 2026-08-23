@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model;
 
-use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Server;
 use PHPUnit\Framework\TestCase;
 
 class ServerTest extends TestCase

@@ -1,8 +1,9 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Model;
+namespace Alcedo\Rml\McpServer;
 
 use Alcedo\Rml\McpServer\Contract\Model;
+use Alcedo\Rml\McpServer\Model\CacheTrait;
 use JsonSerializable;
 
 readonly class Server implements Model, JsonSerializable
