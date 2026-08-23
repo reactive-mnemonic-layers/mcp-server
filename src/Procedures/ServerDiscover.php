@@ -22,7 +22,6 @@ readonly class ServerDiscover
      *
      * @return Result
      *
-     * @throws ErrorException
      * @throws UnsupportedProtocolVersionError
      */
     public function __invoke(array $_meta, string $name = 'default'): Result
