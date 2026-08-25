@@ -1,0 +1,48 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Procedures;
+
+use Alcedo\Rml\Contract\Contract\ServerAware;
+use Alcedo\Rml\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Server;
+use Alcedo\Rml\McpServer\Model\Result;
+use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
+use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
+
+readonly class ServerProcedure implements McpProcedure, ServerAware
+{
+    use ServerAwareTrait;
+
+    /**
+     * @param array $_meta
+     *
+     * @return Result
+     *
+     * @throws UnsupportedProtocolVersionError
+     */
+    public function discover(array $_meta): Result
+    {
+        $params = [
+            'protocolVersion' => $_meta['io.modelcontextprotocol/protocolVersion'],
+            'clientInfo' => $_meta['io.modelcontextprotocol/clientInfo'] ?? [],
+        ];
+        if (!$this->server) {
+            throw new \InvalidArgumentException('No MCP server found', 404);
+        }
+        if (!$this->server->supportsVersion($params['protocolVersion'])) {
+            throw UnsupportedProtocolVersionError::requestedVersionNotSupported(
+                $this->server->supportedVersions(),
+                $params['protocolVersion']
+            );
+        }
+
+        return Result::fromModel('complete', $this->server);
+    }
+
+    public function getProceduresMap(Server $server): array
+    {
+        return [
+            'server/disvoer' => [$this, 'discover'],
+        ];
+    }
+}

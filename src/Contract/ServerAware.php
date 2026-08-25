@@ -8,5 +8,5 @@ interface ServerAware
 {
     public function setServer(Server $server): void;
 
-    public function getServer(): Server;
+    public function getServer(): ?Server;
 }

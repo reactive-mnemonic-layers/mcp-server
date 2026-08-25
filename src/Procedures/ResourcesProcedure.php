@@ -1,0 +1,14 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Procedures;
+
+use Alcedo\Rml\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Server;
+
+class ResourcesProcedure implements McpProcedure
+{
+    public function getProceduresMap(Server $server): array
+    {
+        return [];
+    }
+}

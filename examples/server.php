@@ -9,8 +9,8 @@ use Alcedo\Rml\McpServer\Server as ServerModel;
 use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Model\Tool\Tool as ToolModel;
 use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
-use Alcedo\Rml\McpServer\Procedures\ServerDiscover;
-use Alcedo\Rml\McpServer\Procedures\Tools;
+use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
+use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\ServerRepository as ServerRepositoryInterface;
 use Alcedo\Rml\McpServer\Repository\ToolRepository as ToolRepositoryInterface;
 use Psr\Container\ContainerInterface;
@@ -86,7 +86,7 @@ class ToolRepository implements ToolRepositoryInterface
 $rpcServer = new RpcServer(new RequestFactory(), new class implements ContainerInterface
 {
     private array $procedures = [
-        'server/discover' => ServerDiscover::class
+        'server/discover' => ServerProcedure::class
     ];
 
     public function get(string $id)
@@ -94,9 +94,9 @@ $rpcServer = new RpcServer(new RequestFactory(), new class implements ContainerI
         if ($this->has($id)) {
             switch ($id) {
                 case 'server/discover':
-                    return new ServerDiscover(new ServerRepository());
+                    return new ServerProcedure(new ServerRepository());
                 case 'tools/list':
-                    return new Tools(new ToolRepository());
+                    return new ToolsProcedure(new ToolRepository());
             };
 
         }

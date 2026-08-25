@@ -5,7 +5,7 @@ namespace Alcedo\Rml\McpServer\Tests\Procedures;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Server;
-use Alcedo\Rml\McpServer\Procedures\ServerDiscover;
+use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Repository\ServerRepository;
 use InvalidArgumentException;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -28,7 +28,7 @@ class ServerDiscoverTest extends TestCase
             ->with('default')
             ->willReturn($server);
 
-        $discover = new ServerDiscover($this->serverRepository);
+        $discover = new ServerProcedure($this->serverRepository);
 
         $result = $discover([
             'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
@@ -45,7 +45,7 @@ class ServerDiscoverTest extends TestCase
             ->with('default')
             ->willReturn(null);
 
-        $discover = new ServerDiscover($this->serverRepository);
+        $discover = new ServerProcedure($this->serverRepository);
 
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessageIs('Server with name "default" not found');
@@ -65,7 +65,7 @@ class ServerDiscoverTest extends TestCase
             ->with('default')
             ->willReturn($server);
 
-        $discover = new ServerDiscover($this->serverRepository);
+        $discover = new ServerProcedure($this->serverRepository);
 
         try {
             $discover([
@@ -91,7 +91,7 @@ class ServerDiscoverTest extends TestCase
             ->with('default')
             ->willReturn($server);
 
-        $discover = new ServerDiscover($this->serverRepository);
+        $discover = new ServerProcedure($this->serverRepository);
 
         $this->expectException(UnsupportedProtocolVersionError::class);
 

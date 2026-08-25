@@ -5,7 +5,7 @@ namespace Alcedo\Rml\McpServer\Tests\Procedures;
 use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Model\Tool\Tool;
-use Alcedo\Rml\McpServer\Procedures\Tools;
+use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\ToolRepository;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -27,7 +27,7 @@ class ToolsTest extends TestCase
             ->with('cursor-0')
             ->willReturn($listToolsResult);
 
-        $tools = new Tools($this->repository);
+        $tools = new ToolsProcedure($this->repository);
 
         $result = $tools->list('cursor-0', [
             'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
