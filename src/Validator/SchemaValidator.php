@@ -5,6 +5,10 @@ namespace Alcedo\Rml\McpServer\Validator;
 use Alcedo\Rml\McpServer\Contract\Validator;
 use InvalidArgumentException;
 
+/**
+ * Validates that a value is either an empty schema or a JSON Schema
+ * object.
+ */
 class SchemaValidator implements Validator
 {
     /**

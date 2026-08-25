@@ -2,33 +2,22 @@
 
 require_once __DIR__ . '/../vendor/autoload.php';
 
-use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
-use Alcedo\Rml\JsonRpc\DTO\Request;
-use Alcedo\Rml\JsonRpc\DTO\Response;
-use Alcedo\Rml\JsonRpc\DTO\Error;
-use Alcedo\Rml\JsonRpc\Server;
-use Alcedo\Rml\McpServer\Exception\ProcedureException;
+use Alcedo\Rml\McpServer\McpServer;
 use Alcedo\Rml\McpServer\Transport\HttpTransport;
 use Nyholm\Psr7\Factory\Psr17Factory;
-use Psr\Http\Message\ResponseInterface;
-use Psr\Log\NullLogger;
 
 require_once 'server.php';
-/** @var Server $rpcServer */
+/** @var McpServer $rpcServer */
 
 $psrFactory = new Psr17Factory();
-
 $input = $psrFactory->createStreamFromResource(fopen('php://input', 'r'));
-
 $request = $psrFactory->createServerRequest($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'])
     ->withBody($input);
 $response  = $psrFactory->createResponse()->withHeader('Content-Type', 'application/json');
 
-$transport = new HttpTransport($request, $response);
 $repository = new ServerRepository();
-
-$server = $repository->getDefault();
-$rpcResponse = $server->serve($rpcServer, $transport);
+$rpcResponse = $rpcServer->withTransport(new HttpTransport($request, $response))
+    ->handle($repository->getDefault());
 
 /**
  * Emit the response to the output

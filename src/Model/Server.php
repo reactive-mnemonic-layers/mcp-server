@@ -1,19 +1,30 @@
 <?php
 
-namespace Alcedo\Rml\McpServer;
+namespace Alcedo\Rml\McpServer\Model;
 
-use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
-use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\McpServer\Contract\Model;
-use Alcedo\Rml\McpServer\Contract\Transport;
-use Alcedo\Rml\McpServer\Model\CacheTrait;
-use Alcedo\Rml\JsonRpc\Server as RpcServer;
 use JsonSerializable;
 
+/**
+ * Describes an MCP server: its identity, the protocol versions and
+ * capabilities it supports, and optional usage instructions, as defined
+ * by the MCP specification.
+ */
 readonly class Server implements Model, JsonSerializable
 {
     use CacheTrait;
 
+    /**
+     * Constructor method.
+     *
+     * @param string $name The server's name.
+     * @param string $serverVersion The server's version.
+     * @param string[] $supportedVersions The MCP protocol versions supported by the server.
+     * @param array $capabilities The MCP capabilities advertised by the server.
+     * @param string $instructions Human-readable instructions on how to use the server.
+     * @param int $ttlMs The time, in milliseconds, that the response may be cached for.
+     * @param string $cacheScope The scope the cached response applies to, e.g. "public" or "private".
+     */
     public function __construct(
         private string $name,
         private string $serverVersion,
@@ -26,6 +37,11 @@ readonly class Server implements Model, JsonSerializable
         // ...
     }
 
+    /**
+     * Serializes the server into its MCP wire representation, omitting unset fields.
+     *
+     * @return mixed
+     */
     public function jsonSerialize(): mixed
     {
         $return = array_filter(
@@ -40,36 +56,59 @@ readonly class Server implements Model, JsonSerializable
         return $return;
     }
 
+    /**
+     * @param string $version The MCP protocol version to check.
+     *
+     * @return bool Whether the given protocol version is supported by the server.
+     */
     public function supportsVersion(string $version): bool
     {
         return in_array($version, $this->supportedVersions);
     }
 
+    /**
+     * @return string[] The MCP protocol versions supported by the server.
+     */
     public function supportedVersions(): array
     {
         return $this->supportedVersions;
     }
 
+    /**
+     * @return array The MCP capabilities advertised by the server.
+     */
     public function capabilities(): array
     {
         return $this->capabilities;
     }
 
+    /**
+     * @return string Human-readable instructions on how to use the server.
+     */
     public function instructions(): string
     {
         return $this->instructions;
     }
 
+    /**
+     * @return string The server's name.
+     */
     public function serverName(): string
     {
         return $this->name;
     }
 
+    /**
+     * @return string The server's version.
+     */
     public function serverVersion(): string
     {
         return $this->serverVersion;
     }
 
+    /**
+     * @return array
+     */
     public function properties(): array
     {
         return [
@@ -81,6 +120,9 @@ readonly class Server implements Model, JsonSerializable
         ];
     }
 
+    /**
+     * @return array
+     */
     public function meta(): array
     {
         return [
@@ -89,19 +131,5 @@ readonly class Server implements Model, JsonSerializable
                 'version' => $this->serverVersion(),
             ],
         ];
-    }
-
-    public function serve(RpcServer $rpcServer, Transport $transport): BatchResponse|Response
-    {
-        $transport->validateInput();
-        $rpcRequest = $transport->read();
-        $transport->validatePreExecution($rpcRequest);
-        $rpcResponse = $rpcServer->execute($rpcRequest);
-        $transport->validatePostExecution($rpcResponse);
-        if (!$rpcResponse->isNotification()) {
-            $transport->write($rpcResponse);
-        }
-
-        return $rpcResponse;
     }
 }

@@ -1,0 +1,131 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Tests;
+
+use Alcedo\Rml\JsonRpc\DTO\Request;
+use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
+use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\McpProceduresCollection;
+use Alcedo\Rml\McpServer\McpServer;
+use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
+use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
+use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
+use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
+use Alcedo\Rml\McpServer\Repository\ToolRepository;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerInterface;
+
+class McpServerTest extends TestCase
+{
+    private ServerProcedure $serverProcedure;
+
+    private ToolsProcedure $toolsProcedure;
+
+    private McpProceduresCollection $procedures;
+
+    private Transport|MockObject $transport;
+
+    private McpServer $mcpServer;
+
+    protected function setUp(): void
+    {
+        $this->serverProcedure = new ServerProcedure();
+        $this->toolsProcedure = new ToolsProcedure($this->createMock(ToolRepository::class));
+        $promptsProcedure = new PromptsProcedure();
+        $resourcesProcedure = new ResourcesProcedure();
+
+        $services = [
+            ServerProcedure::class => $this->serverProcedure,
+            ToolsProcedure::class => $this->toolsProcedure,
+            PromptsProcedure::class => $promptsProcedure,
+            ResourcesProcedure::class => $resourcesProcedure,
+        ];
+        $provider = $this->createMock(ContainerInterface::class);
+        $provider->method('has')->willReturnCallback(static fn (string $id): bool => array_key_exists($id, $services));
+        $provider->method('get')->willReturnCallback(static fn (string $id) => $services[$id]);
+
+        $this->procedures = new McpProceduresCollection(
+            $this->serverProcedure,
+            $this->toolsProcedure,
+            $promptsProcedure,
+            $resourcesProcedure,
+            $provider
+        );
+
+        $this->transport = $this->createMock(Transport::class);
+        $this->mcpServer = new McpServer($this->procedures, new RequestFactory());
+        $this->mcpServer->withTransport($this->transport);
+    }
+
+    private function discoverRequest(): Request
+    {
+        return new Request('server/discover', [
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+                'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+            ],
+        ], 'request-1');
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testHandleThrowsWhenNoTransportIsSet(): void
+    {
+        $mcpServer = new McpServer($this->procedures, new RequestFactory());
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessageIs('No server transport set');
+
+        $mcpServer->handle(new Server('test-server', '1.0.0'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testHandleExecutesTheRequestAgainstTheGivenServer(): void
+    {
+        $server = new Server('test-server', '1.0.0', ['2026-06-01']);
+        $request = $this->discoverRequest();
+
+        $this->transport->expects($this->once())->method('validateInput');
+        $this->transport->expects($this->once())->method('read')->willReturn($request);
+        $this->transport->expects($this->once())->method('validatePreExecution')->with($request);
+        $this->transport->expects($this->once())->method('validatePostExecution');
+        $this->transport->expects($this->once())->method('write');
+
+        $response = $this->mcpServer->handle($server);
+
+        $this->assertFalse($response->isError());
+        $this->assertSame('request-1', $response->id());
+        $this->assertSame($server, $this->serverProcedure->getServer());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testHandleDoesNotWriteForANotification(): void
+    {
+        $server = new Server('test-server', '1.0.0', ['2026-06-01']);
+        $request = new Request('server/discover', [
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+                'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+            ],
+        ]);
+
+        $this->transport->method('read')->willReturn($request);
+        $this->transport->expects($this->never())->method('write');
+
+        $this->mcpServer->handle($server);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testHandleInitializesTheProceduresOnlyOncePerServer(): void
+    {
+        $server = new Server('test-server', '1.0.0', ['2026-06-01']);
+        $this->transport->method('read')->willReturn($this->discoverRequest());
+
+        $this->mcpServer->handle($server);
+        $this->mcpServer->handle($server);
+
+        $this->assertSame($server, $this->serverProcedure->getServer());
+    }
+}

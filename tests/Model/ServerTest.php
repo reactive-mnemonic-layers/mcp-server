@@ -1,11 +1,8 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests;
+namespace Alcedo\Rml\McpServer\Tests\Model;
 
-use Alcedo\Rml\JsonRpc\DTO\Request;
-use Alcedo\Rml\JsonRpc\DTO\Response;
-use Alcedo\Rml\McpServer\Contract\Transport;
-use Alcedo\Rml\McpServer\Server;
+use Alcedo\Rml\McpServer\Model\Server;
 use PHPUnit\Framework\TestCase;
 
 class ServerTest extends TestCase
@@ -63,32 +60,5 @@ class ServerTest extends TestCase
                 ],
             ],
         ], $server->jsonSerialize());
-    }
-
-    public function testServe(): void
-    {
-        $rpcRequest = new Request('test.method', [], 'test-id');
-        $rpcResponse = new Response('success', null, 'test-id');
-        $rpcServer = $this->createMock(\Alcedo\Rml\JsonRpc\Server::class);
-        $rpcServer->expects($this->once())
-            ->method('execute')
-            ->with($rpcRequest)
-            ->willReturn($rpcResponse);
-        $transport = $this->createMock(Transport::class);
-        $transport->expects($this->once())
-            ->method('read')
-            ->willReturn($rpcRequest);
-        $transport->expects($this->once())
-            ->method('validatePreExecution')
-            ->with($rpcRequest);
-        $transport->expects($this->once())
-            ->method('validatePostExecution')
-            ->with($rpcResponse);
-        $transport->expects($this->once())
-            ->method('write')
-            ->with($rpcResponse);
-
-        $result = new Server('test-server', '1.0.0')->serve($rpcServer, $transport);
-        $this->assertSame($rpcResponse, $result);
     }
 }

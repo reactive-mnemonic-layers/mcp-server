@@ -1,0 +1,77 @@
+<?php
+
+namespace Alcedo\Rml\McpServer;
+
+use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
+use Alcedo\Rml\JsonRpc\DTO\Response;
+use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
+use Alcedo\Rml\JsonRpc\Server as RpcServer;
+use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\Model\Server;
+
+/**
+ * Entry point that wires a transport, the MCP procedures and the
+ * underlying JSON-RPC server together to handle a single MCP request.
+ */
+class McpServer
+{
+    private ?Transport $transport = null;
+
+    private RpcServer $rpcServer;
+
+    /**
+     * Constructor method.
+     *
+     * @param McpProceduresCollection $mpcProcedures The MCP procedures exposed by this server.
+     * @param RequestFactory $factory A factory used to build JSON-RPC requests.
+     */
+    public function __construct(private readonly McpProceduresCollection $mpcProcedures, RequestFactory $factory)
+    {
+        $this->rpcServer = new RpcServer($factory, $this->mpcProcedures);
+    }
+
+    /**
+     * Sets the transport used to read requests from, and write responses
+     * to, when handling a request.
+     *
+     * @param Transport $transport The transport to use.
+     *
+     * @return self
+     */
+    public function withTransport(Transport $transport): self
+    {
+        $this->transport = $transport;
+
+        return $this;
+    }
+
+    /**
+     * Reads a JSON-RPC request from the configured transport, executes it
+     * against the MCP procedures for the given server, and writes the
+     * response back to the transport unless the request was a notification.
+     *
+     * @param Server $server The server to handle the request for.
+     *
+     * @return Response|BatchResponse The response produced by the JSON-RPC server.
+     *
+     * @throws \RuntimeException If no transport has been set.
+     */
+    public function handle(Server $server): BatchResponse|Response
+    {
+        if (!$this->transport) {
+            throw new \RuntimeException('No server transport set');
+        }
+
+        $this->mpcProcedures->init($server);
+        $this->transport->validateInput();
+        $rpcRequest = $this->transport->read();
+        $this->transport->validatePreExecution($rpcRequest);
+        $rpcResponse = $this->rpcServer->execute($rpcRequest);
+        $this->transport->validatePostExecution($rpcResponse);
+        if (!$rpcResponse->isNotification()) {
+            $this->transport->write($rpcResponse);
+        }
+
+        return $rpcResponse;
+    }
+}

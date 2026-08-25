@@ -6,8 +6,18 @@ use Alcedo\Rml\McpServer\Contract\Validator;
 use Alcedo\Rml\McpServer\Model\Icon;
 use InvalidArgumentException;
 
+/**
+ * Validates that a value is an array of {@see Icon} instances.
+ */
 class IconsValidator implements Validator
 {
+    /**
+     * @param mixed $value The value to validate.
+     *
+     * @return void
+     *
+     * @throws InvalidArgumentException If the value is not an array of Icon instances.
+     */
     public function validate(mixed $value): void
     {
         if (!is_array($value)) {

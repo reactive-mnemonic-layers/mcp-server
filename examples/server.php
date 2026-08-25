@@ -4,13 +4,16 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\JsonRpc\Server as RpcServer;
+use Alcedo\Rml\McpServer\McpProceduresCollection;
 use Alcedo\Rml\McpServer\Model\Icon;
-use Alcedo\Rml\McpServer\Server as ServerModel;
+use Alcedo\Rml\McpServer\Model\Server as ServerModel;
 use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Model\Tool\Tool as ToolModel;
 use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
-use Alcedo\Rml\McpServer\Procedures\ServerDiscover;
-use Alcedo\Rml\McpServer\Procedures\Tools;
+use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
+use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
+use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
+use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\ServerRepository as ServerRepositoryInterface;
 use Alcedo\Rml\McpServer\Repository\ToolRepository as ToolRepositoryInterface;
 use Psr\Container\ContainerInterface;
@@ -83,22 +86,14 @@ class ToolRepository implements ToolRepositoryInterface
     }
 }
 
-$rpcServer = new RpcServer(new RequestFactory(), new class implements ContainerInterface
+$container = new class implements ContainerInterface
 {
-    private array $procedures = [
-        'server/discover' => ServerDiscover::class
-    ];
+    private array $procedures = [];
 
     public function get(string $id)
     {
         if ($this->has($id)) {
-            switch ($id) {
-                case 'server/discover':
-                    return new ServerDiscover(new ServerRepository());
-                case 'tools/list':
-                    return new Tools(new ToolRepository());
-            };
-
+            return $this->procedures[$id];
         }
 
         throw new InvalidArgumentException('Unknown procedure');
@@ -108,4 +103,14 @@ $rpcServer = new RpcServer(new RequestFactory(), new class implements ContainerI
     {
         return array_key_exists($id, $this->procedures);
     }
-});
+};
+
+$mpcProceduresCollection = new McpProceduresCollection(
+    new ServerProcedure(),
+    new ToolsProcedure(new ToolRepository),
+    new PromptsProcedure(),
+    new ResourcesProcedure(),
+    $container
+);
+
+$rpcServer = new Alcedo\Rml\McpServer\McpServer($mpcProceduresCollection, new RequestFactory());
