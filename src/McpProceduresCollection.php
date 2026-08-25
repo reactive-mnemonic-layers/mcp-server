@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer;
 
-use Alcedo\Rml\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\JsonRpc\ProceduresCollection;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;

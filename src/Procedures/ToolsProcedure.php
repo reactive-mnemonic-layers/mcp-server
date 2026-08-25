@@ -2,18 +2,18 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
-use Alcedo\Rml\Contract\Contract\ServerAware;
-use Alcedo\Rml\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ToolRepository;
 use Alcedo\Rml\McpServer\Server;
 
-final readonly class ToolsProcedure implements McpProcedure, ServerAware
+final class ToolsProcedure implements McpProcedure, ServerAware
 {
     use ServerAwareTrait;
 
-    public function __construct(private ToolRepository $repository)
+    public function __construct(private readonly ToolRepository $repository)
     {
         // ...
     }

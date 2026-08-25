@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
-use Alcedo\Rml\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Server;
 
 class PromptsProcedure implements McpProcedure

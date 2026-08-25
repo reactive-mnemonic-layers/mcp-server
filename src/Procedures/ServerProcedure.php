@@ -2,14 +2,14 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
-use Alcedo\Rml\Contract\Contract\ServerAware;
-use Alcedo\Rml\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Server;
 use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 
-readonly class ServerProcedure implements McpProcedure, ServerAware
+class ServerProcedure implements McpProcedure, ServerAware
 {
     use ServerAwareTrait;
 
