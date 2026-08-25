@@ -4,10 +4,19 @@ namespace Alcedo\Rml\McpServer\Exception;
 
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 
+/**
+ * Thrown when none of the media types requested via the Accept header are
+ * supported by the transport.
+ */
 class NotAcceptableException extends ProcedureException
 {
     /**
-     * @param string[] $supportedMediaTypes
+     * Creates the exception for an unsupported Accept header.
+     *
+     * @param string $acceptHeader The Accept header value sent by the client.
+     * @param string[] $supportedMediaTypes The media types supported by the transport.
+     *
+     * @return self
      */
     public static function forAcceptHeader(string $acceptHeader, array $supportedMediaTypes): self
     {

@@ -3,10 +3,12 @@
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
 use Alcedo\Rml\McpServer\Model\Result;
+use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Model\Tool\Tool;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\ToolRepository;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -35,5 +37,16 @@ class ToolsTest extends TestCase
         ]);
 
         self::assertEquals(Result::fromModel('complete', $listToolsResult), $result);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetProceduresMapExposesList(): void
+    {
+        $server = new Server('default', '1.0.0');
+        $tools = new ToolsProcedure($this->repository);
+
+        self::assertSame([
+            'tools/list' => [ToolsProcedure::class, 'list'],
+        ], $tools->getProceduresMap($server));
     }
 }

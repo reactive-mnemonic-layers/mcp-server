@@ -13,10 +13,24 @@ use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Psr\Container\ContainerInterface;
 
+/**
+ * The container of JSON-RPC procedures exposed by the MCP server, assembled
+ * from the individual MCP procedure groups (server, tools, prompts,
+ * resources) for the currently active server.
+ */
 final class McpProceduresCollection extends ProceduresCollection implements ServerAware
 {
     use ServerAwareTrait;
 
+    /**
+     * Constructor method.
+     *
+     * @param ServerProcedure|null $serverProcedure The server discovery procedure group, if any.
+     * @param ToolsProcedure|null $toolsProcedure The tools procedure group, if any.
+     * @param PromptsProcedure|null $promptsProcedure The prompts procedure group, if any.
+     * @param ResourcesProcedure|null $resourceProcedure The resources procedure group, if any.
+     * @param ContainerInterface $provider A container used to resolve the underlying services.
+     */
     public function __construct(
         private readonly ?ServerProcedure $serverProcedure,
         private readonly ?ToolsProcedure $toolsProcedure,
@@ -27,6 +41,14 @@ final class McpProceduresCollection extends ProceduresCollection implements Serv
         parent::__construct($provider, []);
     }
 
+    /**
+     * Loads the procedure maps of every configured procedure group for the
+     * given server. A no-op when already initialized for the same server.
+     *
+     * @param Server $server The server the procedures are being registered for.
+     *
+     * @return void
+     */
     public function init(Server $server): void
     {
         try {
@@ -40,6 +62,15 @@ final class McpProceduresCollection extends ProceduresCollection implements Serv
         }
     }
 
+    /**
+     * Registers every procedure exposed by the given procedure group.
+     *
+     * @param McpProcedure $procedure The procedure group to load.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException If no server has been set yet.
+     */
     private function loadProcedureMap(McpProcedure $procedure): void
     {
         if (!$this->getServer()) {

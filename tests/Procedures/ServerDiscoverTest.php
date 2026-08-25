@@ -77,4 +77,14 @@ class ServerDiscoverTest extends TestCase
             'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
         ]);
     }
+
+    public function testGetProceduresMapExposesDiscover(): void
+    {
+        $server = new Server('default', '1.0.0');
+        $discover = new ServerProcedure();
+
+        $this->assertSame([
+            'server/discover' => [ServerProcedure::class, 'discover'],
+        ], $discover->getProceduresMap($server));
+    }
 }

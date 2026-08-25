@@ -2,12 +2,14 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Transport;
 
+use Alcedo\Rml\JsonRpc\DTO\Error;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\MissingHeaderException;
 use Alcedo\Rml\McpServer\Exception\NotAcceptableException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
+use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedContentTypeException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedHttpMethodException;
 use Alcedo\Rml\McpServer\Transport\HttpTransport;
@@ -292,5 +294,53 @@ class HttpTransportTest extends TestCase
         $this->transport([$validator])->validateInput();
 
         $this->addToAssertionCount(1);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePostExecutionSetsStatusFromProcedureException(): void
+    {
+        $procedureException = new ProcedureException('Not found', 0, [], 404);
+        $error = new Error(-32000, 'Server error', null, $procedureException);
+        $response = new Response(error: $error);
+
+        $this->response->expects($this->once())
+            ->method('withStatus')
+            ->with(404)
+            ->willReturn($this->response);
+
+        $this->transport()->validatePostExecution($response);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePostExecutionIgnoresNonServerErrorCodes(): void
+    {
+        $procedureException = new ProcedureException('Bad request', 0, [], 400);
+        $error = new Error(-32600, 'Invalid Request', null, $procedureException);
+        $response = new Response(error: $error);
+
+        $this->response->expects($this->never())->method('withStatus');
+
+        $this->transport()->validatePostExecution($response);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePostExecutionIgnoresErrorsNotOriginatingFromAProcedureException(): void
+    {
+        $error = new Error(-32000, 'Server error', null, new \RuntimeException('boom'));
+        $response = new Response(error: $error);
+
+        $this->response->expects($this->never())->method('withStatus');
+
+        $this->transport()->validatePostExecution($response);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePostExecutionIgnoresSuccessfulResponses(): void
+    {
+        $response = new Response(result: 'ok');
+
+        $this->response->expects($this->never())->method('withStatus');
+
+        $this->transport()->validatePostExecution($response);
     }
 }

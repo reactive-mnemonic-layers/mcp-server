@@ -145,14 +145,23 @@ class HttpTransport extends BaseTransport
         return $bytes;
     }
 
+    /**
+     * When the response carries a server-error, and the error originates
+     * from a {@see ProcedureException}, updates the HTTP response with the
+     * status code carried by that exception.
+     *
+     * @param Response|BatchResponse $response The response to inspect.
+     *
+     * @return void
+     */
     public function validatePostExecution(Response|BatchResponse $response): void
     {
         if ($response->isError()) {
             $error = $response->error();
             $code = $error->code();
             $originalException = $error->originalException();
-            if ($code >= ErrorCodes::SERVER_ERROR_START && $code <= ErrorCodes::SERVER_ERROR_END && $originalException instanceof ProcedureException) {
-                $this->input = $this->input->withStatus($originalException->getHttpCode());
+            if ($code >= ErrorCodes::SERVER_ERROR_START->value && $code <= ErrorCodes::SERVER_ERROR_END->value && $originalException instanceof ProcedureException) {
+                $this->output = $this->output->withStatus($originalException->getHttpCode());
             }
         }
     }

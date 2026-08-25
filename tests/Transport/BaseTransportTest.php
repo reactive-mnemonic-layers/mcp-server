@@ -4,6 +4,7 @@ namespace Alcedo\Rml\McpServer\Tests\Transport;
 
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\Request;
+use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Transport\StdioTransport;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -118,6 +119,14 @@ class BaseTransportTest extends TestCase
 
         $batch = new BatchRequest([$this->validRequest(), new Request('test-method')]);
         $this->transport->validatePreExecution($batch);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePostExecutionIsANoOp(): void
+    {
+        $this->transport->validatePostExecution(new Response(result: 'ok'));
+
+        $this->addToAssertionCount(1);
     }
 
     #[AllowMockObjectsWithoutExpectations]
