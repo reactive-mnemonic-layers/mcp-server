@@ -7,7 +7,7 @@ use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ToolRepository;
-use Alcedo\Rml\McpServer\Server;
+use Alcedo\Rml\McpServer\Model\Server;
 
 final class ToolsProcedure implements McpProcedure, ServerAware
 {
@@ -28,7 +28,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware
     public function getProceduresMap(Server $server): array
     {
         return [
-            'tools/list' => [$this, 'list'],
+            'tools/list' => [static::class, 'list'],
         ];
     }
 }

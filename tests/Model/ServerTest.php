@@ -1,11 +1,11 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests;
+namespace Alcedo\Rml\McpServer\Tests\Model;
 
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\McpServer\Contract\Transport;
-use Alcedo\Rml\McpServer\Server;
+use Alcedo\Rml\McpServer\Model\Server;
 use PHPUnit\Framework\TestCase;
 
 class ServerTest extends TestCase

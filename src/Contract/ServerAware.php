@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Contract;
 
-use Alcedo\Rml\McpServer\Server;
+use Alcedo\Rml\McpServer\Model\Server;
 
 interface ServerAware
 {

@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Repository;
 
-use Alcedo\Rml\McpServer\Server;
+use Alcedo\Rml\McpServer\Model\Server;
 
 interface ServerRepository
 {

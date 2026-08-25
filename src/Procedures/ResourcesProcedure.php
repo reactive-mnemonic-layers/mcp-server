@@ -3,7 +3,7 @@
 namespace Alcedo\Rml\McpServer\Procedures;
 
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
-use Alcedo\Rml\McpServer\Server;
+use Alcedo\Rml\McpServer\Model\Server;
 
 class ResourcesProcedure implements McpProcedure
 {

@@ -4,7 +4,7 @@ namespace Alcedo\Rml\McpServer\Procedures;
 
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
-use Alcedo\Rml\McpServer\Server;
+use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
@@ -42,7 +42,7 @@ class ServerProcedure implements McpProcedure, ServerAware
     public function getProceduresMap(Server $server): array
     {
         return [
-            'server/disvoer' => [$this, 'discover'],
+            'server/discover' => [static::class, 'discover'],
         ];
     }
 }
