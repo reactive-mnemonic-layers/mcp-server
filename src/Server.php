@@ -1,8 +1,13 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Model;
+namespace Alcedo\Rml\McpServer;
 
+use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
+use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\McpServer\Contract\Model;
+use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\Model\CacheTrait;
+use Alcedo\Rml\JsonRpc\Server as RpcServer;
 use JsonSerializable;
 
 readonly class Server implements Model, JsonSerializable
@@ -84,5 +89,19 @@ readonly class Server implements Model, JsonSerializable
                 'version' => $this->serverVersion(),
             ],
         ];
+    }
+
+    public function serve(RpcServer $rpcServer, Transport $transport): BatchResponse|Response
+    {
+        $transport->validateInput();
+        $rpcRequest = $transport->read();
+        $transport->validatePreExecution($rpcRequest);
+        $rpcResponse = $rpcServer->execute($rpcRequest);
+        $transport->validatePostExecution($rpcResponse);
+        if (!$rpcResponse->isNotification()) {
+            $transport->write($rpcResponse);
+        }
+
+        return $rpcResponse;
     }
 }

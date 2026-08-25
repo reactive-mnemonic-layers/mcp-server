@@ -9,26 +9,10 @@ use Alcedo\Rml\McpServer\Transport\StdioTransport;
 use Psr\Log\NullLogger;
 
 require_once 'server.php';
-
-/** @var Server $server */
+/** @var Server $rpcServer */
 
 $transport = new StdioTransport(STDIN, STDOUT);
+$repository = new ServerRepository();
 
-try {
-    $transport->validateInput();
-    $request = $transport->read();
-    $transport->validatePreExecution($request);
-    $response = $server->execute($request);
-    if (!$response->isNotification()) {
-        $transport->write($response);
-    }
-} catch (\Throwable $exception) {
-    $transport->write(
-        new Response(error: new Error($exception->getCode(), $exception->getMessage()))
-    );
-}
-
-// Init transport with input and output in constructor.
-// $server = $repository->findByName($name = 'default');
-// $server->serve($rpcServer, $transport)
-// Model\Server::server($rpcServer, $transport) { $transport->readInput() |> $rpcServer->execute() |> $transport->writeOutput(); }
+$server = $repository->getDefault();
+$rpcResponse = $server->serve($rpcServer, $transport);

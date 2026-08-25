@@ -4,7 +4,7 @@ namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 use Alcedo\Rml\McpServer\Model\Result;
-use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Server;
 use Alcedo\Rml\McpServer\Procedures\ServerDiscover;
 use Alcedo\Rml\McpServer\Repository\ServerRepository;
 use InvalidArgumentException;

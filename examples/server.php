@@ -3,9 +3,9 @@
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
-use Alcedo\Rml\JsonRpc\Server;
+use Alcedo\Rml\JsonRpc\Server as RpcServer;
 use Alcedo\Rml\McpServer\Model\Icon;
-use Alcedo\Rml\McpServer\Model\Server as ServerModel;
+use Alcedo\Rml\McpServer\Server as ServerModel;
 use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Model\Tool\Tool as ToolModel;
 use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
@@ -32,6 +32,11 @@ class ServerRepository implements ServerRepositoryInterface
             3600000,
             'public'
         );
+    }
+
+    public function getDefault(): ServerModel
+    {
+        return $this->findByName('default');
     }
 }
 
@@ -78,7 +83,7 @@ class ToolRepository implements ToolRepositoryInterface
     }
 }
 
-$server = new Server(new RequestFactory(), new class implements ContainerInterface
+$rpcServer = new RpcServer(new RequestFactory(), new class implements ContainerInterface
 {
     private array $procedures = [
         'server/discover' => ServerDiscover::class
