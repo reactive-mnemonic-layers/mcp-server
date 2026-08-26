@@ -3,7 +3,7 @@
 namespace Alcedo\Rml\McpServer\Tests\Attribute;
 
 use Alcedo\Rml\McpServer\Attribute\ResourceTemplate;
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use PHPUnit\Framework\TestCase;
 
 class ResourceTemplateTest extends TestCase
@@ -17,21 +17,21 @@ class ResourceTemplateTest extends TestCase
 
     public function testRejectsTemplateWithoutExpression(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new ResourceTemplate('file:///notes.txt', 'file');
     }
 
     public function testRejectsEmptyName(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new ResourceTemplate('file:///{path}', ' ');
     }
 
     public function testRejectsNonIconEntries(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         /** @phpstan-ignore-next-line */
         new ResourceTemplate('file:///{path}', 'file', icons: ['not-an-icon']);

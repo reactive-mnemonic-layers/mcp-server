@@ -3,7 +3,7 @@
 namespace Alcedo\Rml\McpServer\Tests\Attribute;
 
 use Alcedo\Rml\McpServer\Attribute\Resource;
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use PHPUnit\Framework\TestCase;
 
 class ResourceTest extends TestCase
@@ -18,28 +18,28 @@ class ResourceTest extends TestCase
 
     public function testRejectsUriWithoutScheme(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Resource('notes.txt', 'notes');
     }
 
     public function testRejectsEmptyName(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Resource('file:///notes.txt', ' ');
     }
 
     public function testRejectsNegativeSize(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Resource('file:///notes.txt', 'notes', size: -1);
     }
 
     public function testRejectsNonIconEntries(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         /** @phpstan-ignore-next-line */
         new Resource('file:///notes.txt', 'notes', icons: ['not-an-icon']);

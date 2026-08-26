@@ -2,10 +2,10 @@
 
 namespace Alcedo\Rml\McpServer\Attribute;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Model\Prompt\PromptArgument;
 use Attribute;
-use InvalidArgumentException;
 
 /**
  * Declares a method as an MCP prompt, as defined by the MCP specification.
@@ -26,7 +26,7 @@ final readonly class Prompt
      * @param PromptArgument[] $arguments The arguments the prompt template accepts.
      * @param Icon[] $icons Icons representing the prompt.
      *
-     * @throws InvalidArgumentException If the name is invalid, an argument is not a PromptArgument
+     * @throws ValidationException If the name is invalid, an argument is not a PromptArgument
      *                                  instance, or an icon is not an Icon instance.
      */
     public function __construct(
@@ -48,12 +48,12 @@ final readonly class Prompt
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the name is invalid.
+     * @throws ValidationException If the name is invalid.
      */
     private function validateName(string $name): void
     {
         if (!preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
-            throw new InvalidArgumentException('Invalid prompt name');
+            throw new ValidationException('Invalid prompt name');
         }
     }
 
@@ -64,13 +64,13 @@ final readonly class Prompt
      *
      * @return void
      *
-     * @throws InvalidArgumentException If an argument is not a PromptArgument instance.
+     * @throws ValidationException If an argument is not a PromptArgument instance.
      */
     private function validateArguments(array $arguments): void
     {
         foreach ($arguments as $argument) {
             if (!$argument instanceof PromptArgument) {
-                throw new InvalidArgumentException('Every argument must be an instance of ' . PromptArgument::class);
+                throw new ValidationException('Every argument must be an instance of ' . PromptArgument::class);
             }
         }
     }
@@ -82,13 +82,13 @@ final readonly class Prompt
      *
      * @return void
      *
-     * @throws InvalidArgumentException If an icon is not an Icon instance.
+     * @throws ValidationException If an icon is not an Icon instance.
      */
     private function validateIcons(array $icons): void
     {
         foreach ($icons as $icon) {
             if (!$icon instanceof Icon) {
-                throw new InvalidArgumentException('Every icon must be an instance of ' . Icon::class);
+                throw new ValidationException('Every icon must be an instance of ' . Icon::class);
             }
         }
     }

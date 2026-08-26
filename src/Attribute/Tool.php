@@ -2,10 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Attribute;
 
-use Alcedo\Rml\McpServer\Model\Icon;
-use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Attribute;
-use InvalidArgumentException;
 
 /**
  * Declares a method as an MCP tool, as defined by the MCP specification.
@@ -25,7 +23,7 @@ final readonly class Tool
      * @param string|null $description A human-readable description of what the tool does.
      * @param string $method The name of the method to be called.
      *
-     * @throws InvalidArgumentException If the name is invalid, a schema is not a JSON Schema object,
+     * @throws ValidationException If the name is invalid, a schema is not a JSON Schema object,
      *                                  or an icon is not an Icon instance.
      */
     public function __construct(
@@ -54,12 +52,12 @@ final readonly class Tool
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the name is invalid.
+     * @throws ValidationException If the name is invalid.
      */
     private function validateName(string $name): void
     {
         if (!preg_match('/^[A-Za-z0-9_-]+$/', $name)) {
-            throw new InvalidArgumentException('Invalid tool name');
+            throw new ValidationException('Invalid tool name');
         }
     }
 }

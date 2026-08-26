@@ -3,7 +3,7 @@
 namespace Alcedo\Rml\McpServer\Tests\Attribute;
 
 use Alcedo\Rml\McpServer\Attribute\Tool;
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
@@ -31,7 +31,7 @@ class ToolTest extends TestCase
 
     public function testRejectsInvalidName(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Tool('has spaces');
     }
