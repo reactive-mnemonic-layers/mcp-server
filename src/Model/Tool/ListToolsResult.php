@@ -3,8 +3,8 @@
 namespace Alcedo\Rml\McpServer\Model\Tool;
 
 use Alcedo\Rml\McpServer\Contract\Model;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\CacheTrait;
-use InvalidArgumentException;
 use JsonSerializable;
 
 /**
@@ -29,7 +29,7 @@ readonly class ListToolsResult implements Model, JsonSerializable
      * @param string $cacheScope The intended scope of the cached response, "public" or "private".
      * @param array $meta The result's `_meta` bag, included in the serialized output when non-empty.
      *
-     * @throws InvalidArgumentException If a tool is not a Tool instance.
+     * @throws ValidationException If a tool is not a Tool instance.
      */
     public function __construct(
         private array $tools,
@@ -48,13 +48,13 @@ readonly class ListToolsResult implements Model, JsonSerializable
      *
      * @return void
      *
-     * @throws InvalidArgumentException If a tool is not a Tool instance.
+     * @throws ValidationException If a tool is not a Tool instance.
      */
     private function validateTools(array $tools): void
     {
         foreach ($tools as $tool) {
             if (!$tool instanceof Tool) {
-                throw new InvalidArgumentException('Every tool must be an instance of ' . Tool::class);
+                throw new ValidationException('Every tool must be an instance of ' . Tool::class);
             }
         }
     }

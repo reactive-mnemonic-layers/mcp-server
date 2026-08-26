@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Model\Content;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
-use InvalidArgumentException;
 
 /**
  * An audio content block, as defined by the MCP specification.
@@ -20,7 +20,7 @@ readonly class AudioContent implements ContentBlock
      * @param string $mimeType The audio's MIME type, e.g. "audio/mpeg".
      * @param Annotations|null $annotations Optional hints describing how the content should be used.
      *
-     * @throws InvalidArgumentException If the data is not base64-encoded or the mime type is invalid.
+     * @throws ValidationException If the data is not base64-encoded or the mime type is invalid.
      */
     public function __construct(
         private string $data,
@@ -38,12 +38,12 @@ readonly class AudioContent implements ContentBlock
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the data is not base64-encoded.
+     * @throws ValidationException If the data is not base64-encoded.
      */
     private function validateData(string $data): void
     {
         if ($data === '' || base64_decode($data, true) === false) {
-            throw new InvalidArgumentException('Audio data must be base64-encoded');
+            throw new ValidationException('Audio data must be base64-encoded');
         }
     }
 
@@ -54,12 +54,12 @@ readonly class AudioContent implements ContentBlock
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the mime type is invalid.
+     * @throws ValidationException If the mime type is invalid.
      */
     private function validateMimeType(string $mimeType): void
     {
         if (!preg_match('/^audio\/[-\w.+]+$/i', $mimeType)) {
-            throw new InvalidArgumentException('Invalid audio mime type');
+            throw new ValidationException('Invalid audio mime type');
         }
     }
 

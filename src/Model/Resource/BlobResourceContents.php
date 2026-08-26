@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model\Resource;
 
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 
 /**
  * The binary contents of a resource, as defined by the MCP specification.
@@ -18,7 +18,7 @@ readonly class BlobResourceContents extends ResourceContents
      * @param string $blob The resource's base64-encoded binary contents.
      * @param string|null $mimeType The MIME type of the resource's contents, if known.
      *
-     * @throws InvalidArgumentException If the blob is not base64-encoded.
+     * @throws ValidationException If the blob is not base64-encoded.
      */
     public function __construct(
         string $uri,
@@ -36,12 +36,12 @@ readonly class BlobResourceContents extends ResourceContents
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the blob is not base64-encoded.
+     * @throws ValidationException If the blob is not base64-encoded.
      */
     private function validateBlob(string $blob): void
     {
         if ($blob === '' || base64_decode($blob, true) === false) {
-            throw new InvalidArgumentException('Blob must be base64-encoded');
+            throw new ValidationException('Blob must be base64-encoded');
         }
     }
 

@@ -2,10 +2,10 @@
 
 namespace Alcedo\Rml\McpServer\Attribute;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Model\Icon;
 use Attribute;
-use InvalidArgumentException;
 
 /**
  * Declares a method as an MCP resource with an RFC 6570 uri template, as
@@ -29,7 +29,7 @@ final readonly class ResourceTemplate
      * @param Annotations|null $annotations Optional hints describing how the resource should be used.
      * @param Icon[] $icons Icons representing the resource template.
      *
-     * @throws InvalidArgumentException If the uri template has no expression, the name is empty, or
+     * @throws ValidationException If the uri template has no expression, the name is empty, or
      *                                  an icon is not an Icon instance.
      */
     public function __construct(
@@ -54,12 +54,12 @@ final readonly class ResourceTemplate
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the uri template is invalid.
+     * @throws ValidationException If the uri template is invalid.
      */
     private function validateUriTemplate(string $uriTemplate): void
     {
         if (trim($uriTemplate) === '' || !preg_match('/\{[^}]+}/', $uriTemplate)) {
-            throw new InvalidArgumentException('Invalid resource uri template');
+            throw new ValidationException('Invalid resource uri template');
         }
     }
 
@@ -70,12 +70,12 @@ final readonly class ResourceTemplate
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the name is empty.
+     * @throws ValidationException If the name is empty.
      */
     private function validateName(string $name): void
     {
         if (trim($name) === '') {
-            throw new InvalidArgumentException('Resource template name must not be empty');
+            throw new ValidationException('Resource template name must not be empty');
         }
     }
 
@@ -86,13 +86,13 @@ final readonly class ResourceTemplate
      *
      * @return void
      *
-     * @throws InvalidArgumentException If an icon is not an Icon instance.
+     * @throws ValidationException If an icon is not an Icon instance.
      */
     private function validateIcons(array $icons): void
     {
         foreach ($icons as $icon) {
             if (!$icon instanceof Icon) {
-                throw new InvalidArgumentException('Every icon must be an instance of ' . Icon::class);
+                throw new ValidationException('Every icon must be an instance of ' . Icon::class);
             }
         }
     }

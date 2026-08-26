@@ -2,9 +2,9 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model\Content;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Model\Content\ResourceLink;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class ResourceLinkTest extends TestCase
@@ -47,21 +47,21 @@ class ResourceLinkTest extends TestCase
 
     public function testRejectsUriWithoutScheme(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new ResourceLink('report.pdf', 'report');
     }
 
     public function testRejectsEmptyName(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new ResourceLink('file:///report.pdf', ' ');
     }
 
     public function testRejectsNegativeSize(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new ResourceLink('file:///report.pdf', 'report', size: -1);
     }

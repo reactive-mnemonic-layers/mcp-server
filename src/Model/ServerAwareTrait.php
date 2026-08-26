@@ -2,6 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Model;
 
+use Alcedo\Rml\McpServer\Exception\ServerAssertingException;
+
 /**
  * Default implementation of the {@see \Alcedo\Rml\McpServer\Contract\ServerAware}
  * contract, tracking the server an instance is currently operating for.
@@ -36,16 +38,16 @@ trait ServerAwareTrait
      *
      * @return void
      *
-     * @throws \InvalidArgumentException If the servers have a different name or version.
+     * @throws ServerAssertingException If the servers have a different name or version.
      */
     public function assertServerIsSame(Server $server): void
     {
         if ($this->server?->serverName() !== $server->serverName()) {
-            throw new \InvalidArgumentException('Servers have different names');
+            throw new ServerAssertingException('Servers have different names');
         }
 
         if ($this->server?->serverVersion() !== $server->serverVersion()) {
-            throw new \InvalidArgumentException('Servers have different versions');
+            throw new ServerAssertingException('Servers have different versions');
         }
     }
 }

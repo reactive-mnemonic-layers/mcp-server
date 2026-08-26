@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model\Resource;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Resource\BlobResourceContents;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class BlobResourceContentsTest extends TestCase
@@ -22,14 +22,14 @@ class BlobResourceContentsTest extends TestCase
 
     public function testRejectsNonBase64Blob(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new BlobResourceContents('file:///image.png', 'not base64!!');
     }
 
     public function testRejectsUriWithoutScheme(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new BlobResourceContents('image.png', base64_encode('binary'));
     }

@@ -11,7 +11,6 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
-use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 
 /**

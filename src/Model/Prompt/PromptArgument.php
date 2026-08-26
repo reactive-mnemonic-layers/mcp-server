@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model\Prompt;
 
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use JsonSerializable;
 
 /**
@@ -21,7 +21,7 @@ readonly class PromptArgument implements JsonSerializable
      * @param string|null $description A human-readable description of the argument.
      * @param bool $required Whether the argument must be supplied when the prompt is requested.
      *
-     * @throws InvalidArgumentException If the name is empty.
+     * @throws ValidationException If the name is empty.
      */
     public function __construct(
         private string $name,
@@ -39,12 +39,12 @@ readonly class PromptArgument implements JsonSerializable
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the name is empty.
+     * @throws ValidationException If the name is empty.
      */
     private function validateName(string $name): void
     {
         if (trim($name) === '') {
-            throw new InvalidArgumentException('Prompt argument name must not be empty');
+            throw new ValidationException('Prompt argument name must not be empty');
         }
     }
 

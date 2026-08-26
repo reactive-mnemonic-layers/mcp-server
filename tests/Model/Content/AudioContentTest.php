@@ -2,9 +2,9 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model\Content;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Model\Content\AudioContent;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class AudioContentTest extends TestCase
@@ -35,14 +35,14 @@ class AudioContentTest extends TestCase
 
     public function testRejectsNonBase64Data(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new AudioContent('not base64!!', 'audio/mpeg');
     }
 
     public function testRejectsNonAudioMimeType(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new AudioContent(base64_encode('binary'), 'image/png');
     }

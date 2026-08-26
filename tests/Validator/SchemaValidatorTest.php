@@ -3,7 +3,7 @@
 namespace Alcedo\Rml\McpServer\Tests\Validator;
 
 use Alcedo\Rml\McpServer\Validator\SchemaValidator;
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use PHPUnit\Framework\TestCase;
 
 class SchemaValidatorTest extends TestCase
@@ -24,7 +24,7 @@ class SchemaValidatorTest extends TestCase
 
     public function testRejectsNonArrayValue(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
         $this->expectExceptionMessageIs('Tool schema must be a JSON Schema object');
 
         new SchemaValidator()->validate('not-an-array');
@@ -32,7 +32,7 @@ class SchemaValidatorTest extends TestCase
 
     public function testRejectsNonObjectSchema(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
         $this->expectExceptionMessageIs('Tool schema must be a JSON Schema object');
 
         new SchemaValidator()->validate(['type' => 'array']);

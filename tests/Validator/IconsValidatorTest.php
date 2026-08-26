@@ -4,7 +4,7 @@ namespace Alcedo\Rml\McpServer\Tests\Validator;
 
 use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Validator\IconsValidator;
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use PHPUnit\Framework\TestCase;
 
 class IconsValidatorTest extends TestCase
@@ -25,7 +25,7 @@ class IconsValidatorTest extends TestCase
 
     public function testRejectsNonArrayValue(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
         $this->expectExceptionMessageIs('Icons property must be array');
 
         new IconsValidator()->validate('not-an-array');
@@ -33,7 +33,7 @@ class IconsValidatorTest extends TestCase
 
     public function testRejectsNonIconEntries(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
         $this->expectExceptionMessageIs('Every icon must be an instance of ' . Icon::class);
 
         new IconsValidator()->validate(['not-an-icon']);

@@ -2,10 +2,10 @@
 
 namespace Alcedo\Rml\McpServer\Attribute;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Model\Icon;
 use Attribute;
-use InvalidArgumentException;
 
 /**
  * Declares a method as an MCP resource with a static uri, as defined by
@@ -30,7 +30,7 @@ final readonly class Resource
      * @param Annotations|null $annotations Optional hints describing how the resource should be used.
      * @param Icon[] $icons Icons representing the resource.
      *
-     * @throws InvalidArgumentException If the uri has no scheme, the name is empty, the size is
+     * @throws ValidationException If the uri has no scheme, the name is empty, the size is
      *                                  negative, or an icon is not an Icon instance.
      */
     public function __construct(
@@ -56,12 +56,12 @@ final readonly class Resource
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the uri has no scheme.
+     * @throws ValidationException If the uri has no scheme.
      */
     private function validateUri(string $uri): void
     {
         if (!preg_match('/^[a-zA-Z][a-zA-Z0-9+.\-]*:/', $uri)) {
-            throw new InvalidArgumentException('Invalid resource uri');
+            throw new ValidationException('Invalid resource uri');
         }
     }
 
@@ -72,12 +72,12 @@ final readonly class Resource
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the name is empty.
+     * @throws ValidationException If the name is empty.
      */
     private function validateName(string $name): void
     {
         if (trim($name) === '') {
-            throw new InvalidArgumentException('Resource name must not be empty');
+            throw new ValidationException('Resource name must not be empty');
         }
     }
 
@@ -88,12 +88,12 @@ final readonly class Resource
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the size is negative.
+     * @throws ValidationException If the size is negative.
      */
     private function validateSize(?int $size): void
     {
         if ($size !== null && $size < 0) {
-            throw new InvalidArgumentException('Resource size must not be negative');
+            throw new ValidationException('Resource size must not be negative');
         }
     }
 
@@ -104,13 +104,13 @@ final readonly class Resource
      *
      * @return void
      *
-     * @throws InvalidArgumentException If an icon is not an Icon instance.
+     * @throws ValidationException If an icon is not an Icon instance.
      */
     private function validateIcons(array $icons): void
     {
         foreach ($icons as $icon) {
             if (!$icon instanceof Icon) {
-                throw new InvalidArgumentException('Every icon must be an instance of ' . Icon::class);
+                throw new ValidationException('Every icon must be an instance of ' . Icon::class);
             }
         }
     }

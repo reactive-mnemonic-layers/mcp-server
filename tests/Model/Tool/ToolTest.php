@@ -2,10 +2,10 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model\Tool;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Model\Tool\Tool;
 use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class ToolTest extends TestCase
@@ -50,28 +50,28 @@ class ToolTest extends TestCase
 
     public function testRejectsInvalidName(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Tool('has spaces');
     }
 
     public function testRejectsNonObjectInputSchema(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Tool('search', inputSchema: ['type' => 'array']);
     }
 
     public function testRejectsNonObjectOutputSchema(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Tool('search', outputSchema: ['type' => 'array']);
     }
 
     public function testRejectsNonIconEntries(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         /** @phpstan-ignore-next-line */
         new Tool('search', icons: ['not-an-icon']);

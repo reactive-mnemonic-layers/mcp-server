@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model\Resource;
 
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use JsonSerializable;
 
 /**
@@ -18,7 +18,7 @@ abstract readonly class ResourceContents implements JsonSerializable
      * @param string $uri The resource's uri; must include a scheme.
      * @param string|null $mimeType The MIME type of the resource's contents, if known.
      *
-     * @throws InvalidArgumentException If the uri has no scheme.
+     * @throws ValidationException If the uri has no scheme.
      */
     public function __construct(
         protected string $uri,
@@ -34,12 +34,12 @@ abstract readonly class ResourceContents implements JsonSerializable
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the uri has no scheme.
+     * @throws ValidationException If the uri has no scheme.
      */
     private function validateUri(string $uri): void
     {
         if (!preg_match('/^[a-zA-Z][a-zA-Z0-9+.\-]*:/', $uri)) {
-            throw new InvalidArgumentException('Invalid resource uri');
+            throw new ValidationException('Invalid resource uri');
         }
     }
 

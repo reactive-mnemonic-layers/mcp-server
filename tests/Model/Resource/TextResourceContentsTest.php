@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model\Resource;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class TextResourceContentsTest extends TestCase
@@ -21,7 +21,7 @@ class TextResourceContentsTest extends TestCase
 
     public function testRejectsUriWithoutScheme(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new TextResourceContents('notes.txt', 'hello');
     }

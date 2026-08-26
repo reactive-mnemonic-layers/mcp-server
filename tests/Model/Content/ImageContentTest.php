@@ -2,9 +2,9 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model\Content;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Model\Content\ImageContent;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class ImageContentTest extends TestCase
@@ -35,14 +35,14 @@ class ImageContentTest extends TestCase
 
     public function testRejectsNonBase64Data(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new ImageContent('not base64!!', 'image/png');
     }
 
     public function testRejectsNonImageMimeType(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new ImageContent(base64_encode('binary'), 'audio/mpeg');
     }
