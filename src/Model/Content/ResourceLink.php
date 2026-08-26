@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Model\Content;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
-use InvalidArgumentException;
 
 /**
  * A reference to a resource, embedded as content, as defined by the
@@ -25,7 +25,7 @@ readonly class ResourceLink implements ContentBlock
      * @param int|null $size The size of the linked resource's contents in bytes, if known.
      * @param Annotations|null $annotations Optional hints describing how the content should be used.
      *
-     * @throws InvalidArgumentException If the uri has no scheme, the name is empty, or the size
+     * @throws ValidationException If the uri has no scheme, the name is empty, or the size
      *                                  is negative.
      */
     public function __construct(
@@ -49,12 +49,12 @@ readonly class ResourceLink implements ContentBlock
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the uri has no scheme.
+     * @throws ValidationException If the uri has no scheme.
      */
     private function validateUri(string $uri): void
     {
         if (!preg_match('/^[a-zA-Z][a-zA-Z0-9+.\-]*:/', $uri)) {
-            throw new InvalidArgumentException('Invalid resource link uri');
+            throw new ValidationException('Invalid resource link uri');
         }
     }
 
@@ -65,12 +65,12 @@ readonly class ResourceLink implements ContentBlock
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the name is empty.
+     * @throws ValidationException If the name is empty.
      */
     private function validateName(string $name): void
     {
         if (trim($name) === '') {
-            throw new InvalidArgumentException('Resource link name must not be empty');
+            throw new ValidationException('Resource link name must not be empty');
         }
     }
 
@@ -81,12 +81,12 @@ readonly class ResourceLink implements ContentBlock
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the size is negative.
+     * @throws ValidationException If the size is negative.
      */
     private function validateSize(?int $size): void
     {
         if ($size !== null && $size < 0) {
-            throw new InvalidArgumentException('Resource link size must not be negative');
+            throw new ValidationException('Resource link size must not be negative');
         }
     }
 

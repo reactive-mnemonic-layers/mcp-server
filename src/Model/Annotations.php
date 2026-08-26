@@ -2,10 +2,10 @@
 
 namespace Alcedo\Rml\McpServer\Model;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Role;
 use DateTimeImmutable;
 use Exception;
-use InvalidArgumentException;
 use JsonSerializable;
 
 /**
@@ -25,7 +25,7 @@ readonly class Annotations implements JsonSerializable
      * @param float|null $priority The importance of the annotated content, from 0.0 (least) to 1.0 (most).
      * @param string|null $lastModified The ISO 8601 date-time the annotated content was last modified.
      *
-     * @throws InvalidArgumentException If audience contains a non-Role entry, priority is out of range,
+     * @throws ValidationException If audience contains a non-Role entry, priority is out of range,
      *                                  or lastModified is not a parseable date-time string.
      */
     public function __construct(
@@ -45,13 +45,13 @@ readonly class Annotations implements JsonSerializable
      *
      * @return void
      *
-     * @throws InvalidArgumentException If an entry is not a Role instance.
+     * @throws ValidationException If an entry is not a Role instance.
      */
     private function validateAudience(array $audience): void
     {
         foreach ($audience as $role) {
             if (!$role instanceof Role) {
-                throw new InvalidArgumentException('Every audience entry must be an instance of ' . Role::class);
+                throw new ValidationException('Every audience entry must be an instance of ' . Role::class);
             }
         }
     }
@@ -63,12 +63,12 @@ readonly class Annotations implements JsonSerializable
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the priority is out of range.
+     * @throws ValidationException If the priority is out of range.
      */
     private function validatePriority(?float $priority): void
     {
         if ($priority !== null && ($priority < 0.0 || $priority > 1.0)) {
-            throw new InvalidArgumentException('Priority must be between 0.0 and 1.0');
+            throw new ValidationException('Priority must be between 0.0 and 1.0');
         }
     }
 
@@ -79,7 +79,7 @@ readonly class Annotations implements JsonSerializable
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the date-time string cannot be parsed.
+     * @throws ValidationException If the date-time string cannot be parsed.
      */
     private function validateLastModified(?string $lastModified): void
     {
@@ -90,7 +90,7 @@ readonly class Annotations implements JsonSerializable
         try {
             new DateTimeImmutable($lastModified);
         } catch (Exception) {
-            throw new InvalidArgumentException('Invalid lastModified date-time string');
+            throw new ValidationException('Invalid lastModified date-time string');
         }
     }
 

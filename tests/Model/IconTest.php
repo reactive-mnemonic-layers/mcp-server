@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Icon;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class IconTest extends TestCase
@@ -29,7 +29,7 @@ class IconTest extends TestCase
 
     public function testRejectsInvalidSrc(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Icon('ftp://example.com/icon.png');
     }

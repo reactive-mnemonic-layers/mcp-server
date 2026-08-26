@@ -2,10 +2,10 @@
 
 namespace Alcedo\Rml\McpServer\Model\Tool;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Validator\IconsValidator;
 use Alcedo\Rml\McpServer\Validator\NameValidator;
 use Alcedo\Rml\McpServer\Validator\SchemaValidator;
-use InvalidArgumentException;
 use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Contract\Model;
 use JsonSerializable;
@@ -32,7 +32,7 @@ readonly class Tool implements JsonSerializable, Model
      * @param Icon[] $icons Icons representing the tool.
      * @param array $meta The tool's `_meta` bag, included in the serialized output when non-empty.
      *
-     * @throws InvalidArgumentException If the name is invalid, a schema is not a JSON Schema object,
+     * @throws ValidationException If the name is invalid, a schema is not a JSON Schema object,
      *                                  or an icon is not an Icon instance.
      */
     public function __construct(
@@ -78,7 +78,7 @@ readonly class Tool implements JsonSerializable, Model
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the name is invalid.
+     * @throws ValidationException If the name is invalid.
      */
     private function validateName(string $name): void
     {
@@ -92,7 +92,7 @@ readonly class Tool implements JsonSerializable, Model
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the schema is not a JSON Schema object.
+     * @throws ValidationException If the schema is not a JSON Schema object.
      */
     private function validateSchema(array $schema): void
     {
@@ -106,7 +106,7 @@ readonly class Tool implements JsonSerializable, Model
      *
      * @return void
      *
-     * @throws InvalidArgumentException If an icon is not an Icon instance.
+     * @throws ValidationException If an icon is not an Icon instance.
      */
     private function validateIcons(array $icons): void
     {

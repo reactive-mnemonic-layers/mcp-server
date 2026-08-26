@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use InvalidArgumentException;
 use JsonSerializable;
 
@@ -40,13 +41,13 @@ readonly class Icon implements JsonSerializable
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the source is invalid.
+     * @throws ValidationException If the source is invalid.
      */
     private function validateSrc(string $src): void
     {
         $regex = '/^(http(s?):\/\/|data:).*/i';
         if (!preg_match($regex, $src)) {
-            throw new InvalidArgumentException('Invalid icon source');
+            throw new ValidationException('Invalid icon source');
         }
     }
 

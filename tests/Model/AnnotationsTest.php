@@ -2,9 +2,9 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Role;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class AnnotationsTest extends TestCase
@@ -27,7 +27,7 @@ class AnnotationsTest extends TestCase
 
     public function testRejectsNonRoleAudienceEntry(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         /** @phpstan-ignore-next-line */
         new Annotations(['user']);
@@ -35,21 +35,21 @@ class AnnotationsTest extends TestCase
 
     public function testRejectsPriorityAboveOne(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Annotations(priority: 1.1);
     }
 
     public function testRejectsPriorityBelowZero(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Annotations(priority: -0.1);
     }
 
     public function testRejectsInvalidLastModified(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new Annotations(lastModified: 'not-a-date');
     }

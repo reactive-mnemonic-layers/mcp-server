@@ -2,9 +2,9 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model\Tool;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Model\Tool\Tool;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class ListToolsResultTest extends TestCase
@@ -68,7 +68,7 @@ class ListToolsResultTest extends TestCase
 
     public function testRejectsNonToolEntries(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         /** @phpstan-ignore-next-line */
         new ListToolsResult(['not-a-tool']);

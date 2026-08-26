@@ -2,8 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model\Prompt;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Prompt\PromptArgument;
-use InvalidArgumentException;
 use PHPUnit\Framework\TestCase;
 
 class PromptArgumentTest extends TestCase
@@ -31,7 +31,7 @@ class PromptArgumentTest extends TestCase
 
     public function testRejectsEmptyName(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
 
         new PromptArgument(' ');
     }
