@@ -3,7 +3,7 @@
 namespace Alcedo\Rml\McpServer\Validator;
 
 use Alcedo\Rml\McpServer\Contract\Validator;
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 
 /**
  * Validates that a value is either an empty schema or a JSON Schema
@@ -18,12 +18,12 @@ class SchemaValidator implements Validator
      *
      * @return void
      *
-     * @throws InvalidArgumentException If the schema is not a JSON Schema object.
+     * @throws ValidationException If the schema is not a JSON Schema object.
      */
     public function validate(mixed $value): void
     {
         if (!is_array($value) || ($value !== [] && ($value['type'] ?? null) !== 'object')) {
-            throw new InvalidArgumentException('Tool schema must be a JSON Schema object');
+            throw new ValidationException('Tool schema must be a JSON Schema object');
         }
     }
 }

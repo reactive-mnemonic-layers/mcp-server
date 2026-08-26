@@ -3,7 +3,7 @@
 namespace Alcedo\Rml\McpServer\Tests\Validator;
 
 use Alcedo\Rml\McpServer\Validator\NameValidator;
-use InvalidArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use PHPUnit\Framework\TestCase;
 
 class NameValidatorTest extends TestCase
@@ -17,7 +17,7 @@ class NameValidatorTest extends TestCase
 
     public function testRejectsNameWithSpaces(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
         $this->expectExceptionMessageIs('Invalid name');
 
         new NameValidator()->validate('has spaces');
@@ -25,7 +25,7 @@ class NameValidatorTest extends TestCase
 
     public function testRejectsEmptyName(): void
     {
-        $this->expectException(InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
         $this->expectExceptionMessageIs('Invalid name');
 
         new NameValidator()->validate('');
