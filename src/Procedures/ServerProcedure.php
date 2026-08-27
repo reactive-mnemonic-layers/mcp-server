@@ -8,6 +8,7 @@ use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 use Alcedo\Rml\McpServer\Result\Result;
+use Alcedo\Rml\McpServer\Result\ServerResult;
 
 /**
  * MCP procedure group exposing the "server/*" JSON-RPC methods, currently
@@ -41,7 +42,7 @@ class ServerProcedure implements McpProcedure, ServerAware
             );
         }
 
-        return Result::fromModel('complete', $this->server);
+        return new ServerResult('complete', $this->server);
     }
 
     /**

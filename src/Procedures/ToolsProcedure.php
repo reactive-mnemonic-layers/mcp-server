@@ -6,11 +6,15 @@ use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
+use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Result\Result;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
+use Alcedo\Rml\McpServer\Result\Tool\Tool;
+use Psr\Container\ContainerInterface;
 
 /**
  * MCP procedure group exposing the "tools/*" JSON-RPC methods, currently
@@ -34,8 +38,6 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param string $cursor An opaque cursor identifying the page of tools to return.
      *
      * @return ListToolsResult
-     *
-     * @throws ValidationException
      */
     public function list(array $_meta, string $cursor = ''): ListToolsResult
     {
@@ -56,11 +58,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         array $_meta = []
     ): Result {
         $tool = $this->toolsContainer->get($name);
-        if ($tool) {
-
-        }
+        // TODO Check whether the tool is array with object and method
+        // TODO and if it is, check whether the objects supports $inputResponse and $requestState
+        // TODO Surround execution in try-catch and control the resultType
+        // TODO Check for 'inputSchema'
+        $content = is_callable($tool) ? $tool(...$arguments) : null;
+        // TODO Check for 'outputSchema'
         // ...
-        return new Result('complete', []);
+        return new Tool('complete', $this->prepareContent($content));
     }
 
     /**
@@ -72,6 +77,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     {
         return [
             'tools/list' => [static::class, 'list'],
+            'tools/call' => [static::class, 'call'],
         ];
     }
 
@@ -101,5 +107,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         $parts[1]++;
 
         return base64_encode(implode('|', $parts));
+    }
+
+    private function prepareContent(mixed $content): ContentBlock
+    {
+        if ($content instanceof ContentBlock) {
+            return $content;
+        }
+        return new TextContent(is_scalar($content) ? $content : json_encode($content));
     }
 }

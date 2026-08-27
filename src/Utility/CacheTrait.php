@@ -8,7 +8,7 @@ namespace Alcedo\Rml\McpServer\Utility;
  */
 trait CacheTrait
 {
-    protected Cache $cache;
+    protected readonly Cache $cache;
 
     /**
      * @return int|null The time, in milliseconds, that the response may be cached for.

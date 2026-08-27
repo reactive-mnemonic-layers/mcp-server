@@ -3,12 +3,9 @@
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
+use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Alcedo\Rml\McpServer\McpProtocol;
-use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Model\Server as ServerModel;
-use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
-use Alcedo\Rml\McpServer\Model\Tool\Tool as ToolModel;
-use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
@@ -50,31 +47,31 @@ class ToolsContainer implements ToolRepositoryInterface
         return $id === 'test_tool';
     }
 
-    public function get(string $id): ?ToolModel
+    public function get(string $id): ?McpTool
     {
-        return new ToolModel(
+        return new McpTool(
             $id,
             'Test Tool',
             'This is a tool for testing purposes',
-            [
-                'type' => 'object',
-                'properties' => [
-                    'location' => [
-                        'type' => 'string',
-                        'description' => 'City name or zip code',
-                    ],
-                ],
-                'required' => ['location'],
-            ],
-            null,
-            new ToolAnnotations('Test Tool'),
-            [
-                new Icon(
-                    'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
-                    'image/png',
-                    ['96x96']
-                )
-            ]
+//            [
+//                'type' => 'object',
+//                'properties' => [
+//                    'location' => [
+//                        'type' => 'string',
+//                        'description' => 'City name or zip code',
+//                    ],
+//                ],
+//                'required' => ['location'],
+//            ],
+//            null,
+//            new ToolAnnotations('Test Tool'),
+//            [
+//                new Icon(
+//                    'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
+//                    'image/png',
+//                    ['96x96']
+//                )
+//            ]
         );
     }
 }

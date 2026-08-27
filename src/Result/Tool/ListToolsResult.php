@@ -13,7 +13,7 @@ use Alcedo\Rml\McpServer\Result\Result;
  *
  * The constructor validates that every tool is a Tool instance.
  */
-class ListToolsResult extends Result implements Model
+readonly class ListToolsResult extends Result implements Model
 {
     use CacheTrait;
 
@@ -29,8 +29,6 @@ class ListToolsResult extends Result implements Model
      *                    response before re-fetching.
      * @param string $cacheScope The intended scope of the cached response, "public" or "private".
      * @param array $meta The result's `_meta` bag, included in the serialized output when non-empty.
-     *
-     * @throws ValidationException If a tool is not a Tool instance.
      */
     public function __construct(
         string $resultType,
@@ -40,66 +38,25 @@ class ListToolsResult extends Result implements Model
         string $cacheScope = 'public',
         private array $meta = []
     ) {
-        $this->validateTools($this->tools);
         $this->initCache($ttlMs, $cacheScope);
 
-        parent::__construct($resultType, $this->properties(), $this->meta());
-    }
-
-    /**
-     * The tools available on the server.
-     *
-     * @return Tool[]
-     */
-    public function tools(): array
-    {
-        return $this->tools;
-    }
-
-    /**
-     * The pagination cursor for the result following this one, if any.
-     *
-     * @return string|null
-     */
-    public function nextCursor(): ?string
-    {
-        return $this->nextCursor;
+        parent::__construct($resultType);
     }
 
     public function properties(): array
     {
         $properties = [
             'tools' => $this->tools,
-            'ttlMs' => $this->ttlMs(),
-            'cacheScope' => $this->cacheScope(),
         ];
         if ($this->nextCursor !== null) {
             $properties['nextCursor'] = $this->nextCursor;
         }
 
-        return $properties;
+        return array_merge($properties, $this->cache->jsonSerialize());
     }
 
     public function meta(): array
     {
         return $this->meta;
-    }
-
-    /**
-     * Validates that every tool is a Tool instance.
-     *
-     * @param Tool[] $tools The tools to validate.
-     *
-     * @return void
-     *
-     * @throws ValidationException If a tool is not a Tool instance.
-     */
-    private function validateTools(array $tools): void
-    {
-        foreach ($tools as $tool) {
-            if (!$tool instanceof Tool) {
-                throw new ValidationException('Every tool must be an instance of ' . Tool::class);
-            }
-        }
     }
 }
