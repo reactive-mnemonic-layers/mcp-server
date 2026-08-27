@@ -5,9 +5,9 @@ namespace Alcedo\Rml\McpServer\Procedures;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Model\Server;
-use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
+use Alcedo\Rml\McpServer\Result\Result;
 
 /**
  * MCP procedure group exposing the "server/*" JSON-RPC methods, currently

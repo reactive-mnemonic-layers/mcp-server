@@ -4,7 +4,7 @@ namespace Alcedo\Rml\McpServer\Result\Tool;
 
 use Alcedo\Rml\McpServer\Contract\Model;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
-use Alcedo\Rml\McpServer\Model\CacheTrait;
+use Alcedo\Rml\McpServer\Utility\CacheTrait;
 use Alcedo\Rml\McpServer\Result\Result;
 
 /**
@@ -36,11 +36,12 @@ class ListToolsResult extends Result implements Model
         string $resultType,
         private array $tools,
         private ?string $nextCursor = null,
-        protected readonly int $ttlMs = 0,
-        protected readonly string $cacheScope = 'public',
+        int $ttlMs = 0,
+        string $cacheScope = 'public',
         private array $meta = []
     ) {
         $this->validateTools($this->tools);
+        $this->initCache($ttlMs, $cacheScope);
 
         parent::__construct($resultType, $this->properties(), $this->meta());
     }

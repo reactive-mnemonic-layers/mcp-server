@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Model;
 
 use Alcedo\Rml\McpServer\Contract\Model;
+use Alcedo\Rml\McpServer\Utility\CacheTrait;
 use JsonSerializable;
 
 /**
@@ -29,12 +30,12 @@ class Server implements Model, JsonSerializable
         private readonly string $name,
         private readonly string $serverVersion,
         private readonly string $instructions = '',
-        protected readonly int $ttlMs = 0,
-        protected readonly string $cacheScope = 'public',
+        int $ttlMs = 0,
+        string $cacheScope = 'public',
         private array $supportedVersions = [],
         private array $capabilities = [],
     ) {
-        // ...
+        $this->initCache($ttlMs, $cacheScope);
     }
 
     /**
@@ -44,12 +45,7 @@ class Server implements Model, JsonSerializable
      */
     public function jsonSerialize(): mixed
     {
-        $return = array_merge(['_meta' => $this->meta()], $this->properties());
-        if (!array_key_exists('ttlMs', $return) && array_key_exists('cacheScope', $return)) {
-            unset($return['cacheScope']);
-        }
-
-        return $return;
+        return array_merge(['_meta' => $this->meta()], $this->properties());
     }
 
     /**
