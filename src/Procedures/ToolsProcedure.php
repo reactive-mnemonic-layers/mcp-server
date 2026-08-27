@@ -33,7 +33,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param array $_meta
      * @param string $cursor An opaque cursor identifying the page of tools to return.
      *
-     * @return Result
+     * @return ListToolsResult
      *
      * @throws ValidationException
      */
@@ -43,7 +43,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $cursor = base64_encode('10|1');
         }
         $tools = $this->toolsContainer->list($cursor);
-        $nextCursor = $this->toolsContainer->nextCursor($cursor);
+        $nextCursor = $this->nextCursor($cursor);
 
         return new ListToolsResult('complete', $tools, $nextCursor);
     }
@@ -85,5 +85,21 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         return [
             'listChanged' => true,
         ];
+    }
+
+    /**
+     * Computes and returns the next cursor based on the provided previous cursor.
+     *
+     * @param string $prevCursor The cursor value to determine the next position.
+     *
+     * @return string The calculated next cursor.
+     */
+    public function nextCursor(string $prevCursor): string
+    {
+        $decoded = base64_decode($prevCursor);
+        $parts = explode('|', $decoded);
+        $parts[1]++;
+
+        return base64_encode(implode('|', $parts));
     }
 }

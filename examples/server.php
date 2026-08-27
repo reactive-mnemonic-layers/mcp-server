@@ -38,22 +38,22 @@ class ServerRepository implements ServerRepositoryInterface
 
 class ToolsContainer implements ToolRepositoryInterface
 {
-    public function list(string $cursor): ListToolsResult
+    public function list(string $cursor): array
     {
-        $tool = $this->findByName('test_tool');
+        $tool = $this->get('test_tool');
 
-        return new ListToolsResult(
-            [$tool],
-            base64_encode($cursor),
-            3600000,
-            'public'
-        );
+        return [$tool];
     }
 
-    public function findByName(string $name): ?ToolModel
+    public function has(string $id): bool
+    {
+        return $id === 'test_tool';
+    }
+
+    public function get(string $id): ?ToolModel
     {
         return new ToolModel(
-            $name,
+            $id,
             'Test Tool',
             'This is a tool for testing purposes',
             [
