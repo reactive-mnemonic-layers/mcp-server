@@ -19,6 +19,8 @@ class McpServer
 
     private RpcServer $rpcServer;
 
+    private bool $debug = false;
+
     /**
      * Constructor method.
      *
@@ -41,6 +43,13 @@ class McpServer
     public function withTransport(Transport $transport): self
     {
         $this->transport = $transport;
+
+        return $this;
+    }
+
+    public function inDevMode(): self
+    {
+        $this->debug = true;
 
         return $this;
     }
@@ -68,6 +77,9 @@ class McpServer
         $this->transport->validatePreExecution($rpcRequest);
         $rpcResponse = $this->rpcServer->execute($rpcRequest);
         $this->transport->validatePostExecution($rpcResponse);
+        if ($this->debug && $rpcResponse->isError()) {
+            $rpcResponse->error()->useExceptionAsData();
+        }
         if (!$rpcResponse->isNotification()) {
             $this->transport->write($rpcResponse);
         }

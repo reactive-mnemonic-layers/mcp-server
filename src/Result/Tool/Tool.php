@@ -59,6 +59,7 @@ readonly class Tool implements JsonSerializable, Model
         foreach ($data['icons'] ?? [] as $icon) {
             $icons[] = new Icon(...$icon);
         }
+
         return new Tool(
             $data['name'],
             $data['title'] ?? null,
