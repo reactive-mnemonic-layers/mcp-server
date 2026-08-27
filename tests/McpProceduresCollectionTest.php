@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests;
 
-use Alcedo\Rml\McpServer\McpProceduresCollection;
+use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
@@ -23,7 +23,7 @@ class McpProceduresCollectionTest extends TestCase
 
     private ResourcesProcedure $resourcesProcedure;
 
-    private McpProceduresCollection $procedures;
+    private McpProtocol $procedures;
 
     protected function setUp(): void
     {
@@ -42,7 +42,7 @@ class McpProceduresCollectionTest extends TestCase
         $provider->method('has')->willReturnCallback(static fn (string $id): bool => array_key_exists($id, $services));
         $provider->method('get')->willReturnCallback(static fn (string $id) => $services[$id]);
 
-        $this->procedures = new McpProceduresCollection(
+        $this->procedures = new McpProtocol(
             $this->serverProcedure,
             $this->toolsProcedure,
             $this->promptsProcedure,
@@ -106,7 +106,7 @@ class McpProceduresCollectionTest extends TestCase
     public function testInitThrowsWhenAProcedureGroupIsMissing(): void
     {
         $provider = $this->createMock(ContainerInterface::class);
-        $procedures = new McpProceduresCollection(null, null, null, null, $provider);
+        $procedures = new McpProtocol(null, null, null, null, $provider);
 
         $this->expectException(\TypeError::class);
 
@@ -116,7 +116,7 @@ class McpProceduresCollectionTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testLoadProcedureMapThrowsWhenServerIsNotSetYet(): void
     {
-        $method = new \ReflectionMethod(McpProceduresCollection::class, 'loadProcedureMap');
+        $method = new \ReflectionMethod(McpProtocol::class, 'loadProcedureMap');
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionMessageIs('Server not found');

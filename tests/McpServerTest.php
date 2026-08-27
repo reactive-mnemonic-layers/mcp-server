@@ -5,7 +5,7 @@ namespace Alcedo\Rml\McpServer\Tests;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Contract\Transport;
-use Alcedo\Rml\McpServer\McpProceduresCollection;
+use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\McpServer;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
@@ -24,7 +24,7 @@ class McpServerTest extends TestCase
 
     private ToolsProcedure $toolsProcedure;
 
-    private McpProceduresCollection $procedures;
+    private McpProtocol $procedures;
 
     private Transport|MockObject $transport;
 
@@ -47,7 +47,7 @@ class McpServerTest extends TestCase
         $provider->method('has')->willReturnCallback(static fn (string $id): bool => array_key_exists($id, $services));
         $provider->method('get')->willReturnCallback(static fn (string $id) => $services[$id]);
 
-        $this->procedures = new McpProceduresCollection(
+        $this->procedures = new McpProtocol(
             $this->serverProcedure,
             $this->toolsProcedure,
             $promptsProcedure,

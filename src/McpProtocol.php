@@ -19,7 +19,7 @@ use Psr\Container\ContainerInterface;
  * from the individual MCP procedure groups (server, tools, prompts,
  * resources) for the currently active server.
  */
-final class McpProceduresCollection extends ProceduresCollection implements ServerAware
+final class McpProtocol extends ProceduresCollection implements ServerAware
 {
     use ServerAwareTrait;
 

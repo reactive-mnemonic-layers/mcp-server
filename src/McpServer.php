@@ -22,10 +22,10 @@ class McpServer
     /**
      * Constructor method.
      *
-     * @param McpProceduresCollection $mpcProcedures The MCP procedures exposed by this server.
+     * @param McpProtocol $mpcProcedures The MCP procedures exposed by this server.
      * @param RequestFactory $factory A factory used to build JSON-RPC requests.
      */
-    public function __construct(private readonly McpProceduresCollection $mpcProcedures, RequestFactory $factory)
+    public function __construct(private readonly McpProtocol $mpcProcedures, RequestFactory $factory)
     {
         $this->rpcServer = new RpcServer($factory, $this->mpcProcedures);
     }
