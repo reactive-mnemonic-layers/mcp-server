@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Model;
+namespace Alcedo\Rml\McpServer\Result;
 
 use Alcedo\Rml\McpServer\Contract\Model;
 

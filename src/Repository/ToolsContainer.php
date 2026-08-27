@@ -2,8 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Repository;
 
-use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
-use Alcedo\Rml\McpServer\Model\Tool\Tool;
+use Alcedo\Rml\McpServer\Result\Tool\Tool;
 use Psr\Container\ContainerInterface;
 
 /**

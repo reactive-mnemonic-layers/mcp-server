@@ -1,12 +1,11 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Model\Tool;
+namespace Alcedo\Rml\McpServer\Result\Tool;
 
 use Alcedo\Rml\McpServer\Contract\Model;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\CacheTrait;
-use Alcedo\Rml\McpServer\Model\Result;
-use JsonSerializable;
+use Alcedo\Rml\McpServer\Result\Result;
 
 /**
  * The result returned by the server for a tools/list request, as defined

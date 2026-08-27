@@ -3,14 +3,14 @@
 namespace Alcedo\Rml\McpServer\Procedures;
 
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
-use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
-use Alcedo\Rml\McpServer\Model\Result;
-use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
-use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
-use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
+use Alcedo\Rml\McpServer\Repository\ToolsContainer;
+use Alcedo\Rml\McpServer\Result\Result;
+use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 
 /**
  * MCP procedure group exposing the "tools/*" JSON-RPC methods, currently

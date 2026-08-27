@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Model\Tool;
+namespace Alcedo\Rml\McpServer\Result\Tool;
 
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Validator\IconsValidator;
