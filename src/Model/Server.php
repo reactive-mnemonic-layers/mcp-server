@@ -10,7 +10,7 @@ use JsonSerializable;
  * capabilities it supports, and optional usage instructions, as defined
  * by the MCP specification.
  */
-readonly class Server implements Model, JsonSerializable
+class Server implements Model, JsonSerializable
 {
     use CacheTrait;
 
@@ -26,13 +26,13 @@ readonly class Server implements Model, JsonSerializable
      * @param string $cacheScope The scope the cached response applies to, e.g. "public" or "private".
      */
     public function __construct(
-        private string $name,
-        private string $serverVersion,
+        private readonly string $name,
+        private readonly string $serverVersion,
         private array $supportedVersions = [],
         private array $capabilities = [],
-        private string $instructions = '',
-        protected int $ttlMs = 0,
-        protected string $cacheScope = 'public',
+        private readonly string $instructions = '',
+        protected readonly int $ttlMs = 0,
+        protected readonly string $cacheScope = 'public',
     ) {
         // ...
     }
@@ -72,6 +72,18 @@ readonly class Server implements Model, JsonSerializable
     public function supportedVersions(): array
     {
         return $this->supportedVersions;
+    }
+
+    public function addSupportedVersion(string $version): void
+    {
+        if (!$this->supportsVersion($version)) {
+            $this->supportedVersions[] = $version;
+        }
+    }
+
+    public function addCapability(string $name, array $capabilities): void
+    {
+        $this->capabilities[$name] = $capabilities;
     }
 
     /**

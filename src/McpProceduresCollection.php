@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer;
 
+use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\JsonRpc\ProceduresCollection;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
@@ -21,6 +22,8 @@ use Psr\Container\ContainerInterface;
 final class McpProceduresCollection extends ProceduresCollection implements ServerAware
 {
     use ServerAwareTrait;
+
+    public const string MCP_VERSION = '2026-07-28';
 
     /**
      * Constructor method.
@@ -55,6 +58,7 @@ final class McpProceduresCollection extends ProceduresCollection implements Serv
             $this->assertServerIsSame($server);
         } catch (\InvalidArgumentException) {
             $this->setServer($server);
+            $this->server->addSupportedVersion(self::MCP_VERSION);
             $this->loadProcedureMap($this->serverProcedure);
             $this->loadProcedureMap($this->toolsProcedure);
             $this->loadProcedureMap($this->promptsProcedure);
@@ -79,6 +83,10 @@ final class McpProceduresCollection extends ProceduresCollection implements Serv
 
         if ($procedure instanceof ServerAware) {
             $procedure->setServer($this->server);
+        }
+
+        if ($procedure instanceof McpPrimitive) {
+            $this->server->addCapability($procedure->name(), $procedure->capabilities());
         }
 
         foreach ($procedure->getProceduresMap($this->getServer()) as $name => $procedure) {
