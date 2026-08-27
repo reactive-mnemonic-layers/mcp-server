@@ -19,20 +19,20 @@ class Server implements Model, JsonSerializable
      *
      * @param string $name The server's name.
      * @param string $serverVersion The server's version.
-     * @param string[] $supportedVersions The MCP protocol versions supported by the server.
-     * @param array $capabilities The MCP capabilities advertised by the server.
      * @param string $instructions Human-readable instructions on how to use the server.
      * @param int $ttlMs The time, in milliseconds, that the response may be cached for.
      * @param string $cacheScope The scope the cached response applies to, e.g. "public" or "private".
+     * @param string[] $supportedVersions The MCP protocol versions supported by the server.
+     * @param array $capabilities The MCP capabilities advertised by the server.
      */
     public function __construct(
         private readonly string $name,
         private readonly string $serverVersion,
-        private array $supportedVersions = [],
-        private array $capabilities = [],
         private readonly string $instructions = '',
         protected readonly int $ttlMs = 0,
         protected readonly string $cacheScope = 'public',
+        private array $supportedVersions = [],
+        private array $capabilities = [],
     ) {
         // ...
     }
@@ -44,11 +44,7 @@ class Server implements Model, JsonSerializable
      */
     public function jsonSerialize(): mixed
     {
-        $return = array_filter(
-            array_merge(['_meta' => $this->meta()], $this->properties()),
-            fn ($el) => !empty($el)
-        );
-
+        $return = array_merge(['_meta' => $this->meta()], $this->properties());
         if (!array_key_exists('ttlMs', $return) && array_key_exists('cacheScope', $return)) {
             unset($return['cacheScope']);
         }

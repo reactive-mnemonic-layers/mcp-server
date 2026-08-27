@@ -3,7 +3,6 @@
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
-use Alcedo\Rml\JsonRpc\Server as RpcServer;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Model\Server as ServerModel;
@@ -25,12 +24,6 @@ class ServerRepository implements ServerRepositoryInterface
         return new ServerModel(
             $name,
             $version,
-            ['2026-07-28'],
-            [
-                'tools' => [
-                    'listChanged' => true,
-                ],
-            ],
             'This is an example of MCP server using the STDIO',
             3600000,
             'public'

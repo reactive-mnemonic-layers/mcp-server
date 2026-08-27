@@ -131,17 +131,17 @@ readonly class Tool implements JsonSerializable, Model
     public function properties(): array
     {
         $return = ['name' => $this->name];
-        if ($this->title !== null) {
+        if ($this->title) {
             $return['title'] = $this->title;
         }
-        if ($this->description !== null) {
+        if ($this->description) {
             $return['description'] = $this->description;
         }
         $return['inputSchema'] = $this->inputSchema;
-        if ($this->outputSchema !== null) {
+        if ($this->outputSchema) {
             $return['outputSchema'] = $this->outputSchema;
         }
-        if ($this->annotations !== null) {
+        if ($this->annotations) {
             $return['annotations'] = $this->annotations;
         }
         if ($this->icons !== []) {
