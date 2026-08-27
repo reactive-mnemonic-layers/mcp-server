@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
+use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Model\Result;
@@ -14,7 +15,7 @@ use Alcedo\Rml\McpServer\Model\Server;
  * only "tools/list" used by clients to discover the tools available on
  * the server.
  */
-final class ToolsProcedure implements McpProcedure, ServerAware
+final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
 
@@ -48,6 +49,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware
     {
         return [
             'tools/list' => [static::class, 'list'],
+        ];
+    }
+
+    public function name(): string
+    {
+        return 'tools';
+    }
+
+    public function capabilities(): array
+    {
+        return [
+            'listChanged' => true,
         ];
     }
 }
