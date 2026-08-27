@@ -14,7 +14,7 @@ use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\ServerRepository as ServerRepositoryInterface;
-use Alcedo\Rml\McpServer\Repository\ToolRepository as ToolRepositoryInterface;
+use Alcedo\Rml\McpServer\Repository\ToolsContainer as ToolRepositoryInterface;
 use Psr\Container\ContainerInterface;
 
 class ServerRepository implements ServerRepositoryInterface
@@ -36,9 +36,9 @@ class ServerRepository implements ServerRepositoryInterface
     }
 }
 
-class ToolRepository implements ToolRepositoryInterface
+class ToolsContainer implements ToolRepositoryInterface
 {
-    public function findList(string $cursor): ListToolsResult
+    public function list(string $cursor): ListToolsResult
     {
         $tool = $this->findByName('test_tool');
 
@@ -100,7 +100,7 @@ $container = new class implements ContainerInterface
 
 $mpcProceduresCollection = new McpProtocol(
     new ServerProcedure(),
-    new ToolsProcedure(new ToolRepository),
+    new ToolsProcedure(new ToolsContainer),
     new PromptsProcedure(),
     new ResourcesProcedure(),
     $container

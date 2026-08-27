@@ -104,7 +104,7 @@ class Result implements \JsonSerializable
     }
 
     /**
-     * Removes a property, if it is set.
+     * Removes a property if it is set.
      *
      * @param string $key The property key to remove.
      *

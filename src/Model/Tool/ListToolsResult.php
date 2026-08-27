@@ -5,6 +5,7 @@ namespace Alcedo\Rml\McpServer\Model\Tool;
 use Alcedo\Rml\McpServer\Contract\Model;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\CacheTrait;
+use Alcedo\Rml\McpServer\Model\Result;
 use JsonSerializable;
 
 /**
@@ -13,13 +14,14 @@ use JsonSerializable;
  *
  * The constructor validates that every tool is a Tool instance.
  */
-readonly class ListToolsResult implements Model, JsonSerializable
+class ListToolsResult extends Result implements Model
 {
     use CacheTrait;
 
     /**
      * Constructor method.
      *
+     * @param string $resultType The type of the result, as defined by the MCP specification.
      * @param Tool[] $tools The tools available on the server.
      * @param string|null $nextCursor An opaque token representing the pagination position after
      *                                the last returned result. If present, there may be more
@@ -32,31 +34,16 @@ readonly class ListToolsResult implements Model, JsonSerializable
      * @throws ValidationException If a tool is not a Tool instance.
      */
     public function __construct(
+        string $resultType,
         private array $tools,
         private ?string $nextCursor = null,
-        protected int $ttlMs = 0,
-        protected string $cacheScope = 'public',
+        protected readonly int $ttlMs = 0,
+        protected readonly string $cacheScope = 'public',
         private array $meta = []
     ) {
         $this->validateTools($this->tools);
-    }
 
-    /**
-     * Validates that every tool is a Tool instance.
-     *
-     * @param Tool[] $tools The tools to validate.
-     *
-     * @return void
-     *
-     * @throws ValidationException If a tool is not a Tool instance.
-     */
-    private function validateTools(array $tools): void
-    {
-        foreach ($tools as $tool) {
-            if (!$tool instanceof Tool) {
-                throw new ValidationException('Every tool must be an instance of ' . Tool::class);
-            }
-        }
+        parent::__construct($resultType, $this->properties(), $this->meta());
     }
 
     /**
@@ -99,22 +86,20 @@ readonly class ListToolsResult implements Model, JsonSerializable
     }
 
     /**
-     * Serializes the result into its MCP wire representation, omitting unset optional fields.
+     * Validates that every tool is a Tool instance.
      *
-     * @return array
+     * @param Tool[] $tools The tools to validate.
+     *
+     * @return void
+     *
+     * @throws ValidationException If a tool is not a Tool instance.
      */
-    public function jsonSerialize(): array
+    private function validateTools(array $tools): void
     {
-        $return = ['tools' => $this->tools];
-        if ($this->nextCursor !== null) {
-            $return['nextCursor'] = $this->nextCursor;
+        foreach ($tools as $tool) {
+            if (!$tool instanceof Tool) {
+                throw new ValidationException('Every tool must be an instance of ' . Tool::class);
+            }
         }
-        $return['ttlMs'] = $this->ttlMs();
-        $return['cacheScope'] = $this->cacheScope();
-        if ($this->meta !== []) {
-            $return['_meta'] = $this->meta;
-        }
-
-        return $return;
     }
 }

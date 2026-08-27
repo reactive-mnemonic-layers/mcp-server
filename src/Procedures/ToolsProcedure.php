@@ -5,9 +5,11 @@ namespace Alcedo\Rml\McpServer\Procedures;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
-use Alcedo\Rml\McpServer\Repository\ToolRepository;
+use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
+use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Model\Server;
 
 /**
@@ -20,24 +22,45 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ServerAwareTrait;
 
     /**
-     * @param ToolRepository $repository The repository used to look up tools.
+     * @param ToolsContainer $toolsContainer The repository used to look up tools.
      */
-    public function __construct(private readonly ToolRepository $repository)
+    public function __construct(private readonly ToolsContainer $toolsContainer)
     {
         // ...
     }
 
     /**
-     * @param string $cursor An opaque cursor identifying the page of tools to return.
      * @param array $_meta
+     * @param string $cursor An opaque cursor identifying the page of tools to return.
      *
      * @return Result
+     *
+     * @throws ValidationException
      */
-    public function list(string $cursor, array $_meta): Result
+    public function list(array $_meta, string $cursor = ''): ListToolsResult
     {
-        $tools = $this->repository->findList($cursor);
+        if (!$cursor) {
+            $cursor = base64_encode('10|1');
+        }
+        $tools = $this->toolsContainer->list($cursor);
+        $nextCursor = $this->toolsContainer->nextCursor($cursor);
 
-        return Result::fromModel('complete', $tools);
+        return new ListToolsResult('complete', $tools, $nextCursor);
+    }
+
+    public function call(
+        string $name,
+        array $arguments = [],
+        string $requestState = '',
+        array $inputResponse = [],
+        array $_meta = []
+    ): Result {
+        $tool = $this->toolsContainer->get($name);
+        if ($tool) {
+
+        }
+        // ...
+        return new Result('complete', []);
     }
 
     /**
