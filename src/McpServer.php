@@ -22,12 +22,12 @@ class McpServer
     /**
      * Constructor method.
      *
-     * @param McpProtocol $mpcProcedures The MCP procedures exposed by this server.
+     * @param McpProtocol $mcpProtocol The MCP procedures exposed by this server.
      * @param RequestFactory $factory A factory used to build JSON-RPC requests.
      */
-    public function __construct(private readonly McpProtocol $mpcProcedures, RequestFactory $factory)
+    public function __construct(private readonly McpProtocol $mcpProtocol, RequestFactory $factory)
     {
-        $this->rpcServer = new RpcServer($factory, $this->mpcProcedures);
+        $this->rpcServer = new RpcServer($factory, $this->mcpProtocol);
     }
 
     /**
@@ -62,7 +62,7 @@ class McpServer
             throw new \RuntimeException('No server transport set');
         }
 
-        $this->mpcProcedures->init($server);
+        $this->mcpProtocol->init($server);
         $this->transport->validateInput();
         $rpcRequest = $this->transport->read();
         $this->transport->validatePreExecution($rpcRequest);
