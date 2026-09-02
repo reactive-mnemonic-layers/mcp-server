@@ -2,11 +2,16 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
+use Alcedo\Rmk\McpServer\Contract\ProvideMeta;
+use Alcedo\Rmk\McpServer\Contract\RequireMeta;
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\RequireInput;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -16,6 +21,9 @@ use Alcedo\Rml\McpServer\Result\Result;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Result\Tool\Tool;
 use Alcedo\Rml\McpServer\Validator\SchemaValidator;
+use Error;
+use Exception;
+use Psr\Container\ContainerExceptionInterface;
 
 /**
  * MCP procedure group exposing the "tools/*" JSON-RPC methods, currently
@@ -53,6 +61,19 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         return new ListToolsResult('complete', $tools, $nextCursor);
     }
 
+    /**
+     * Executes a tool
+     *
+     * @param string $name The tool name to execute.
+     * @param array $arguments Arguments for the tool execution.
+     * @param string $requestState Request state if multi-round-trip request is used
+     * @param array $inputResponse The additional input for multi-round-trip
+     * @param array $_meta Meta data
+     *
+     * @return Result
+     *
+     * @throws ErrorException
+     */
     public function call(
         string $name,
         array $arguments = [],
@@ -60,42 +81,46 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         array $inputResponse = [],
         array $_meta = []
     ): Result {
-        $tool = $this->toolsContainer->get($name);
-        $isToolObject = is_array($tool) && is_object($tool[0]);
-        $isSchemaAware = false;
-        if ($isToolObject) {
-            if ($tool[0] instanceof RequireInput) {
-                $tool[0]->setInputResponse($inputResponse);
-                $tool[0]->setRequestState($requestState);
+        $meta = $this->getServer()->meta();
+        try {
+            $tool = $this->toolsContainer->get($name);
+            $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponse, $requestState, $_meta);
+            $content = is_callable($tool) ? $tool(...$arguments) : $tool;
+            if ($content instanceof Result) {
+                return $content;
             }
-            if ($tool[0] instanceof SchemaAwareClass) {
-                $isSchemaAware = true;
-            }
-        }
-        if ($isSchemaAware) {
-            $inputSchema = $tool[0]->getInputSchema();
-            if ($inputSchema) {
-                $this->schemaValidator->validateSchema($arguments, $inputSchema);
-            }
-        }
-        // TODO Surround execution in try-catch and control the resultType
-        $content = is_callable($tool) ? $tool(...$arguments) : null;
-        if ($content instanceof Result) {
-            return $content;
-        }
+            $content = $this->prepareContent($content);
+            $this->postToolExecution($tool, $content, $toolInfo, $meta);
 
-        if ($isSchemaAware) {
-            $outputSchema = $tool[0]->getOutputSchema();
-            if ($outputSchema) {
-                $this->schemaValidator->validateSchema($content, $outputSchema);
-            }
+            return new Tool(
+                'complete',
+                $content,
+                meta: $meta
+            );
+        } catch (ValidationException $exception) {
+            throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
+                'tool' => $name,
+                'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
+                'validation_message' => $exception->getMessage(),
+            ]);
+        } catch (Error $exception) {
+            throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
+                'message' => $exception->getMessage(),
+                'code' => $exception->getCode(),
+            ]);
+        } catch (ContainerExceptionInterface $exception) {
+            throw ErrorException::fromErrorCode(ErrorCodes::METHOD_NOT_FOUND, $exception, [
+                'tool' => $name,
+                'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
+            ]);
+        } catch (Exception $exception) {
+            return new Tool(
+                'complete',
+                $this->prepareContent($exception->getMessage()),
+                isError: true,
+                meta: $meta
+            );
         }
-
-        return new Tool(
-            'complete',
-            $this->prepareContent($content),
-            meta: $this->getServer()->meta()
-        );
     }
 
     /**
@@ -146,5 +171,51 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         }
 
         return new TextContent(is_scalar($content) ? $content : json_encode($content));
+    }
+
+    private function preToolExecution(
+        mixed $tool,
+        array $arguments,
+        array $inputResponse,
+        string $requestState,
+        array $_meta
+    ): array {
+        $isMetaProvider = false;
+        $isSchemaAware = false;
+        $isToolObject = is_array($tool) && is_object($tool[0]);
+        if ($isToolObject) {
+            $isMetaProvider = $tool[0] instanceof ProvideMeta;
+            if ($tool[0] instanceof RequireInput) {
+                $tool[0]->setInputResponse($inputResponse);
+                $tool[0]->setRequestState($requestState);
+            }
+
+            $isSchemaAware = $tool[0] instanceof SchemaAwareClass;
+
+            if ($tool[0] instanceof RequireMeta) {
+                $tool[0]->setMeta($_meta);
+            }
+        }
+        if ($isSchemaAware) {
+            $inputSchema = call_user_func([get_class($tool[0]), 'getInputSchema']);
+            $this->schemaValidator->validateSchema($arguments, $inputSchema);
+        }
+
+        return [
+            'isMetaProvider' => $isMetaProvider,
+            'isSchemaAware' => $isSchemaAware,
+        ];
+    }
+
+    private function postToolExecution(mixed $tool, mixed $content, array $toolInfo, array &$meta): void
+    {
+        if ($toolInfo['isSchemaAware']) {
+            $outputSchema = call_user_func([get_class($tool[0]), 'getOutputSchema']);
+            $this->schemaValidator->validateSchema($content, $outputSchema);
+        }
+
+        if ($toolInfo['isMetaProvider']) {
+            $meta += $tool[0]->getMeta();
+        }
     }
 }
