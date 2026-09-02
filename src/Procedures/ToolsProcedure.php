@@ -89,13 +89,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             if ($content instanceof Result) {
                 return $content;
             }
-            $content = $this->prepareContent($content);
-            $this->postToolExecution($tool, $content, $toolInfo, $meta);
+            $preparedContent = $this->prepareContent($content);
+            $isStructuredContent = is_array($content) || (is_object($content) && !($content instanceof ContentBlock));
+            $this->postToolExecution($tool, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
 
-            return new Tool(
-                'complete',
-                $content,
-                meta: $meta
+            return new Tool('complete', $preparedContent, $isStructuredContent ? $content : null, false, $meta
             );
         } catch (ValidationException $exception) {
             throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
