@@ -17,8 +17,9 @@ abstract readonly class Result implements \JsonSerializable, Model
      * Creates a new result object
      *
      * @param string $resultType The result's type discriminator.
+     * @param array $meta The result's `_meta` bag, included in the serialized output when non-empty.
      */
-    public function __construct(private string $resultType)
+    public function __construct(protected string $resultType, protected array $meta)
     {
         // ...
     }
@@ -37,5 +38,10 @@ abstract readonly class Result implements \JsonSerializable, Model
         }
 
         return array_merge($required, $this->properties());
+    }
+
+    public function meta(): array
+    {
+        return $this->meta;
     }
 }

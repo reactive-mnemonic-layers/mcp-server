@@ -8,16 +8,11 @@ readonly class InputRequestsResult extends Result
         private array $inputRequests,
         private string $requestState
     ) {
-        parent::__construct('input_required');
+        parent::__construct('input_required', []);
     }
 
     public function properties(): array
     {
         return array_merge($this->inputRequests, ['requestState' => $this->requestState]);
-    }
-
-    public function meta(): array
-    {
-        return [];
     }
 }

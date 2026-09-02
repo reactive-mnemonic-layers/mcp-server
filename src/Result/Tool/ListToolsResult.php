@@ -36,11 +36,11 @@ readonly class ListToolsResult extends Result implements Model
         private ?string $nextCursor = null,
         int $ttlMs = 0,
         string $cacheScope = 'public',
-        private array $meta = []
+        array $meta = []
     ) {
         $this->initCache($ttlMs, $cacheScope);
 
-        parent::__construct($resultType);
+        parent::__construct($resultType, $meta);
     }
 
     public function properties(): array
@@ -53,10 +53,5 @@ readonly class ListToolsResult extends Result implements Model
         }
 
         return array_merge($properties, $this->cache->jsonSerialize());
-    }
-
-    public function meta(): array
-    {
-        return $this->meta;
     }
 }

@@ -12,9 +12,9 @@ readonly class Tool extends Result
         private ContentBlock $content,
         private array|object|null $structuredContent = null,
         private bool $isError = false,
-        private array $meta = []
+        array $meta = []
     ) {
-        parent::__construct($resultType);
+        parent::__construct($resultType, $meta);
     }
 
     public function properties(): array
@@ -28,10 +28,5 @@ readonly class Tool extends Result
         }
 
         return $return;
-    }
-
-    public function meta(): array
-    {
-        return $this->meta;
     }
 }
