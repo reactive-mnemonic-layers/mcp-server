@@ -99,13 +99,7 @@ class SchemaValidator implements Validator
     private function matchesType(mixed $value, string|array $type): bool
     {
         if (is_array($type)) {
-            foreach ($type as $alternative) {
-                if ($this->matchesType($value, $alternative)) {
-                    return true;
-                }
-            }
-
-            return false;
+            return array_any($type, fn($alternative) => $this->matchesType($value, $alternative));
         }
 
         return match ($type) {
