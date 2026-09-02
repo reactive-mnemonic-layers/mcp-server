@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
+use Alcedo\Rml\McpServer\Contract\RequireInput;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
@@ -11,6 +12,7 @@ use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
+use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Result;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Result\Tool\Tool;
@@ -58,14 +60,25 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         array $_meta = []
     ): Result {
         $tool = $this->toolsContainer->get($name);
-        // TODO Check whether the tool is array with object and method
-        // TODO and if it is, check whether the objects supports $inputResponse and $requestState
+        if (is_array($tool) && is_object($tool[0])) {
+            if ($tool[0] instanceof RequireInput) {
+                $tool[0]->setInputResponse($inputResponse);
+                $tool[0]->setRequestState($requestState);
+            }
+            // TODO Check for 'inputSchema'
+        }
         // TODO Surround execution in try-catch and control the resultType
-        // TODO Check for 'inputSchema'
         $content = is_callable($tool) ? $tool(...$arguments) : null;
+        if ($content instanceof Result) {
+            return $content;
+        }
         // TODO Check for 'outputSchema'
-        // ...
-        return new Tool('complete', $this->prepareContent($content));
+
+        return new Tool(
+            'complete',
+            $this->prepareContent($content),
+            meta: $this->getServer()->meta()
+        );
     }
 
     /**
@@ -114,6 +127,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         if ($content instanceof ContentBlock) {
             return $content;
         }
+
         return new TextContent(is_scalar($content) ? $content : json_encode($content));
     }
 }
