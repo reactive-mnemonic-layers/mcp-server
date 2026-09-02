@@ -37,4 +37,115 @@ class SchemaValidatorTest extends TestCase
 
         new SchemaValidator()->validate(['type' => 'array']);
     }
+
+    public function testValidateSchemaAllowsEmptySchema(): void
+    {
+        new SchemaValidator()->validateSchema(['anything' => 'goes'], []);
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testValidateSchemaAllowsValidArguments(): void
+    {
+        $schema = [
+            'type' => 'object',
+            'properties' => [
+                'name' => ['type' => 'string', 'minLength' => 1],
+                'age' => ['type' => 'integer', 'minimum' => 0],
+                'tags' => ['type' => 'array', 'items' => ['type' => 'string']],
+            ],
+            'required' => ['name'],
+        ];
+
+        new SchemaValidator()->validateSchema(['name' => 'Ada', 'age' => 30, 'tags' => ['a', 'b']], $schema);
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testValidateSchemaRejectsMissingRequiredProperty(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Missing required property "name"');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['name' => ['type' => 'string']],
+            'required' => ['name'],
+        ];
+
+        new SchemaValidator()->validateSchema([], $schema);
+    }
+
+    public function testValidateSchemaRejectsWrongPropertyType(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Value at "age" must be of type "integer"');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['age' => ['type' => 'integer']],
+        ];
+
+        new SchemaValidator()->validateSchema(['age' => 'not-a-number'], $schema);
+    }
+
+    public function testValidateSchemaRejectsUnknownEnumValue(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Value at "color" must be one of the allowed values');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['color' => ['type' => 'string', 'enum' => ['red', 'green', 'blue']]],
+        ];
+
+        new SchemaValidator()->validateSchema(['color' => 'purple'], $schema);
+    }
+
+    public function testValidateSchemaRejectsAdditionalPropertiesWhenDisallowed(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Unexpected property "extra"');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['name' => ['type' => 'string']],
+            'additionalProperties' => false,
+        ];
+
+        new SchemaValidator()->validateSchema(['name' => 'Ada', 'extra' => 'nope'], $schema);
+    }
+
+    public function testValidateSchemaRejectsInvalidArrayItem(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Value at "tags.1" must be of type "string"');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['tags' => ['type' => 'array', 'items' => ['type' => 'string']]],
+        ];
+
+        new SchemaValidator()->validateSchema(['tags' => ['ok', 42]], $schema);
+    }
+
+    public function testValidateSchemaValidatesNestedObjects(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Missing required property "address.city"');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => [
+                'address' => [
+                    'type' => 'object',
+                    'properties' => ['city' => ['type' => 'string']],
+                    'required' => ['city'],
+                ],
+            ],
+            'required' => ['address'],
+        ];
+
+        new SchemaValidator()->validateSchema(['address' => []], $schema);
+    }
 }

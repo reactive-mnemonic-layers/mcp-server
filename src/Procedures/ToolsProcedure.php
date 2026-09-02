@@ -2,21 +2,20 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
-use Alcedo\Rml\McpServer\Contract\RequireInput;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\RequireInput;
+use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
-use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
-use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Result;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Result\Tool\Tool;
-use Psr\Container\ContainerInterface;
+use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 
 /**
  * MCP procedure group exposing the "tools/*" JSON-RPC methods, currently
@@ -27,12 +26,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
 
+    private readonly SchemaValidator $schemaValidator;
+
     /**
      * @param ToolsContainer $toolsContainer The repository used to look up tools.
      */
     public function __construct(private readonly ToolsContainer $toolsContainer)
     {
-        // ...
+        $this->schemaValidator = new SchemaValidator();
     }
 
     /**
@@ -60,19 +61,35 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         array $_meta = []
     ): Result {
         $tool = $this->toolsContainer->get($name);
-        if (is_array($tool) && is_object($tool[0])) {
+        $isToolObject = is_array($tool) && is_object($tool[0]);
+        $isSchemaAware = false;
+        if ($isToolObject) {
             if ($tool[0] instanceof RequireInput) {
                 $tool[0]->setInputResponse($inputResponse);
                 $tool[0]->setRequestState($requestState);
             }
-            // TODO Check for 'inputSchema'
+            if ($tool[0] instanceof SchemaAwareClass) {
+                $isSchemaAware = true;
+            }
+        }
+        if ($isSchemaAware) {
+            $inputSchema = $tool[0]->getInputSchema();
+            if ($inputSchema) {
+                $this->schemaValidator->validateSchema($arguments, $inputSchema);
+            }
         }
         // TODO Surround execution in try-catch and control the resultType
         $content = is_callable($tool) ? $tool(...$arguments) : null;
         if ($content instanceof Result) {
             return $content;
         }
-        // TODO Check for 'outputSchema'
+
+        if ($isSchemaAware) {
+            $outputSchema = $tool[0]->getOutputSchema();
+            if ($outputSchema) {
+                $this->schemaValidator->validateSchema($content, $outputSchema);
+            }
+        }
 
         return new Tool(
             'complete',
