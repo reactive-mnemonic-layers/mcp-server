@@ -4,6 +4,7 @@ namespace Alcedo\Rml\McpServer\Validator;
 
 use Alcedo\Rml\McpServer\Contract\Validator;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 
 /**
  * Validates that a value is either an empty schema or a JSON Schema
@@ -32,15 +33,23 @@ class SchemaValidator implements Validator
      * described by the "tools/list" specification of MCP. A JSON Schema
      * "object" is represented as an associative array in the arguments.
      *
-     * @param array $arguments The arguments to validate.
+     * A {@see ContentBlock} may be passed directly, e.g. to check a tool's
+     * result against its output schema; its outputParameters() are validated
+     * in place of the block itself.
+     *
+     * @param ContentBlock|array $arguments The arguments, or content block, to validate.
      * @param array $schema The JSON Schema to validate the arguments against.
      *
      * @return void
      *
      * @throws ValidationException If the arguments do not satisfy the schema.
      */
-    public function validateSchema(array $arguments, array $schema): void
+    public function validateSchema(ContentBlock|array $arguments, array $schema): void
     {
+        if ($arguments instanceof ContentBlock) {
+            $arguments = $arguments->outputParameters();
+        }
+
         $this->validateAgainstSchema($arguments, $schema, '');
     }
 

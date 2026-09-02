@@ -2,6 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Validator;
 
+use Alcedo\Rml\McpServer\Model\Content\ImageContent;
+use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use PHPUnit\Framework\TestCase;
@@ -147,5 +149,78 @@ class SchemaValidatorTest extends TestCase
         ];
 
         new SchemaValidator()->validateSchema(['address' => []], $schema);
+    }
+
+    public function testValidateSchemaAcceptsContentBlockWithStructuredText(): void
+    {
+        $schema = [
+            'type' => 'object',
+            'properties' => [
+                'temperature' => ['type' => 'number'],
+                'unit' => ['type' => 'string', 'enum' => ['C', 'F']],
+            ],
+            'required' => ['temperature', 'unit'],
+        ];
+
+        new SchemaValidator()->validateSchema(
+            new TextContent(json_encode(['temperature' => 21.5, 'unit' => 'C'])),
+            $schema
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testValidateSchemaRejectsContentBlockThatViolatesSchema(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Value at "unit" must be one of the allowed values');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => [
+                'temperature' => ['type' => 'number'],
+                'unit' => ['type' => 'string', 'enum' => ['C', 'F']],
+            ],
+        ];
+
+        new SchemaValidator()->validateSchema(
+            new TextContent(json_encode(['temperature' => 21.5, 'unit' => 'K'])),
+            $schema
+        );
+    }
+
+    public function testValidateSchemaValidatesNonTextContentBlockParameters(): void
+    {
+        $schema = [
+            'type' => 'object',
+            'properties' => [
+                'data' => ['type' => 'string', 'minLength' => 1],
+                'mimeType' => ['type' => 'string', 'pattern' => '^image/'],
+            ],
+            'required' => ['data', 'mimeType'],
+        ];
+
+        new SchemaValidator()->validateSchema(
+            new ImageContent(base64_encode('binary'), 'image/png'),
+            $schema
+        );
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testValidateSchemaRejectsNonTextContentBlockThatViolatesSchema(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('String at "mimeType" does not match the required pattern');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['mimeType' => ['type' => 'string', 'pattern' => '^audio/']],
+        ];
+
+        new SchemaValidator()->validateSchema(
+            new ImageContent(base64_encode('binary'), 'image/png'),
+            $schema
+        );
     }
 }

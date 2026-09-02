@@ -74,6 +74,16 @@ readonly class AudioContent implements ContentBlock
     }
 
     /**
+     * The audio payload as validation parameters.
+     *
+     * @return array
+     */
+    public function outputParameters(): array
+    {
+        return ['data' => $this->data, 'mimeType' => $this->mimeType];
+    }
+
+    /**
      * Serializes the content into its MCP wire representation, omitting unset optional fields.
      *
      * @return array
