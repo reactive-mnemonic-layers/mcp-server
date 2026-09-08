@@ -19,6 +19,13 @@ use Psr\Log\LogLevel;
  */
 class StdioTransport extends BaseTransport
 {
+    /**
+     * Ensures the input is a readable stream resource.
+     *
+     * @return void
+     *
+     * @throws \Alcedo\Rml\JsonRpc\Exception\ErrorException If the input is not a readable stream.
+     */
     public function validateInput(): void
     {
         $message = '';

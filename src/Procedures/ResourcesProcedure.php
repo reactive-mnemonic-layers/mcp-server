@@ -22,11 +22,17 @@ class ResourcesProcedure implements McpProcedure, McpPrimitive
         return [];
     }
 
+    /**
+     * @return string The primitive name under which the capabilities are advertised.
+     */
     public function name(): string
     {
         return 'resources';
     }
 
+    /**
+     * @return array The capability flags advertised for the resources primitive.
+     */
     public function capabilities(): array
     {
         return [

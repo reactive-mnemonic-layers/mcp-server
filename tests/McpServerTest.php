@@ -12,6 +12,7 @@ use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
+use Alcedo\Rml\McpServer\Repository\PromptContainer;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -34,7 +35,7 @@ class McpServerTest extends TestCase
     {
         $this->serverProcedure = new ServerProcedure();
         $this->toolsProcedure = new ToolsProcedure($this->createMock(ToolsContainer::class));
-        $promptsProcedure = new PromptsProcedure();
+        $promptsProcedure = new PromptsProcedure($this->createMock(PromptContainer::class));
         $resourcesProcedure = new ResourcesProcedure();
 
         $services = [
@@ -84,7 +85,7 @@ class McpServerTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testHandleExecutesTheRequestAgainstTheGivenServer(): void
     {
-        $server = new Server('test-server', '1.0.0', ['2026-06-01']);
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
         $request = $this->discoverRequest();
 
         $this->transport->expects($this->once())->method('validateInput');
@@ -103,7 +104,7 @@ class McpServerTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testHandleDoesNotWriteForANotification(): void
     {
-        $server = new Server('test-server', '1.0.0', ['2026-06-01']);
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
         $request = new Request('server/discover', [
             '_meta' => [
                 'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
@@ -120,7 +121,7 @@ class McpServerTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testHandleInitializesTheProceduresOnlyOncePerServer(): void
     {
-        $server = new Server('test-server', '1.0.0', ['2026-06-01']);
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
         $this->transport->method('read')->willReturn($this->discoverRequest());
 
         $this->mcpServer->handle($server);

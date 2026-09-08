@@ -15,10 +15,19 @@ use Alcedo\Rml\McpServer\Model\Server;
  */
 class McpServer
 {
+    /**
+     * @var Transport|null The transport used to read requests and write responses, once set.
+     */
     private ?Transport $transport = null;
 
+    /**
+     * @var RpcServer The underlying JSON-RPC server executing the MCP procedures.
+     */
     private RpcServer $rpcServer;
 
+    /**
+     * @var bool Whether to expose the underlying exception as error data on failed responses.
+     */
     private bool $debug = false;
 
     /**
@@ -47,6 +56,12 @@ class McpServer
         return $this;
     }
 
+    /**
+     * Enables development mode, in which a failed response carries the
+     * originating exception as its error data.
+     *
+     * @return self
+     */
     public function inDevMode(): self
     {
         $this->debug = true;

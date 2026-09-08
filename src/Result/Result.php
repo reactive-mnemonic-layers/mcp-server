@@ -40,6 +40,9 @@ abstract readonly class Result implements \JsonSerializable, Model
         return array_merge($required, $this->properties());
     }
 
+    /**
+     * @return array The result's `_meta` bag.
+     */
     public function meta(): array
     {
         return $this->meta;

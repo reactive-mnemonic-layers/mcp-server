@@ -8,6 +8,7 @@ use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
+use Alcedo\Rml\McpServer\Repository\PromptContainer;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
@@ -29,7 +30,7 @@ class McpProceduresCollectionTest extends TestCase
     {
         $this->serverProcedure = new ServerProcedure();
         $this->toolsProcedure = new ToolsProcedure($this->createMock(ToolsContainer::class));
-        $this->promptsProcedure = new PromptsProcedure();
+        $this->promptsProcedure = new PromptsProcedure($this->createMock(PromptContainer::class));
         $this->resourcesProcedure = new ResourcesProcedure();
 
         $services = [
@@ -54,7 +55,7 @@ class McpProceduresCollectionTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testInitRegistersEveryProcedureGroup(): void
     {
-        $server = new Server('test-server', '1.0.0', ['2026-06-01']);
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
 
         $this->procedures->init($server);
 
@@ -68,7 +69,7 @@ class McpProceduresCollectionTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testInitIsANoOpWhenCalledAgainForTheSameServer(): void
     {
-        $server = new Server('test-server', '1.0.0', ['2026-06-01']);
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
 
         $this->procedures->init($server);
         $this->procedures->init($server);
@@ -79,8 +80,8 @@ class McpProceduresCollectionTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testInitReloadsProceduresForADifferentServer(): void
     {
-        $firstServer = new Server('first-server', '1.0.0', ['2026-06-01']);
-        $secondServer = new Server('second-server', '2.0.0', ['2026-06-01']);
+        $firstServer = new Server('first-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $secondServer = new Server('second-server', '2.0.0', supportedVersions: ['2026-06-01']);
 
         $this->procedures->init($firstServer);
         $this->procedures->init($secondServer);
@@ -92,8 +93,8 @@ class McpProceduresCollectionTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testInitReloadsProceduresWhenOnlyTheVersionChanges(): void
     {
-        $firstServer = new Server('test-server', '1.0.0', ['2026-06-01']);
-        $secondServer = new Server('test-server', '2.0.0', ['2026-06-01']);
+        $firstServer = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $secondServer = new Server('test-server', '2.0.0', supportedVersions: ['2026-06-01']);
 
         $this->procedures->init($firstServer);
         $this->procedures->init($secondServer);

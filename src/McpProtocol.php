@@ -23,6 +23,10 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
 {
     use ServerAwareTrait;
 
+    /**
+     * The MCP protocol version implemented by this package, always added to
+     * the set of versions a server supports.
+     */
     public const string MCP_VERSION = '2026-07-28';
 
     /**

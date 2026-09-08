@@ -10,6 +10,9 @@ use Alcedo\Rml\McpServer\Exception\ServerAssertingException;
  */
 trait ServerAwareTrait
 {
+    /**
+     * @var Server|null The server this instance is currently operating for, or null if none was set.
+     */
     protected ?Server $server = null;
 
     /**

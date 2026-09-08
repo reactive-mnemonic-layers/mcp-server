@@ -1,8 +1,8 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests\Model\Tool;
+namespace Alcedo\Rml\McpServer\Tests\Result\Tool;
 
-use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
+use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use PHPUnit\Framework\TestCase;
 
 class ToolAnnotationsTest extends TestCase
@@ -29,5 +29,12 @@ class ToolAnnotationsTest extends TestCase
             'idempotentHint' => true,
             'openWorldHint' => false,
         ], $annotations->jsonSerialize());
+    }
+
+    public function testToArrayMatchesJsonSerialize(): void
+    {
+        $annotations = new ToolAnnotations(title: 'Search', readOnlyHint: true);
+
+        self::assertSame($annotations->jsonSerialize(), $annotations->toArray());
     }
 }

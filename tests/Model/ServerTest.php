@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 
 class ServerTest extends TestCase
 {
-    public function testJsonSerializeOmitsEmptyFields(): void
+    public function testJsonSerializeIncludesEveryPropertyWithItsDefaults(): void
     {
         $server = new Server('test-server', '1.0.0');
 
@@ -18,6 +18,11 @@ class ServerTest extends TestCase
                     'version' => '1.0.0',
                 ],
             ],
+            'supportedVersions' => [],
+            'capabilities' => [],
+            'instructions' => '',
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $server->jsonSerialize());
     }
 
@@ -48,7 +53,7 @@ class ServerTest extends TestCase
         ]), json_encode($server));
     }
 
-    public function testJsonSerializeOmitsEmptyCacheScope(): void
+    public function testJsonSerializeReflectsAnEmptyCacheScope(): void
     {
         $server = new Server('test-server', '1.0.0', cacheScope: '');
 
@@ -59,6 +64,31 @@ class ServerTest extends TestCase
                     'version' => '1.0.0',
                 ],
             ],
+            'supportedVersions' => [],
+            'capabilities' => [],
+            'instructions' => '',
+            'ttlMs' => 0,
+            'cacheScope' => '',
         ], $server->jsonSerialize());
+    }
+
+    public function testAddSupportedVersionIsIdempotent(): void
+    {
+        $server = new Server('test-server', '1.0.0');
+
+        $server->addSupportedVersion('2026-06-01');
+        $server->addSupportedVersion('2026-06-01');
+
+        self::assertSame(['2026-06-01'], $server->supportedVersions());
+        self::assertTrue($server->supportsVersion('2026-06-01'));
+    }
+
+    public function testAddCapabilityStoresTheCapabilityUnderItsName(): void
+    {
+        $server = new Server('test-server', '1.0.0');
+
+        $server->addCapability('tools', ['listChanged' => true]);
+
+        self::assertSame(['tools' => ['listChanged' => true]], $server->capabilities());
     }
 }

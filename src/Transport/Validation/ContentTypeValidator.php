@@ -22,6 +22,14 @@ final class ContentTypeValidator implements RequestValidatorInterface
         // ...
     }
 
+    /**
+     * @param RequestInterface $request The request whose Content-Type header is checked.
+     *
+     * @return void
+     *
+     * @throws MissingHeaderException If the Content-Type header is absent.
+     * @throws UnsupportedContentTypeException If the declared media type cannot be decoded.
+     */
     public function validate(RequestInterface $request): void
     {
         if (!$request->hasHeader(self::HEADER)) {

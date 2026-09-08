@@ -4,15 +4,13 @@ namespace Alcedo\Rml\McpServer\Result\Tool;
 
 use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Alcedo\Rml\McpServer\Contract\Model;
-use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Utility\CacheTrait;
 use Alcedo\Rml\McpServer\Result\Result;
 
 /**
- * The result returned by the server for a tools/list request, as defined
- * by the MCP specification.
- *
- * The constructor validates that every tool is a Tool instance.
+ * The result returned by the server for a "tools/list" request, as defined
+ * by the MCP specification: the page of available tools, an optional
+ * pagination cursor, and optional response-caching hints.
  */
 readonly class ListToolsResult extends Result implements Model
 {
@@ -44,6 +42,9 @@ readonly class ListToolsResult extends Result implements Model
         parent::__construct($resultType, $meta);
     }
 
+    /**
+     * @return array The tools, the pagination cursor when set, and the caching hints when a TTL is set.
+     */
     public function properties(): array
     {
         $properties = [
