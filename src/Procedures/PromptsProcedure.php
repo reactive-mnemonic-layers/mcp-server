@@ -6,6 +6,7 @@ use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Repository\PromptContainer;
+use Alcedo\Rml\McpServer\Result\Prompt\ListPromptsResult;
 
 /**
  * MCP procedure group exposing the "prompts/*" JSON-RPC methods, currently
@@ -25,13 +26,19 @@ readonly class PromptsProcedure implements McpProcedure, McpPrimitive
     }
 
     /**
+     * @oaran array $_meta
      * @param string $cursor An opaque cursor identifying the page of prompts to return.
      *
-     * @return array The prompts for the requested page.
+     * @return ListPromptsResult The prompts for the requested page.
      */
-    public function list(string $cursor = ''): array
+    public function list(array $_meta, string $cursor = ''): ListPromptsResult
     {
-        return $this->repository->list($cursor);
+        // TODO calculate next cursor
+
+        return new ListPromptsResult(
+            'completed',
+            $this->repository->list($cursor)
+        );
     }
 
     /**
