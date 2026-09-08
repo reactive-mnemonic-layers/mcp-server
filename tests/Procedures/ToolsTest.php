@@ -7,25 +7,25 @@ use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Model\Tool\Tool;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
-use Alcedo\Rml\McpServer\Repository\ToolRepository;
+use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 class ToolsTest extends TestCase
 {
-    private ToolRepository&MockObject $repository;
+    private ToolsContainer&MockObject $repository;
 
     protected function setUp(): void
     {
-        $this->repository = $this->createMock(ToolRepository::class);
+        $this->repository = $this->createMock(ToolsContainer::class);
     }
 
     public function testListReturnsResultFromRepository(): void
     {
         $listToolsResult = new ListToolsResult([new Tool('search')], 'cursor-1');
         $this->repository->expects(self::once())
-            ->method('findList')
+            ->method('list')
             ->with('cursor-0')
             ->willReturn($listToolsResult);
 

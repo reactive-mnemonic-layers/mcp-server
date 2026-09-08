@@ -13,7 +13,7 @@ use Attribute;
  * schema, and that every icon is an Icon instance.
  */
 #[Attribute(Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
-final readonly class Tool
+final class McpTool
 {
     /**
      * Constructor method.
@@ -27,10 +27,10 @@ final readonly class Tool
      *                                  or an icon is not an Icon instance.
      */
     public function __construct(
-        public string $name,
-        public ?string $title = null,
-        public ?string $description = null,
-        public string $method = '__invoke'
+        public readonly string $name,
+        public readonly ?string $title = null,
+        public readonly ?string $description = null,
+        public readonly string $method = '__invoke'
     ) {
         $this->validateName($this->name);
     }

@@ -33,6 +33,21 @@ readonly class TextContent implements ContentBlock
     }
 
     /**
+     * The text payload as validation parameters. When the text holds a JSON
+     * object or array it is decoded and returned as-is, so it can be checked
+     * against a structured output schema; otherwise the raw string is exposed
+     * under the "text" key.
+     *
+     * @return array
+     */
+    public function outputParameters(): array
+    {
+        $decoded = json_decode($this->text, true);
+
+        return is_array($decoded) ? $decoded : ['text' => $this->text];
+    }
+
+    /**
      * Serializes the content into its MCP wire representation, omitting unset optional fields.
      *
      * @return array

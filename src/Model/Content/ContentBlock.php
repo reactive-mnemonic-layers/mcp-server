@@ -17,4 +17,14 @@ interface ContentBlock extends JsonSerializable
      * @return string
      */
     public function type(): string;
+
+    /**
+     * The content's payload as a plain associative array, used to validate
+     * the block against a tool's output JSON Schema. Unlike jsonSerialize(),
+     * this omits the "type" discriminator and any presentational metadata,
+     * exposing only the values a schema is expected to describe.
+     *
+     * @return array
+     */
+    public function outputParameters(): array;
 }

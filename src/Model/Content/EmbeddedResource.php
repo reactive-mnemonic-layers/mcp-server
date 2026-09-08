@@ -35,6 +35,16 @@ readonly class EmbeddedResource implements ContentBlock
     }
 
     /**
+     * The embedded resource's contents as validation parameters.
+     *
+     * @return array
+     */
+    public function outputParameters(): array
+    {
+        return $this->resource->jsonSerialize();
+    }
+
+    /**
      * Serializes the content into its MCP wire representation, omitting unset optional fields.
      *
      * @return array

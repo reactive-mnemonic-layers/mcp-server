@@ -3,19 +3,15 @@
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
-use Alcedo\Rml\JsonRpc\Server as RpcServer;
+use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Alcedo\Rml\McpServer\McpProtocol;
-use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Model\Server as ServerModel;
-use Alcedo\Rml\McpServer\Model\Tool\ListToolsResult;
-use Alcedo\Rml\McpServer\Model\Tool\Tool as ToolModel;
-use Alcedo\Rml\McpServer\Model\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\ServerRepository as ServerRepositoryInterface;
-use Alcedo\Rml\McpServer\Repository\ToolRepository as ToolRepositoryInterface;
+use Alcedo\Rml\McpServer\Repository\ToolsContainer as ToolRepositoryInterface;
 use Psr\Container\ContainerInterface;
 
 class ServerRepository implements ServerRepositoryInterface
@@ -25,12 +21,6 @@ class ServerRepository implements ServerRepositoryInterface
         return new ServerModel(
             $name,
             $version,
-            ['2026-07-28'],
-            [
-                'tools' => [
-                    'listChanged' => true,
-                ],
-            ],
             'This is an example of MCP server using the STDIO',
             3600000,
             'public'
@@ -43,45 +33,45 @@ class ServerRepository implements ServerRepositoryInterface
     }
 }
 
-class ToolRepository implements ToolRepositoryInterface
+class ToolsContainer implements ToolRepositoryInterface
 {
-    public function findList(string $cursor): ListToolsResult
+    public function list(string $cursor): array
     {
-        $tool = $this->findByName('test_tool');
+        $tool = $this->get('test_tool');
 
-        return new ListToolsResult(
-            [$tool],
-            base64_encode($cursor),
-            3600000,
-            'public'
-        );
+        return [$tool];
     }
 
-    public function findByName(string $name): ?ToolModel
+    public function has(string $id): bool
     {
-        return new ToolModel(
-            $name,
+        return $id === 'test_tool';
+    }
+
+    public function get(string $id): ?McpTool
+    {
+        return new McpTool(
+            $id,
             'Test Tool',
             'This is a tool for testing purposes',
-            [
-                'type' => 'object',
-                'properties' => [
-                    'location' => [
-                        'type' => 'string',
-                        'description' => 'City name or zip code',
-                    ],
-                ],
-                'required' => ['location'],
-            ],
-            null,
-            new ToolAnnotations('Test Tool'),
-            [
-                new Icon(
-                    'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
-                    'image/png',
-                    ['96x96']
-                )
-            ]
+//            [
+//                'type' => 'object',
+//                'properties' => [
+//                    'location' => [
+//                        'type' => 'string',
+//                        'description' => 'City name or zip code',
+//                    ],
+//                ],
+//                'required' => ['location'],
+//            ],
+//            null,
+//            new ToolAnnotations('Test Tool'),
+//            [
+//                new Icon(
+//                    'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
+//                    'image/png',
+//                    ['96x96']
+//                )
+//            ]
         );
     }
 }
@@ -107,7 +97,7 @@ $container = new class implements ContainerInterface
 
 $mpcProceduresCollection = new McpProtocol(
     new ServerProcedure(),
-    new ToolsProcedure(new ToolRepository),
+    new ToolsProcedure(new ToolsContainer),
     new PromptsProcedure(),
     new ResourcesProcedure(),
     $container

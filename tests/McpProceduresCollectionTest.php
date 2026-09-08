@@ -8,7 +8,7 @@ use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
-use Alcedo\Rml\McpServer\Repository\ToolRepository;
+use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
@@ -28,7 +28,7 @@ class McpProceduresCollectionTest extends TestCase
     protected function setUp(): void
     {
         $this->serverProcedure = new ServerProcedure();
-        $this->toolsProcedure = new ToolsProcedure($this->createMock(ToolRepository::class));
+        $this->toolsProcedure = new ToolsProcedure($this->createMock(ToolsContainer::class));
         $this->promptsProcedure = new PromptsProcedure();
         $this->resourcesProcedure = new ResourcesProcedure();
 

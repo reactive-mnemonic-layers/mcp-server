@@ -101,6 +101,27 @@ readonly class ResourceLink implements ContentBlock
     }
 
     /**
+     * The linked resource's fields as validation parameters, omitting unset
+     * optional fields.
+     *
+     * @return array
+     */
+    public function outputParameters(): array
+    {
+        return array_filter(
+            [
+                'uri' => $this->uri,
+                'name' => $this->name,
+                'title' => $this->title,
+                'description' => $this->description,
+                'mimeType' => $this->mimeType,
+                'size' => $this->size,
+            ],
+            static fn (mixed $value): bool => $value !== null
+        );
+    }
+
+    /**
      * Serializes the content into its MCP wire representation, omitting unset optional fields.
      *
      * @return array
