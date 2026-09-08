@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
+use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Model\Server;
 
@@ -9,7 +10,7 @@ use Alcedo\Rml\McpServer\Model\Server;
  * MCP procedure group exposing the "prompts/*" JSON-RPC methods. Currently
  * exposes no procedures.
  */
-class PromptsProcedure implements McpProcedure
+class PromptsProcedure implements McpProcedure, McpPrimitive
 {
     /**
      * @param Server $server The server the procedures are being registered for.
@@ -19,5 +20,17 @@ class PromptsProcedure implements McpProcedure
     public function getProceduresMap(Server $server): array
     {
         return [];
+    }
+
+    public function name(): string
+    {
+        return 'prompts';
+    }
+
+    public function capabilities(): array
+    {
+        return [
+            'listChanged' => true,
+        ];
     }
 }
