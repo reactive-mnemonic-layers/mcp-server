@@ -93,8 +93,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $isStructuredContent = is_array($content) || (is_object($content) && !($content instanceof ContentBlock));
             $this->postToolExecution($tool, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
 
-            return new Tool('complete', $preparedContent, $isStructuredContent ? $content : null, false, $meta
-            );
+            return new Tool('complete', $preparedContent, $isStructuredContent ? $content : null, false, $meta);
         } catch (ValidationException $exception) {
             throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
                 'tool' => $name,
@@ -180,22 +179,22 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     ): array {
         $isMetaProvider = false;
         $isSchemaAware = false;
-        $isToolObject = is_array($tool) && is_object($tool[0]);
-        if ($isToolObject) {
-            $isMetaProvider = $tool[0] instanceof ProvideMeta;
-            if ($tool[0] instanceof RequireInput) {
-                $tool[0]->setInputResponse($inputResponse);
-                $tool[0]->setRequestState($requestState);
+        $theTool = $this->getToolObject($tool);
+        if ($theTool) {
+            $isMetaProvider = $theTool instanceof ProvideMeta;
+            if ($theTool instanceof RequireInput) {
+                $theTool->setInputResponse($inputResponse);
+                $theTool->setRequestState($requestState);
             }
 
-            $isSchemaAware = $tool[0] instanceof SchemaAwareClass;
+            $isSchemaAware = $theTool instanceof SchemaAwareClass;
 
-            if ($tool[0] instanceof RequireMeta) {
-                $tool[0]->setMeta($_meta);
+            if ($theTool instanceof RequireMeta) {
+                $theTool->setMeta($_meta);
             }
         }
-        if ($isSchemaAware) {
-            $inputSchema = call_user_func([get_class($tool[0]), 'getInputSchema']);
+        if ($theTool && $isSchemaAware) {
+            $inputSchema = call_user_func([get_class($theTool), 'getInputSchema']);
             $this->schemaValidator->validateSchema($arguments, $inputSchema);
         }
 
@@ -207,13 +206,25 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
     private function postToolExecution(mixed $tool, mixed $content, array $toolInfo, array &$meta): void
     {
-        if ($toolInfo['isSchemaAware']) {
-            $outputSchema = call_user_func([get_class($tool[0]), 'getOutputSchema']);
+        $theTool = $this->getToolObject($tool);
+        if ($theTool && $toolInfo['isSchemaAware']) {
+            $outputSchema = call_user_func([get_class($theTool), 'getOutputSchema']);
             $this->schemaValidator->validateSchema($content, $outputSchema);
         }
 
-        if ($toolInfo['isMetaProvider']) {
-            $meta += $tool[0]->getMeta();
+        if ($theTool && $toolInfo['isMetaProvider']) {
+            $meta += $theTool->getMeta();
         }
+    }
+
+    private function getToolObject(mixed $tool): ?object
+    {
+        if (is_object($tool)) {
+            return $tool;
+        } else if (is_array($tool) && is_object($tool[0])) {
+            return $tool[0];
+        }
+
+        return null;
     }
 }
