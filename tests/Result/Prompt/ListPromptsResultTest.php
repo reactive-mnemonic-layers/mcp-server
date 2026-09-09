@@ -1,0 +1,78 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Tests\Result\Prompt;
+
+use Alcedo\Rml\McpServer\Result\Prompt\ListPromptsResult;
+use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
+use PHPUnit\Framework\TestCase;
+
+class ListPromptsResultTest extends TestCase
+{
+    public function testJsonSerializeWithMinimalData(): void
+    {
+        $result = new ListPromptsResult('completed', []);
+
+        self::assertSame([
+            'resultType' => 'completed',
+            'prompts' => [],
+        ], $result->jsonSerialize());
+    }
+
+    public function testJsonSerializeIncludesSetFields(): void
+    {
+        $prompt = new Prompt('summarize');
+
+        $result = new ListPromptsResult(
+            resultType: 'completed',
+            prompts: [$prompt],
+            nextCursor: 'cursor-1',
+            ttlMs: 60000,
+            cacheScope: 'private',
+            meta: ['foo' => 'bar']
+        );
+
+        self::assertSame([
+            'resultType' => 'completed',
+            '_meta' => ['foo' => 'bar'],
+            'prompts' => [$prompt],
+            'nextCursor' => 'cursor-1',
+            'ttlMs' => 60000,
+            'cacheScope' => 'private',
+        ], $result->jsonSerialize());
+    }
+
+    public function testPropertiesOmitCachingHintsWhenTtlIsZeroAndMetaIsExposedSeparately(): void
+    {
+        $prompt = new Prompt('summarize');
+
+        $result = new ListPromptsResult('completed', [$prompt], 'cursor-1', meta: ['foo' => 'bar']);
+
+        self::assertSame([
+            'prompts' => [$prompt],
+            'nextCursor' => 'cursor-1',
+        ], $result->properties());
+        self::assertSame(['foo' => 'bar'], $result->meta());
+    }
+
+    public function testNextCursorIsOmittedWhenNull(): void
+    {
+        $result = new ListPromptsResult('completed', []);
+
+        self::assertArrayNotHasKey('nextCursor', $result->properties());
+    }
+
+    public function testAdditionalPropertiesAreMergedIntoTheOutput(): void
+    {
+        $result = new ListPromptsResult(
+            'completed',
+            [],
+            additionalProperties: ['total' => 3]
+        );
+
+        self::assertSame([
+            'resultType' => 'completed',
+            'prompts' => [],
+            'total' => 3,
+        ], $result->jsonSerialize());
+    }
+}

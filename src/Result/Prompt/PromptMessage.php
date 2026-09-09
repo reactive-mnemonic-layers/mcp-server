@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Model\Prompt;
+namespace Alcedo\Rml\McpServer\Result\Prompt;
 
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Role;

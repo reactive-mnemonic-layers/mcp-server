@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Model\Prompt;
+namespace Alcedo\Rml\McpServer\Result\Prompt;
 
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use JsonSerializable;
@@ -62,9 +62,7 @@ readonly class PromptArgument implements JsonSerializable
         if ($this->description !== null) {
             $return['description'] = $this->description;
         }
-        if ($this->required) {
-            $return['required'] = true;
-        }
+        $return['required'] = $this->required;
 
         return $return;
     }

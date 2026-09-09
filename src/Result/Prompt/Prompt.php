@@ -1,21 +1,21 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Attribute;
+namespace Alcedo\Rml\McpServer\Result\Prompt;
 
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Icon;
-use Alcedo\Rml\McpServer\Model\Prompt\PromptArgument;
-use Attribute;
+use JsonSerializable;
 
 /**
- * Declares a method as an MCP prompt, as defined by the MCP specification.
+ * A prompt exposed by the server, as defined by the MCP specification: a
+ * named, optionally titled and described template that accepts a set of
+ * arguments and can be advertised with icons.
  *
  * The constructor validates that the name matches the pattern expected by
- * function-calling APIs, that every argument is a PromptArgument instance,
- * and that every icon is an Icon instance.
+ * function-calling APIs, that every argument is a {@see PromptArgument}
+ * instance, and that every icon is an {@see Icon} instance.
  */
-#[Attribute(Attribute::TARGET_METHOD)]
-final readonly class Prompt
+readonly class Prompt implements JsonSerializable
 {
     /**
      * Constructor method.
@@ -25,6 +25,7 @@ final readonly class Prompt
      * @param string|null $description A human-readable description of what the prompt does.
      * @param PromptArgument[] $arguments The arguments the prompt template accepts.
      * @param Icon[] $icons Icons representing the prompt.
+     * @param array $meta The prompt's `_meta` bag, included in the serialized output when non-empty.
      *
      * @throws ValidationException If the name is invalid, an argument is not a PromptArgument
      *                                  instance, or an icon is not an Icon instance.
@@ -34,11 +35,41 @@ final readonly class Prompt
         public ?string $title = null,
         public ?string $description = null,
         public array $arguments = [],
-        public array $icons = []
+        public array $icons = [],
+        public array $meta = []
     ) {
         $this->validateName($this->name);
         $this->validateArguments($this->arguments);
         $this->validateIcons($this->icons);
+    }
+
+    /**
+     * Serializes the prompt into its MCP wire representation, omitting unset optional fields.
+     *
+     * @return array
+     */
+    public function jsonSerialize(): mixed
+    {
+        $return = [
+            'name' => $this->name,
+        ];
+        if ($this->title) {
+            $return['title'] = $this->title;
+        }
+        if ($this->description) {
+            $return['description'] = $this->description;
+        }
+        if ($this->arguments) {
+            $return['arguments'] = $this->arguments;
+        }
+        if ($this->icons) {
+            $return['icons'] = $this->icons;
+        }
+        if ($this->meta) {
+            $return['meta'] = $this->meta;
+        }
+
+        return $return;
     }
 
     /**

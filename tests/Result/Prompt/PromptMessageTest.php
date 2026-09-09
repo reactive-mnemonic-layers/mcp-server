@@ -1,9 +1,9 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests\Model\Prompt;
+namespace Alcedo\Rml\McpServer\Tests\Result\Prompt;
 
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
-use Alcedo\Rml\McpServer\Model\Prompt\PromptMessage;
+use Alcedo\Rml\McpServer\Result\Prompt\PromptMessage;
 use Alcedo\Rml\McpServer\Role;
 use PHPUnit\Framework\TestCase;
 
