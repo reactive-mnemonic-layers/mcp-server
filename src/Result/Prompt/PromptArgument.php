@@ -10,6 +10,8 @@ use JsonSerializable;
  * specification.
  *
  * The constructor validates that the name is non-empty.
+ *
+ * @todo Add validators
  */
 readonly class PromptArgument implements JsonSerializable
 {
@@ -24,10 +26,10 @@ readonly class PromptArgument implements JsonSerializable
      * @throws ValidationException If the name is empty.
      */
     public function __construct(
-        private string $name,
-        private ?string $title = null,
-        private ?string $description = null,
-        private bool $required = false
+        public string $name,
+        public ?string $title = null,
+        public ?string $description = null,
+        public bool $required = false
     ) {
         $this->validateName($this->name);
     }

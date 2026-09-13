@@ -6,7 +6,9 @@ use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer;
+use Alcedo\Rml\McpServer\Result\Prompt\GetPromptResult;
 use Alcedo\Rml\McpServer\Result\Prompt\ListPromptsResult;
+use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
 
 /**
  * MCP procedure group exposing the "prompts/*" JSON-RPC methods, currently
@@ -42,6 +44,16 @@ readonly class PromptsProcedure implements McpProcedure, McpPrimitive
         );
     }
 
+    public function get(array $_meta, string $name, array $arguments = []): GetPromptResult
+    {
+        /** @var Prompt $prompt */
+        $prompt = $this->promptsContainer->get($name);
+        // TODO annotations?
+        $prompt->buildPromptMessages($arguments);
+
+        return new GetPromptResult('complete', $prompt->messages, $prompt->description);
+    }
+
     /**
      * @param Server $server The server the procedures are being registered for.
      *
@@ -51,6 +63,7 @@ readonly class PromptsProcedure implements McpProcedure, McpPrimitive
     {
         return [
             'prompts/list' => [static::class, 'list'],
+            'prompts/get' => [static::class, 'get'],
         ];
     }
 

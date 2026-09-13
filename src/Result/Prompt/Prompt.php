@@ -3,7 +3,11 @@
 namespace Alcedo\Rml\McpServer\Result\Prompt;
 
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\Annotations;
+use Alcedo\Rml\McpServer\Model\Content\ContentTypes;
+use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\Icon;
+use Alcedo\Rml\McpServer\Role;
 use JsonSerializable;
 
 /**
@@ -26,6 +30,8 @@ readonly class Prompt implements JsonSerializable
      * @param PromptArgument[] $arguments The arguments the prompt template accepts.
      * @param Icon[] $icons Icons representing the prompt.
      * @param array $meta The prompt's `_meta` bag, included in the serialized output when non-empty.
+     * @param array $additionalProperties
+     * @param PromptMessage[] $messages
      *
      * @throws ValidationException If the name is invalid, an argument is not a PromptArgument
      *                                  instance, or an icon is not an Icon instance.
@@ -36,11 +42,30 @@ readonly class Prompt implements JsonSerializable
         public ?string $description = null,
         public array $arguments = [],
         public array $icons = [],
-        public array $meta = []
+        public array $meta = [],
+        public array $messages = [],
+        public array $additionalProperties = [],
     ) {
         $this->validateName($this->name);
         $this->validateArguments($this->arguments);
         $this->validateIcons($this->icons);
+    }
+
+    public function buildPromptMessages(array $arguments, Role $role = Role::User, ?Annotations $annotations = null): void
+    {
+        if (!$this->messages) {
+            return;
+        }
+
+        foreach ($this->arguments as $argument) {
+            if (!array_key_exists($argument->name, $arguments) && $argument->required) {
+                throw new ValidationException('Argument "'.$argument->name.'" is required.');
+            }
+        }
+
+        foreach ($this->messages as $message) {
+            $message->buildPromptMessage($arguments, $role, $annotations);
+        }
     }
 
     /**

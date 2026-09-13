@@ -2,10 +2,12 @@
 
 namespace Alcedo\Rml\McpServer\Repository;
 
+use Psr\Container\ContainerInterface;
+
 /**
  * Interface for looking up the MCP prompts exposed by a server.
  */
-interface PromptsContainer
+interface PromptsContainer extends ContainerInterface
 {
     /**
      * @param string $cursor An opaque cursor identifying the page of prompts to return,
