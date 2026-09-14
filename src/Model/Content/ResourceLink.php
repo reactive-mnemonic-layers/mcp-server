@@ -35,7 +35,8 @@ readonly class ResourceLink implements ContentBlock
         private ?string $description = null,
         private ?string $mimeType = null,
         private ?int $size = null,
-        private ?Annotations $annotations = null
+        private ?Annotations $annotations = null,
+        private array $meta = []
     ) {
         $this->validateUri($this->uri);
         $this->validateName($this->name);
@@ -116,8 +117,9 @@ readonly class ResourceLink implements ContentBlock
                 'description' => $this->description,
                 'mimeType' => $this->mimeType,
                 'size' => $this->size,
+                'meta' => $this->meta,
             ],
-            static fn (mixed $value): bool => $value !== null
+            static fn (mixed $value): bool => $value !== null && $value !== []
         );
     }
 
@@ -144,7 +146,22 @@ readonly class ResourceLink implements ContentBlock
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
         }
+        if ($this->meta) {
+            $return['meta'] = $this->meta;
+        }
 
         return $return;
+    }
+
+    public static function build(
+        string $messageTemplate,
+        array $arguments,
+        ?Annotations $annotations = null
+    ): ContentBlock {
+        $data = json_decode($messageTemplate, true);
+        $properties = array_merge($data, $arguments);
+        $properties['annotations'] = $annotations;
+
+        return new self(...$properties);
     }
 }

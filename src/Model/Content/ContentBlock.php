@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model\Content;
 
+use Alcedo\Rml\McpServer\Model\Annotations;
 use JsonSerializable;
 
 /**
@@ -27,4 +28,6 @@ interface ContentBlock extends JsonSerializable
      * @return array
      */
     public function outputParameters(): array;
+
+    public static function build(string $messageTemplate, array $arguments, ?Annotations $annotations = null): self;
 }

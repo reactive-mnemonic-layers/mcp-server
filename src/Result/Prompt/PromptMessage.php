@@ -37,18 +37,8 @@ class PromptMessage implements \JsonSerializable
         if ($this->role !== $role) {
             return;
         }
-
-        $search = [];
-        $replace = [];
-        foreach ($arguments as $name => $argument) {
-            $search[] = '{'.$name.'}';
-            $replace[] = addslashes($argument);
-        }
-        $message = stripslashes(str_replace($search, $replace, $this->messageTemplate));
-
-        $this->content = match ($this->contentType) {
-            default => new TextContent($message, $annotations),
-        };
+        $contentClass = $this->contentType->getClass();
+        $this->content = call_user_func([$contentClass, 'build'], $this->messageTemplate, $arguments, $annotations);
     }
 
     public function jsonSerialize(): mixed

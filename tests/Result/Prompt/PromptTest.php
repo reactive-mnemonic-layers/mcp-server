@@ -6,6 +6,8 @@ use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
 use Alcedo\Rml\McpServer\Result\Prompt\PromptArgument;
+use Alcedo\Rml\McpServer\Result\Prompt\PromptMessage;
+use Alcedo\Rml\McpServer\Role;
 use PHPUnit\Framework\TestCase;
 
 class PromptTest extends TestCase
@@ -70,5 +72,44 @@ class PromptTest extends TestCase
             'icons' => [$icon],
             'meta' => ['foo' => 'bar'],
         ], $prompt->jsonSerialize());
+    }
+
+    public function testBuildPromptMessagesDoesNothingWhenThereAreNoMessages(): void
+    {
+        $prompt = new Prompt('summarize', arguments: [new PromptArgument('topic', required: true)]);
+
+        $prompt->buildPromptMessages([]);
+
+        self::assertSame([], $prompt->messages);
+    }
+
+    public function testBuildPromptMessagesThrowsWhenARequiredArgumentIsMissing(): void
+    {
+        $prompt = new Prompt(
+            'summarize',
+            arguments: [new PromptArgument('topic', required: true)],
+            messages: [new PromptMessage(Role::User, 'Summarize {topic}')]
+        );
+
+        $this->expectException(ValidationException::class);
+
+        $prompt->buildPromptMessages([]);
+    }
+
+    public function testBuildPromptMessagesBuildsEachMessage(): void
+    {
+        $message = new PromptMessage(Role::User, 'Summarize {topic}');
+        $prompt = new Prompt(
+            'summarize',
+            arguments: [new PromptArgument('topic', required: true)],
+            messages: [$message]
+        );
+
+        $prompt->buildPromptMessages(['topic' => 'cats']);
+
+        self::assertSame([
+            'role' => 'user',
+            'content' => ['type' => 'text', 'text' => 'Summarize cats'],
+        ], json_decode(json_encode($message), true));
     }
 }
