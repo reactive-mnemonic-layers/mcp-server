@@ -8,7 +8,7 @@ use Alcedo\Rml\McpServer\Model\Server;
 
 /**
  * MCP procedure group exposing the "resources/*" JSON-RPC methods.
- * Currently exposes no procedures.
+ * Currently, exposes no procedures.
  */
 class ResourcesProcedure implements McpProcedure, McpPrimitive
 {
@@ -37,6 +37,7 @@ class ResourcesProcedure implements McpProcedure, McpPrimitive
     {
         return [
             'listChanged' => true,
+            'subscribe' => true
         ];
     }
 }
