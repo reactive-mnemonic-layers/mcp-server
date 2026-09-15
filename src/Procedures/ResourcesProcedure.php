@@ -5,13 +5,19 @@ namespace Alcedo\Rml\McpServer\Procedures;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Result\Resource\ListResourceResult;
 
 /**
  * MCP procedure group exposing the "resources/*" JSON-RPC methods.
- * Currently, exposes no procedures.
+ * Currently, it exposes no procedures.
  */
 class ResourcesProcedure implements McpProcedure, McpPrimitive
 {
+    public function list(array $_meta): ListResourceResult
+    {
+        return new ListResourceResult('complete', []);
+    }
+
     /**
      * @param Server $server The server the procedures are being registered for.
      *
@@ -19,7 +25,9 @@ class ResourcesProcedure implements McpProcedure, McpPrimitive
      */
     public function getProceduresMap(Server $server): array
     {
-        return [];
+        return [
+            'resources/list' => [static::class, 'list'],
+        ];
     }
 
     /**

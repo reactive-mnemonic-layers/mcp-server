@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Attribute;
+namespace Alcedo\Rml\McpServer\Result\Resource;
 
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
@@ -15,8 +15,7 @@ use Attribute;
  * non-empty, that the size, when given, is not negative, and that every
  * icon is an Icon instance.
  */
-#[Attribute(Attribute::TARGET_METHOD)]
-final readonly class Resource
+final readonly class Resource implements \JsonSerializable
 {
     /**
      * Constructor method.
@@ -47,6 +46,20 @@ final readonly class Resource
         $this->validateName($this->name);
         $this->validateSize($this->size);
         $this->validateIcons($this->icons);
+    }
+
+    public function jsonSerialize(): mixed
+    {
+        return array_filter([
+            'uri' => $this->uri,
+            'name' => $this->name,
+            'title' => $this->title,
+            'description' => $this->description,
+            'mimeType' => $this->mimeType,
+            'size' => $this->size,
+            'annotations' => $this->annotations,
+            'icons' => $this->icons,
+        ]);
     }
 
     /**

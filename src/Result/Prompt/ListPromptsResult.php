@@ -12,8 +12,6 @@ use Alcedo\Rml\McpServer\Utility\CacheTrait;
  */
 readonly class ListPromptsResult extends ListAwareCachedResult
 {
-    use CacheTrait;
-
     /**
      * Constructor method.
      *
