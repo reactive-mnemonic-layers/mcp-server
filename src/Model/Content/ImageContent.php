@@ -13,6 +13,8 @@ use Alcedo\Rml\McpServer\Model\Annotations;
  */
 readonly class ImageContent implements ContentBlock
 {
+    use DataMimeTypeBuilderTrait;
+
     /**
      * Constructor method.
      *
@@ -25,7 +27,8 @@ readonly class ImageContent implements ContentBlock
     public function __construct(
         private string $data,
         private string $mimeType,
-        private ?Annotations $annotations = null
+        private ?Annotations $annotations = null,
+        private array $meta = []
     ) {
         $this->validateData($this->data);
         $this->validateMimeType($this->mimeType);
@@ -80,7 +83,10 @@ readonly class ImageContent implements ContentBlock
      */
     public function outputParameters(): array
     {
-        return ['data' => $this->data, 'mimeType' => $this->mimeType];
+        return array_filter(
+            ['data' => $this->data, 'mimeType' => $this->mimeType, 'meta' => $this->meta],
+            static fn (mixed $value): bool => $value !== null && $value !== []
+        );
     }
 
     /**
@@ -93,6 +99,9 @@ readonly class ImageContent implements ContentBlock
         $return = ['type' => $this->type(), 'data' => $this->data, 'mimeType' => $this->mimeType];
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
+        }
+        if ($this->meta) {
+            $return['meta'] = $this->meta;
         }
 
         return $return;

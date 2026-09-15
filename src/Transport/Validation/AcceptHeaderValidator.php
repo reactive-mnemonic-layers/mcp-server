@@ -22,6 +22,13 @@ final class AcceptHeaderValidator implements RequestValidatorInterface
         // ...
     }
 
+    /**
+     * @param RequestInterface $request The request whose Accept header is checked.
+     *
+     * @return void
+     *
+     * @throws NotAcceptableException If none of the requested media types can be produced.
+     */
     public function validate(RequestInterface $request): void
     {
         $accept = $request->getHeaderLine(self::HEADER);

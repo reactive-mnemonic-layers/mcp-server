@@ -21,6 +21,8 @@ abstract class BaseTransport implements Transport
     /**
      * Creates a new transport.
      *
+     * @param mixed $input The transport-specific source requests are read from.
+     * @param mixed $output The transport-specific sink responses are written to.
      * @param LoggerInterface|null $logger Optional logger used to record transport activity.
      */
     public function __construct(
@@ -31,6 +33,16 @@ abstract class BaseTransport implements Transport
         // ...
     }
 
+    /**
+     * Ensures every request in the (batch) request carries a `_meta` bag
+     * with a protocol version and client info.
+     *
+     * @param Request|BatchRequest $request The request to validate.
+     *
+     * @return void
+     *
+     * @throws ErrorException If a request is missing the required `_meta` entries.
+     */
     public function validatePreExecution(Request|BatchRequest $request): void
     {
         if ($request instanceof BatchRequest) {
@@ -59,6 +71,14 @@ abstract class BaseTransport implements Transport
         }
     }
 
+    /**
+     * Hook for inspecting or adjusting the response after execution. The
+     * base implementation does nothing; transports override it as needed.
+     *
+     * @param Response|BatchResponse $response The response to inspect.
+     *
+     * @return void
+     */
     public function validatePostExecution(Response|BatchResponse $response): void
     {
         // TODO: Implement validatePostExecution() method.

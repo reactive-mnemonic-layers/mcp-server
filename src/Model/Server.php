@@ -66,6 +66,14 @@ class Server implements Model, JsonSerializable
         return $this->supportedVersions;
     }
 
+    /**
+     * Adds a protocol version to the set the server supports, unless it is
+     * already present.
+     *
+     * @param string $version The MCP protocol version to add.
+     *
+     * @return void
+     */
     public function addSupportedVersion(string $version): void
     {
         if (!$this->supportsVersion($version)) {
@@ -73,6 +81,15 @@ class Server implements Model, JsonSerializable
         }
     }
 
+    /**
+     * Advertises the capabilities of an MCP primitive under its name,
+     * replacing any capabilities previously stored under that name.
+     *
+     * @param string $name The primitive's name, e.g. "tools" or "prompts".
+     * @param array $capabilities The capability flags to advertise for that primitive.
+     *
+     * @return void
+     */
     public function addCapability(string $name, array $capabilities): void
     {
         $this->capabilities[$name] = $capabilities;

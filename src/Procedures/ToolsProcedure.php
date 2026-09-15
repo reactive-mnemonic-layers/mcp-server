@@ -2,18 +2,19 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
-use Alcedo\Rmk\McpServer\Contract\ProvideMeta;
-use Alcedo\Rmk\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
-use Alcedo\Rml\McpServer\Contract\RequireInput;
+use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
+use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
+use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
@@ -26,14 +27,18 @@ use Exception;
 use Psr\Container\ContainerExceptionInterface;
 
 /**
- * MCP procedure group exposing the "tools/*" JSON-RPC methods, currently
- * only "tools/list" used by clients to discover the tools available on
- * the server.
+ * MCP procedure group exposing the "tools/*" JSON-RPC methods: "tools/list"
+ * used by clients to discover the tools available on the server, and
+ * "tools/call" used to execute one of them.
  */
 final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
+    use ResolvesPrimitiveObjectTrait;
 
+    /**
+     * @var SchemaValidator Validates tool arguments and results against their declared schemas.
+     */
     private readonly SchemaValidator $schemaValidator;
 
     /**
@@ -45,10 +50,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * @param array $_meta
-     * @param string $cursor An opaque cursor identifying the page of tools to return.
+     * Returns a page of the tools available on the server.
      *
-     * @return ListToolsResult
+     * @param array $_meta The request's `_meta` bag.
+     * @param string $cursor An opaque cursor identifying the page of tools to return; empty
+     *                       starts from the first page.
+     *
+     * @return ListToolsResult The page of tools and the cursor pointing at the next page.
      */
     public function list(array $_meta, string $cursor = ''): ListToolsResult
     {
@@ -133,11 +141,17 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         ];
     }
 
+    /**
+     * @return string The primitive name under which the capabilities are advertised.
+     */
     public function name(): string
     {
         return 'tools';
     }
 
+    /**
+     * @return array The capability flags advertised for the tools primitive.
+     */
     public function capabilities(): array
     {
         return [
@@ -161,6 +175,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         return base64_encode(implode('|', $parts));
     }
 
+    /**
+     * Wraps a raw tool return value in a {@see ContentBlock}, passing
+     * content blocks through untouched and JSON-encoding non-scalars.
+     *
+     * @param mixed $content The value returned by the tool.
+     *
+     * @return ContentBlock
+     */
     private function prepareContent(mixed $content): ContentBlock
     {
         if ($content instanceof ContentBlock) {
@@ -170,6 +192,21 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         return new TextContent(is_scalar($content) ? $content : json_encode($content));
     }
 
+    /**
+     * Prepares the resolved tool for execution: wires up the request state,
+     * input responses and `_meta` it asks for, and validates the arguments
+     * against the tool's input schema when it declares one.
+     *
+     * @param mixed $tool The tool resolved from the container (an object or a [$object, $method] pair).
+     * @param array $arguments The arguments the tool will be called with.
+     * @param array $inputResponse The client's answers to a previous round of input requests.
+     * @param string $requestState The opaque state token carried across round trips.
+     * @param array $_meta The request's `_meta` bag.
+     *
+     * @return array A map with "isMetaProvider" and "isSchemaAware" flags describing the tool.
+     *
+     * @throws ValidationException If the arguments do not satisfy the tool's input schema.
+     */
     private function preToolExecution(
         mixed $tool,
         array $arguments,
@@ -179,10 +216,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     ): array {
         $isMetaProvider = false;
         $isSchemaAware = false;
-        $theTool = $this->getToolObject($tool);
+        $theTool = $this->resolvePrimitiveObject($tool);
         if ($theTool) {
             $isMetaProvider = $theTool instanceof ProvideMeta;
-            if ($theTool instanceof RequireInput) {
+            if ($theTool instanceof MultiRoundTripRequest) {
                 $theTool->setInputResponse($inputResponse);
                 $theTool->setRequestState($requestState);
             }
@@ -204,9 +241,23 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         ];
     }
 
+    /**
+     * Runs after the tool has executed: validates the result against the
+     * tool's output schema when it declares one, and merges any `_meta` the
+     * tool contributes into the result's `_meta` bag.
+     *
+     * @param mixed $tool The tool resolved from the container.
+     * @param mixed $content The tool's result (a content block or the raw structured value).
+     * @param array $toolInfo The flags returned by {@see self::preToolExecution()}.
+     * @param array $meta The result's `_meta` bag, updated in place.
+     *
+     * @return void
+     *
+     * @throws ValidationException If the result does not satisfy the tool's output schema.
+     */
     private function postToolExecution(mixed $tool, mixed $content, array $toolInfo, array &$meta): void
     {
-        $theTool = $this->getToolObject($tool);
+        $theTool = $this->resolvePrimitiveObject($tool);
         if ($theTool && $toolInfo['isSchemaAware']) {
             $outputSchema = call_user_func([get_class($theTool), 'getOutputSchema']);
             $this->schemaValidator->validateSchema($content, $outputSchema);
@@ -215,16 +266,5 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         if ($theTool && $toolInfo['isMetaProvider']) {
             $meta += $theTool->getMeta();
         }
-    }
-
-    private function getToolObject(mixed $tool): ?object
-    {
-        if (is_object($tool)) {
-            return $tool;
-        } else if (is_array($tool) && is_object($tool[0])) {
-            return $tool[0];
-        }
-
-        return null;
     }
 }

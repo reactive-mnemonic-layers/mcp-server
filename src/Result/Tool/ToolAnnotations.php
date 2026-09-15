@@ -42,6 +42,9 @@ readonly class ToolAnnotations implements Annotations, JsonSerializable
         return $this->toArray();
     }
 
+    /**
+     * @return array The set hints as an associative array, omitting unset ones.
+     */
     public function toArray(): array
     {
         $return = [];

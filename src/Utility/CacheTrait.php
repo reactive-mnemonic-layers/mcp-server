@@ -8,6 +8,9 @@ namespace Alcedo\Rml\McpServer\Utility;
  */
 trait CacheTrait
 {
+    /**
+     * @var Cache The caching hints for the model using this trait.
+     */
     protected readonly Cache $cache;
 
     /**
@@ -26,6 +29,15 @@ trait CacheTrait
         return $this->cache?->scope;
     }
 
+    /**
+     * Initializes the caching hints. Must be called once, from the
+     * constructor of the class using this trait.
+     *
+     * @param int $ttl The time, in milliseconds, that the response may be cached for.
+     * @param string $scope The scope the cached response applies to, e.g. "public" or "private".
+     *
+     * @return void
+     */
     public function initCache(int $ttl, string $scope): void
     {
         $this->cache = new Cache($ttl, $scope);

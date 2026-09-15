@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model\Content;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Model\Resource\ResourceContents;
 
@@ -19,7 +20,8 @@ readonly class EmbeddedResource implements ContentBlock
      */
     public function __construct(
         private ResourceContents $resource,
-        private ?Annotations $annotations = null
+        private ?Annotations $annotations = null,
+        private array $meta = []
     ) {
         // ...
     }
@@ -55,7 +57,21 @@ readonly class EmbeddedResource implements ContentBlock
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
         }
+        if ($this->meta) {
+            $return['meta'] = $this->meta;
+        }
 
         return $return;
+    }
+
+    public static function build(
+        string $messageTemplate,
+        array $arguments,
+        ?Annotations $annotations = null
+    ): ContentBlock {
+        $data = json_decode($messageTemplate, true);
+        $resourceContent = ResourceContents::create(array_merge($data, $arguments));
+
+        return new self($resourceContent, $annotations, $arguments['meta'] ?? []);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model\Content;
 
+use Alcedo\Rml\McpServer\Model\Annotations;
 use JsonSerializable;
 
 /**
@@ -27,4 +28,16 @@ interface ContentBlock extends JsonSerializable
      * @return array
      */
     public function outputParameters(): array;
+
+    /**
+     * Constructs a new instance of the class using the provided message template, arguments,
+     * and optional annotations.
+     *
+     * @param string $messageTemplate The template string for the message, containing placeholders for arguments.
+     * @param array $arguments An array of arguments to replace placeholders in the message template.
+     * @param Annotations|null $annotations Optional annotations to provide additional context or metadata.
+     *
+     * @return self
+     */
+    public static function build(string $messageTemplate, array $arguments, ?Annotations $annotations = null): self;
 }

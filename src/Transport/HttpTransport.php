@@ -32,6 +32,8 @@ class HttpTransport extends BaseTransport
     private readonly array $validators;
 
     /**
+     * @param RequestInterface $input The PSR-7 request the MCP request is read from.
+     * @param ResponseInterface $output The PSR-7 response the MCP response is written to.
      * @param LoggerInterface|null $logger Optional logger used to record transport activity.
      * @param RequestValidatorInterface[]|null $validators Preconditions a request must satisfy before
      *                                                      JSON-RPC processing. Defaults to the standard

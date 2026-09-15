@@ -19,6 +19,13 @@ final class HttpMethodValidator implements RequestValidatorInterface
         // ...
     }
 
+    /**
+     * @param RequestInterface $request The request whose HTTP method is checked.
+     *
+     * @return void
+     *
+     * @throws UnsupportedHttpMethodException If the request method is not allowed.
+     */
     public function validate(RequestInterface $request): void
     {
         $method = strtoupper($request->getMethod());

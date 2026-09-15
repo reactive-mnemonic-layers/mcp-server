@@ -6,11 +6,12 @@ use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Attribute;
 
 /**
- * Declares a method as an MCP tool, as defined by the MCP specification.
+ * Declares a class as an MCP tool, as defined by the MCP specification.
+ * The attribute is repeatable, so a single class may expose several tools,
+ * each bound to one of its methods.
  *
  * The constructor validates that the name matches the pattern expected by
- * function-calling APIs, that a given input/output schema is an object
- * schema, and that every icon is an Icon instance.
+ * function-calling APIs.
  */
 #[Attribute(Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
 final class McpTool
@@ -21,10 +22,9 @@ final class McpTool
      * @param string $name The tool's programmatic identifier, exposed to the model.
      * @param string|null $title A human-readable display name for the tool.
      * @param string|null $description A human-readable description of what the tool does.
-     * @param string $method The name of the method to be called.
+     * @param string $method The name of the class method that implements the tool.
      *
-     * @throws ValidationException If the name is invalid, a schema is not a JSON Schema object,
-     *                                  or an icon is not an Icon instance.
+     * @throws ValidationException If the name does not match the required pattern.
      */
     public function __construct(
         public readonly string $name,
@@ -35,6 +35,9 @@ final class McpTool
         $this->validateName($this->name);
     }
 
+    /**
+     * @return array The tool declaration as an associative array.
+     */
     public function toArray(): array
     {
         return [

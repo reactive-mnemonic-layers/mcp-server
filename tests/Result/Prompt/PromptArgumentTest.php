@@ -1,9 +1,9 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Tests\Model\Prompt;
+namespace Alcedo\Rml\McpServer\Tests\Result\Prompt;
 
 use Alcedo\Rml\McpServer\Exception\ValidationException;
-use Alcedo\Rml\McpServer\Model\Prompt\PromptArgument;
+use Alcedo\Rml\McpServer\Result\Prompt\PromptArgument;
 use PHPUnit\Framework\TestCase;
 
 class PromptArgumentTest extends TestCase
@@ -26,6 +26,17 @@ class PromptArgumentTest extends TestCase
         self::assertSame([
             'name' => 'topic',
             'title' => 'Topic',
+            'required' => false,
+        ], $argument->jsonSerialize());
+    }
+
+    public function testJsonSerializeAlwaysIncludesTheRequiredFlag(): void
+    {
+        $argument = new PromptArgument('topic');
+
+        self::assertSame([
+            'name' => 'topic',
+            'required' => false,
         ], $argument->jsonSerialize());
     }
 

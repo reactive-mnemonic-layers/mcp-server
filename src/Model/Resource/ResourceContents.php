@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Model\Resource;
 
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use InvalidArgumentException;
 use JsonSerializable;
 
 /**
@@ -65,4 +66,32 @@ abstract readonly class ResourceContents implements JsonSerializable
      * @return array
      */
     abstract public function jsonSerialize(): array;
+
+    /**
+     * @param array $arguments
+     *
+     * @return self
+     *
+     * @throws ValidationException
+     * @throws InvalidArgumentException
+     */
+    public static function create(array $arguments): self
+    {
+        // TODO Use own exception classes
+        $uri = $arguments['uri'] ?? null;
+        $mimeType = $arguments['mimeType'] ?? null;
+        if ($uri === null || $mimeType === null) {
+            throw new InvalidArgumentException('URI and MIME type are required.');
+        }
+
+        if (array_key_exists('blob', $arguments)) {
+            return new BlobResourceContents($uri, $arguments['blob'], $mimeType);
+        }
+
+        if (array_key_exists('text', $arguments)) {
+            return new TextResourceContents($uri, $arguments['text'], $mimeType);
+        }
+
+        throw new InvalidArgumentException('Unknown resource content type.');
+    }
 }

@@ -20,11 +20,17 @@ class ServerProcedure implements McpProcedure, ServerAware
     use ServerAwareTrait;
 
     /**
-     * @param array $_meta
+     * Negotiates the protocol version with the client and returns the
+     * server description on success.
      *
-     * @return Result
+     * @param array $_meta The request's `_meta` bag; must carry
+     *                     "io.modelcontextprotocol/protocolVersion" and may carry
+     *                     "io.modelcontextprotocol/clientInfo".
      *
-     * @throws UnsupportedProtocolVersionError
+     * @return Result The negotiated server, wrapped in a {@see ServerResult}.
+     *
+     * @throws \InvalidArgumentException If no server has been associated with this procedure.
+     * @throws UnsupportedProtocolVersionError If the requested protocol version is not supported.
      */
     public function discover(array $_meta): Result
     {

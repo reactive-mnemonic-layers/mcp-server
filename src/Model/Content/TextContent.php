@@ -17,7 +17,8 @@ readonly class TextContent implements ContentBlock
      */
     public function __construct(
         private string $text,
-        private ?Annotations $annotations = null
+        private ?Annotations $annotations = null,
+        private array $meta = []
     ) {
         // ...
     }
@@ -44,7 +45,10 @@ readonly class TextContent implements ContentBlock
     {
         $decoded = json_decode($this->text, true);
 
-        return is_array($decoded) ? $decoded : ['text' => $this->text];
+        return array_filter(
+            is_array($decoded) ? $decoded : ['text' => $this->text, 'meta' => $this->meta],
+            static fn (mixed $value): bool => $value !== null && $value !== []
+        );
     }
 
     /**
@@ -54,11 +58,30 @@ readonly class TextContent implements ContentBlock
      */
     public function jsonSerialize(): array
     {
-        $return = ['type' => $this->type(), 'text' => $this->text];
+        $return = ['type' => $this->type(), 'text' => $this->text, 'meta' => $this->meta];
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
         }
 
-        return $return;
+        return array_filter($return, static fn (mixed $value): bool => $value !== null && $value !== []);
+    }
+
+    public static function build(
+        string $messageTemplate,
+        array $arguments,
+        ?Annotations $annotations = null
+    ): ContentBlock {
+        $search = [];
+        $replace = [];
+        foreach ($arguments as $name => $argument) {
+            if ($name === 'meta') {
+                continue;
+            }
+            $search[] = '{'.$name.'}';
+            $replace[] = addslashes($argument);
+        }
+        $message = stripslashes(str_replace($search, $replace, $messageTemplate));
+
+        return new TextContent($message, $annotations, $arguments['meta'] ?? []);
     }
 }

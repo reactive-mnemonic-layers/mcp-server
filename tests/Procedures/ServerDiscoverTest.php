@@ -3,10 +3,9 @@
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
-use Alcedo\Rml\McpServer\Model\Result;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
-use Alcedo\Rml\McpServer\Repository\ServerRepository;
+use Alcedo\Rml\McpServer\Result\ServerResult;
 use InvalidArgumentException;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -16,7 +15,7 @@ class ServerDiscoverTest extends TestCase
 
     public function testInvokeReturnsServerWhenVersionIsSupported(): void
     {
-        $server = new Server('default', '1.0.0', ['2026-01-01', '2026-06-01']);
+        $server = new Server('default', '1.0.0', supportedVersions: ['2026-01-01', '2026-06-01']);
         $discover = new ServerProcedure();
         $discover->setServer($server);
 
@@ -25,7 +24,7 @@ class ServerDiscoverTest extends TestCase
             'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
         ]);
 
-        self::assertEquals(Result::fromModel('complete', $server), $result);
+        self::assertEquals(new ServerResult('complete', $server), $result);
     }
 
     public function testInvokeThrowsWhenServerIsNotFound(): void
@@ -44,7 +43,7 @@ class ServerDiscoverTest extends TestCase
 
     public function testInvokeThrowsWhenVersionIsNotSupported(): void
     {
-        $server = new Server('default', '1.0.0', ['2026-01-01', '2026-06-28']);
+        $server = new Server('default', '1.0.0', supportedVersions: ['2026-01-01', '2026-06-28']);
         $discover = new ServerProcedure();
         $discover->setServer($server);
 
