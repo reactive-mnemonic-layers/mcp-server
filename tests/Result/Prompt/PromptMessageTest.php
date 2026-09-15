@@ -17,7 +17,7 @@ class PromptMessageTest extends TestCase
         self::assertNull($message->jsonSerialize());
     }
 
-    public function testBuildPromptMessageSetsContentWhenRoleMatches(): void
+    public function testBuildPromptMessageSetsContent(): void
     {
         $message = new PromptMessage(Role::User, 'Hello {name}!');
 
@@ -29,22 +29,16 @@ class PromptMessageTest extends TestCase
         ], json_decode(json_encode($message), true));
     }
 
-    public function testBuildPromptMessageSkipsBuildingWhenRoleDoesNotMatch(): void
+    public function testBuildPromptMessageBuildsRegardlessOfItsRole(): void
     {
         $message = new PromptMessage(Role::Assistant, 'Hello {name}!');
 
-        $message->buildPromptMessage(['name' => 'World'], Role::User);
+        $message->buildPromptMessage(['name' => 'World']);
 
-        self::assertNull($message->jsonSerialize());
-    }
-
-    public function testBuildPromptMessageUsesTheDefaultUserRoleWhenNoneIsGiven(): void
-    {
-        $message = new PromptMessage(Role::User, 'hello');
-
-        $message->buildPromptMessage([]);
-
-        self::assertNotNull($message->jsonSerialize());
+        self::assertSame([
+            'role' => 'assistant',
+            'content' => ['type' => 'text', 'text' => 'Hello World!'],
+        ], json_decode(json_encode($message), true));
     }
 
     public function testBuildPromptMessagePassesAnnotationsThroughToTheContent(): void
@@ -52,11 +46,38 @@ class PromptMessageTest extends TestCase
         $annotations = new Annotations(priority: 0.5);
         $message = new PromptMessage(Role::User, 'hello');
 
-        $message->buildPromptMessage([], Role::User, $annotations);
+        $message->buildPromptMessage([], $annotations);
 
         self::assertSame([
             'role' => 'user',
             'content' => ['type' => 'text', 'text' => 'hello', 'annotations' => ['priority' => 0.5]],
+        ], json_decode(json_encode($message), true));
+    }
+
+    public function testBuildPromptMessageUsesTheConstructorAnnotationsWhenNoneAreGiven(): void
+    {
+        $annotations = new Annotations(priority: 0.9);
+        $message = new PromptMessage(Role::User, 'hello', annotations: $annotations);
+
+        $message->buildPromptMessage([]);
+
+        self::assertSame([
+            'role' => 'user',
+            'content' => ['type' => 'text', 'text' => 'hello', 'annotations' => ['priority' => 0.9]],
+        ], json_decode(json_encode($message), true));
+    }
+
+    public function testBuildPromptMessageOverrideAnnotationsTakePrecedenceOverConstructorOnes(): void
+    {
+        $constructorAnnotations = new Annotations(priority: 0.9);
+        $overrideAnnotations = new Annotations(priority: 0.1);
+        $message = new PromptMessage(Role::User, 'hello', annotations: $constructorAnnotations);
+
+        $message->buildPromptMessage([], $overrideAnnotations);
+
+        self::assertSame([
+            'role' => 'user',
+            'content' => ['type' => 'text', 'text' => 'hello', 'annotations' => ['priority' => 0.1]],
         ], json_decode(json_encode($message), true));
     }
 

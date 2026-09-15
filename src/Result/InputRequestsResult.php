@@ -23,10 +23,18 @@ readonly class InputRequestsResult extends Result
     }
 
     /**
-     * @return array The input requests merged with the request state.
+     * @return array The input requests and the request state, as an "inputRequests"/"requestState" pair.
      */
     public function properties(): array
     {
-        return array_merge($this->inputRequests, ['requestState' => $this->requestState]);
+        $properties = [];
+        if ($this->inputRequests) {
+            $properties['inputRequests'] = $this->inputRequests;
+        }
+        if ($this->requestState !== '') {
+            $properties['requestState'] = $this->requestState;
+        }
+
+        return $properties;
     }
 }

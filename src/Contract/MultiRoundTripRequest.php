@@ -7,7 +7,7 @@ namespace Alcedo\Rml\McpServer\Contract;
  * from the client and resume once that input is provided, as part of an
  * MCP multi-round-trip ("elicitation") exchange.
  */
-interface RequireInput
+interface MultiRoundTripRequest
 {
     /**
      * Provides the client's answers to a previous round of input requests.

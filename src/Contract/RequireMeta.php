@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rmk\McpServer\Contract;
+namespace Alcedo\Rml\McpServer\Contract;
 
 /**
  * Interface for a tool that needs the request's `_meta` bag handed to it

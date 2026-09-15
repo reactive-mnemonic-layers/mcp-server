@@ -2,18 +2,19 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
-use Alcedo\Rmk\McpServer\Contract\ProvideMeta;
-use Alcedo\Rmk\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
-use Alcedo\Rml\McpServer\Contract\RequireInput;
+use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
+use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
+use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
@@ -33,6 +34,7 @@ use Psr\Container\ContainerExceptionInterface;
 final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
+    use ResolvesPrimitiveObjectTrait;
 
     /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
@@ -214,10 +216,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     ): array {
         $isMetaProvider = false;
         $isSchemaAware = false;
-        $theTool = $this->getToolObject($tool);
+        $theTool = $this->resolvePrimitiveObject($tool);
         if ($theTool) {
             $isMetaProvider = $theTool instanceof ProvideMeta;
-            if ($theTool instanceof RequireInput) {
+            if ($theTool instanceof MultiRoundTripRequest) {
                 $theTool->setInputResponse($inputResponse);
                 $theTool->setRequestState($requestState);
             }
@@ -255,7 +257,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      */
     private function postToolExecution(mixed $tool, mixed $content, array $toolInfo, array &$meta): void
     {
-        $theTool = $this->getToolObject($tool);
+        $theTool = $this->resolvePrimitiveObject($tool);
         if ($theTool && $toolInfo['isSchemaAware']) {
             $outputSchema = call_user_func([get_class($theTool), 'getOutputSchema']);
             $this->schemaValidator->validateSchema($content, $outputSchema);
@@ -264,24 +266,5 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         if ($theTool && $toolInfo['isMetaProvider']) {
             $meta += $theTool->getMeta();
         }
-    }
-
-    /**
-     * Extracts the tool instance from whatever the container returned: the
-     * object itself, or the first element of a [$object, $method] pair.
-     *
-     * @param mixed $tool The value resolved from the container.
-     *
-     * @return object|null The tool instance, or null when it is not an object.
-     */
-    private function getToolObject(mixed $tool): ?object
-    {
-        if (is_object($tool)) {
-            return $tool;
-        } else if (is_array($tool) && is_object($tool[0])) {
-            return $tool[0];
-        }
-
-        return null;
     }
 }

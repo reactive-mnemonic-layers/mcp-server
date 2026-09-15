@@ -2,12 +2,15 @@
 
 namespace Alcedo\Rml\McpServer\Result\Prompt;
 
+use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
+use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
-use Alcedo\Rml\McpServer\Model\Content\ContentTypes;
-use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\Icon;
-use Alcedo\Rml\McpServer\Role;
+use Alcedo\Rml\McpServer\Model\MetaAwareTrait;
+use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
+use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
 use JsonSerializable;
 
 /**
@@ -19,8 +22,12 @@ use JsonSerializable;
  * function-calling APIs, that every argument is a {@see PromptArgument}
  * instance, and that every icon is an {@see Icon} instance.
  */
-readonly class Prompt implements JsonSerializable
+class Prompt implements JsonSerializable, MultiRoundTripRequest, ProvideMeta, RequireMeta
 {
+    use MultiRoundTripRequestTrait;
+    use MetaAwareTrait;
+    use RequestMetaAwareTrait;
+
     /**
      * Constructor method.
      *
@@ -29,7 +36,9 @@ readonly class Prompt implements JsonSerializable
      * @param string|null $description A human-readable description of what the prompt does.
      * @param PromptArgument[] $arguments The arguments the prompt template accepts.
      * @param Icon[] $icons Icons representing the prompt.
-     * @param array $meta The prompt's `_meta` bag, included in the serialized output when non-empty.
+     * @param array $meta The prompt's own `_meta` bag: included in the serialized output when
+     *                     non-empty, and contributed to a "prompts/get" result via {@see self::getMeta()}.
+     *                     Kept separate from the request's `_meta`, received via {@see self::setMeta()}.
      * @param array $additionalProperties
      * @param PromptMessage[] $messages
      *
@@ -42,16 +51,28 @@ readonly class Prompt implements JsonSerializable
         public ?string $description = null,
         public array $arguments = [],
         public array $icons = [],
-        public array $meta = [],
+        array $meta = [],
         public array $messages = [],
         public array $additionalProperties = [],
     ) {
         $this->validateName($this->name);
         $this->validateArguments($this->arguments);
         $this->validateIcons($this->icons);
+        $this->meta = $meta;
     }
 
-    public function buildPromptMessages(array $arguments, Role $role = Role::User, ?Annotations $annotations = null): void
+    /**
+     * Builds every message's content from the template and the given arguments.
+     *
+     * @param array $arguments The arguments substituted into each message's template.
+     * @param Annotations|null $annotations Annotations to use for every message instead of the
+     *                                      ones it was constructed with, when given.
+     *
+     * @return void
+     *
+     * @throws ValidationException If a required argument is missing.
+     */
+    public function buildPromptMessages(array $arguments, ?Annotations $annotations = null): void
     {
         if (!$this->messages) {
             return;
@@ -64,7 +85,7 @@ readonly class Prompt implements JsonSerializable
         }
 
         foreach ($this->messages as $message) {
-            $message->buildPromptMessage($arguments, $role, $annotations);
+            $message->buildPromptMessage($arguments, $annotations);
         }
     }
 
@@ -91,7 +112,7 @@ readonly class Prompt implements JsonSerializable
             $return['icons'] = $this->icons;
         }
         if ($this->meta) {
-            $return['meta'] = $this->meta;
+            $return['_meta'] = $this->meta;
         }
 
         return $return;

@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rmk\McpServer\Contract;
+namespace Alcedo\Rml\McpServer\Contract;
 
 /**
  * Interface for a tool that contributes additional `_meta` entries to the

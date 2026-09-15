@@ -22,23 +22,36 @@ class PromptMessage implements \JsonSerializable
      * @param Role $role The message's sender.
      * @param string $messageTemplate
      * @param ContentTypes $contentType
+     * @param Annotations|null $annotations Default annotations for this message's content, used
+     *                                      when {@see self::buildPromptMessage()} is not given an override.
      */
     public function __construct(
         private readonly Role $role,
         private readonly string $messageTemplate,
         private readonly ContentTypes $contentType = ContentTypes::TEXT,
+        private readonly ?Annotations $annotations = null,
     ) {
         // ...
     }
 
-
-    public function buildPromptMessage(array $arguments, Role $role = Role::User, ?Annotations $annotations = null): void
+    /**
+     * Builds the message's content from its template and the given arguments.
+     *
+     * @param array $arguments The arguments substituted into the message template.
+     * @param Annotations|null $annotations Annotations to use instead of the ones the message
+     *                                      was constructed with, when given.
+     *
+     * @return void
+     */
+    public function buildPromptMessage(array $arguments, ?Annotations $annotations = null): void
     {
-        if ($this->role !== $role) {
-            return;
-        }
         $contentClass = $this->contentType->getClass();
-        $this->content = call_user_func([$contentClass, 'build'], $this->messageTemplate, $arguments, $annotations);
+        $this->content = call_user_func(
+            [$contentClass, 'build'],
+            $this->messageTemplate,
+            $arguments,
+            $annotations ?? $this->annotations
+        );
     }
 
     public function jsonSerialize(): mixed

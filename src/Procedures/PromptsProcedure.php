@@ -2,27 +2,35 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer;
 use Alcedo\Rml\McpServer\Result\Prompt\GetPromptResult;
 use Alcedo\Rml\McpServer\Result\Prompt\ListPromptsResult;
 use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
+use Alcedo\Rml\McpServer\Result\Result;
 
 /**
- * MCP procedure group exposing the "prompts/*" JSON-RPC methods, currently
- * only "prompts/list" used by clients to discover the prompts available on
- * the server.
+ * MCP procedure group exposing the "prompts/*" JSON-RPC methods: "prompts/list"
+ * used by clients to discover the prompts available on the server, and
+ * "prompts/get" used to resolve one of them into its messages.
  */
-readonly class PromptsProcedure implements McpProcedure, McpPrimitive
+class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
+    use ServerAwareTrait;
+
     /**
      * Constructor method.
      *
      * @param PromptsContainer $promptsContainer The repository used to look up prompts.
      */
-    public function __construct(private PromptsContainer $promptsContainer)
+    public function __construct(private readonly PromptsContainer $promptsContainer)
     {
         // ...
     }
@@ -44,14 +52,48 @@ readonly class PromptsProcedure implements McpProcedure, McpPrimitive
         );
     }
 
-    public function get(array $_meta, string $name, array $arguments = []): GetPromptResult
-    {
-        /** @var Prompt $prompt */
-        $prompt = $this->promptsContainer->get($name);
-        // TODO annotations?
-        $prompt->buildPromptMessages($arguments);
+    /**
+     * Resolves a prompt into its built messages, wiring the request state, input
+     * responses, and `_meta` it carries into the {@see Prompt} before building it.
+     *
+     * @param string $name The prompt name to resolve.
+     * @param array $arguments Arguments used to build the prompt's messages.
+     * @param string $requestState Request state if a multi-round-trip request is used.
+     * @param array $inputResponse The additional input for multi-round-trip.
+     * @param array $_meta The request's `_meta` bag.
+     *
+     * @return Result
+     *
+     * @throws ErrorException
+     */
+    public function get(
+        string $name,
+        array $arguments = [],
+        string $requestState = '',
+        array $inputResponse = [],
+        array $_meta = []
+    ): Result {
+        $meta = $this->getServer()->meta();
+        try {
+            /** @var Prompt $prompt */
+            $prompt = $this->promptsContainer->get($name);
+            $prompt->setInputResponse($inputResponse);
+            $prompt->setRequestState($requestState);
+            $prompt->setMeta($_meta);
 
-        return new GetPromptResult('complete', $prompt->messages, $prompt->description);
+            // Build the messages with the provided arguments
+            $prompt->buildPromptMessages($arguments);
+
+            $meta += $prompt->getMeta();
+
+            return new GetPromptResult('complete', $prompt->messages, $prompt->description, $meta);
+        } catch (ValidationException $exception) {
+            throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
+                'prompt' => $name,
+                'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
+                'validation_message' => $exception->getMessage(),
+            ]);
+        }
     }
 
     /**
