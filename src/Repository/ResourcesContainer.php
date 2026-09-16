@@ -16,4 +16,11 @@ interface ResourcesContainer extends ContainerInterface
      * @return array The resources for the requested page.
      */
     public function list(string $cursor = ''): array;
+
+    /**
+     * @param string $uri The uri of the resource to read.
+     *
+     * @return array The contents of the requested resource.
+     */
+    public function read(string $uri): array;
 }

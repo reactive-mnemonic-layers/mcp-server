@@ -2,18 +2,28 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
 use Alcedo\Rml\McpServer\Result\Resource\ListResourceResult;
+use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
+use Alcedo\Rml\McpServer\Result\Result;
 
 /**
  * MCP procedure group exposing the "resources/*" JSON-RPC methods: "resources/list"
- * used by clients to discover the resources available on the server.
+ * used by clients to discover the resources available on the server, and
+ * "resources/read" used to read the contents of one of them.
  */
-class ResourcesProcedure implements McpProcedure, McpPrimitive
+class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
+    use ServerAwareTrait;
+
     /**
      * Constructor method.
      *
@@ -42,6 +52,31 @@ class ResourcesProcedure implements McpProcedure, McpPrimitive
     }
 
     /**
+     * Reads the contents of a resource identified by its uri.
+     *
+     * @param string $uri The uri of the resource to read.
+     * @param array $_meta The request's `_meta` bag.
+     *
+     * @return Result
+     *
+     * @throws ErrorException
+     */
+    public function read(string $uri, array $_meta = []): Result
+    {
+        $meta = $this->getServer()->meta();
+        try {
+            $contents = $this->resourcesContainer->read($uri);
+
+            return new ReadResourceResult('complete', $contents, $meta);
+        } catch (ValidationException $exception) {
+            throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
+                'uri' => $uri,
+                'validation_message' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    /**
      * @param Server $server The server the procedures are being registered for.
      *
      * @return array
@@ -50,6 +85,7 @@ class ResourcesProcedure implements McpProcedure, McpPrimitive
     {
         return [
             'resources/list' => [static::class, 'list'],
+            'resources/read' => [static::class, 'read'],
         ];
     }
 

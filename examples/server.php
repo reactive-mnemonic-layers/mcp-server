@@ -4,6 +4,7 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Attribute\McpTool;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\Model\Server as ServerModel;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
@@ -14,6 +15,7 @@ use Alcedo\Rml\McpServer\Repository\PromptsContainer as PromptsContainerInterfac
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer as ResourcesContainerInterface;
 use Alcedo\Rml\McpServer\Repository\ServerRepository as ServerRepositoryInterface;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer as ToolRepositoryInterface;
+use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
 use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
 use Alcedo\Rml\McpServer\Result\Prompt\PromptArgument;
 use Alcedo\Rml\McpServer\Result\Prompt\PromptMessage;
@@ -136,6 +138,8 @@ class ResourcesContainer implements ResourcesContainerInterface
 {
     private array $resources;
 
+    private array $contents;
+
     public function __construct()
     {
         $this->resources = [
@@ -147,11 +151,25 @@ class ResourcesContainer implements ResourcesContainerInterface
                 'text/plain'
             ),
         ];
+
+        $this->contents = [
+            'file:///example.txt' => 'This is the content of the example resource.',
+        ];
     }
 
     public function list(string $cursor = ''): array
     {
         return $this->resources;
+    }
+
+    public function read(string $uri): array
+    {
+        $resource = $this->get($uri);
+        if (!$resource || !array_key_exists($uri, $this->contents)) {
+            throw new ValidationException('Unknown resource uri');
+        }
+
+        return [new TextResourceContents($uri, $this->contents[$uri], $resource->mimeType)];
     }
 
     public function has(string $id): bool

@@ -1,0 +1,49 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Tests\Result\Resource;
+
+use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
+use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
+use PHPUnit\Framework\TestCase;
+
+class ReadResourceResultTest extends TestCase
+{
+    public function testJsonSerializeWithMinimalData(): void
+    {
+        $content = new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain');
+
+        $result = new ReadResourceResult('complete', [$content]);
+
+        self::assertSame([
+            'resultType' => 'complete',
+            'contents' => [$content],
+        ], $result->jsonSerialize());
+    }
+
+    public function testJsonSerializeIncludesMetaAndAdditionalProperties(): void
+    {
+        $content = new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain');
+
+        $result = new ReadResourceResult(
+            'complete',
+            [$content],
+            meta: ['io.modelcontextprotocol/serverInfo' => ['name' => 'test-server', 'version' => '1.0.0']],
+            additionalProperties: ['foo' => 'bar']
+        );
+
+        self::assertSame([
+            'resultType' => 'complete',
+            '_meta' => ['io.modelcontextprotocol/serverInfo' => ['name' => 'test-server', 'version' => '1.0.0']],
+            'contents' => [$content],
+            'foo' => 'bar',
+        ], $result->jsonSerialize());
+    }
+
+    public function testRejectsNonResourceContentsEntries(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        /** @phpstan-ignore-next-line */
+        new ReadResourceResult('complete', ['not-resource-contents']);
+    }
+}
