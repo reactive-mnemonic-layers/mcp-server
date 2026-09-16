@@ -47,7 +47,7 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
     public function list(array $_meta, string $cursor = ''): ListPromptsResult
     {
         return new ListPromptsResult(
-            'completed',
+            'complete',
             $this->promptsContainer->list($cursor)
         );
     }

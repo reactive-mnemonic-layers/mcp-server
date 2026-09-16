@@ -5,17 +5,40 @@ namespace Alcedo\Rml\McpServer\Procedures;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
 use Alcedo\Rml\McpServer\Result\Resource\ListResourceResult;
 
 /**
- * MCP procedure group exposing the "resources/*" JSON-RPC methods.
- * Currently, it exposes no procedures.
+ * MCP procedure group exposing the "resources/*" JSON-RPC methods: "resources/list"
+ * used by clients to discover the resources available on the server.
  */
 class ResourcesProcedure implements McpProcedure, McpPrimitive
 {
-    public function list(array $_meta): ListResourceResult
+    /**
+     * Constructor method.
+     *
+     * @param ResourcesContainer $resourcesContainer The repository used to look up resources.
+     */
+    public function __construct(private readonly ResourcesContainer $resourcesContainer)
     {
-        return new ListResourceResult('complete', []);
+        // ...
+    }
+
+    /**
+     * Returns a page of the resources available on the server.
+     *
+     * @param array $_meta The request's `_meta` bag.
+     * @param string $cursor An opaque cursor identifying the page of resources to return; empty
+     *                       starts from the first page.
+     *
+     * @return ListResourceResult The resources for the requested page.
+     */
+    public function list(array $_meta, string $cursor = ''): ListResourceResult
+    {
+        return new ListResourceResult(
+            'complete',
+            $this->resourcesContainer->list($cursor)
+        );
     }
 
     /**
