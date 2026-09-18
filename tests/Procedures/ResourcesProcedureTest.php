@@ -9,8 +9,10 @@ use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
 use Alcedo\Rml\McpServer\Result\Resource\ListResourceResult;
+use Alcedo\Rml\McpServer\Result\Resource\ListResourceTemplatesResult;
 use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
 use Alcedo\Rml\McpServer\Result\Resource\Resource;
+use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -33,6 +35,7 @@ class ResourcesProcedureTest extends TestCase
         self::assertSame([
             'resources/list' => [ResourcesProcedure::class, 'list'],
             'resources/read' => [ResourcesProcedure::class, 'read'],
+            'resources/templates/list' => [ResourcesProcedure::class, 'listTemplates'],
         ], $procedure->getProceduresMap($server));
     }
 
@@ -65,6 +68,37 @@ class ResourcesProcedureTest extends TestCase
         $procedure = new ResourcesProcedure($this->resourcesContainer);
 
         $procedure->list([]);
+    }
+
+    public function testListTemplatesWrapsTheContainerResourceTemplatesInAResult(): void
+    {
+        $templates = [new ResourceTemplate('file:///{path}', 'file')];
+        $this->resourcesContainer->expects(self::once())
+            ->method('listTemplates')
+            ->with('cursor-1')
+            ->willReturn($templates);
+
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+
+        $result = $procedure->listTemplates([], 'cursor-1');
+
+        self::assertInstanceOf(ListResourceTemplatesResult::class, $result);
+        self::assertSame([
+            'resultType' => 'complete',
+            'resourceTemplates' => $templates,
+        ], $result->jsonSerialize());
+    }
+
+    public function testListTemplatesDefaultsToAnEmptyCursor(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('listTemplates')
+            ->with('')
+            ->willReturn([]);
+
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+
+        $procedure->listTemplates([]);
     }
 
     public function testReadWrapsTheContainerContentsInAResult(): void

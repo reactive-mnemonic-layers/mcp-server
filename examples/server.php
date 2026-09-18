@@ -20,6 +20,7 @@ use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
 use Alcedo\Rml\McpServer\Result\Prompt\PromptArgument;
 use Alcedo\Rml\McpServer\Result\Prompt\PromptMessage;
 use Alcedo\Rml\McpServer\Result\Resource\Resource;
+use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
 use Alcedo\Rml\McpServer\Role;
 use Psr\Container\ContainerInterface;
 
@@ -140,6 +141,8 @@ class ResourcesContainer implements ResourcesContainerInterface
 
     private array $contents;
 
+    private array $templates;
+
     public function __construct()
     {
         $this->resources = [
@@ -154,6 +157,16 @@ class ResourcesContainer implements ResourcesContainerInterface
 
         $this->contents = [
             'file:///example.txt' => 'This is the content of the example resource.',
+        ];
+
+        $this->templates = [
+            new ResourceTemplate(
+                'file:///{name}.txt',
+                'example-template',
+                'Example Resource Template',
+                'Resolves to a text file identified by its name',
+                'text/plain'
+            ),
         ];
     }
 
@@ -170,6 +183,11 @@ class ResourcesContainer implements ResourcesContainerInterface
         }
 
         return [new TextResourceContents($uri, $this->contents[$uri], $resource->mimeType)];
+    }
+
+    public function listTemplates(string $cursor = ''): array
+    {
+        return $this->templates;
     }
 
     public function has(string $id): bool

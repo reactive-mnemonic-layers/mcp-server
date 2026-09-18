@@ -12,13 +12,15 @@ use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
 use Alcedo\Rml\McpServer\Result\Resource\ListResourceResult;
+use Alcedo\Rml\McpServer\Result\Resource\ListResourceTemplatesResult;
 use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
 use Alcedo\Rml\McpServer\Result\Result;
 
 /**
  * MCP procedure group exposing the "resources/*" JSON-RPC methods: "resources/list"
- * used by clients to discover the resources available on the server, and
- * "resources/read" used to read the contents of one of them.
+ * used by clients to discover the resources available on the server, "resources/read"
+ * used to read the contents of one of them, and "resources/templates/list" used to
+ * discover the uri templates the server exposes resources under.
  */
 class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
@@ -48,6 +50,23 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
         return new ListResourceResult(
             'complete',
             $this->resourcesContainer->list($cursor)
+        );
+    }
+
+    /**
+     * Returns a page of the resource templates available on the server.
+     *
+     * @param array $_meta The request's `_meta` bag.
+     * @param string $cursor An opaque cursor identifying the page of resource templates to
+     *                       return; empty starts from the first page.
+     *
+     * @return ListResourceTemplatesResult The resource templates for the requested page.
+     */
+    public function listTemplates(array $_meta, string $cursor = ''): ListResourceTemplatesResult
+    {
+        return new ListResourceTemplatesResult(
+            'complete',
+            $this->resourcesContainer->listTemplates($cursor)
         );
     }
 
@@ -86,6 +105,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
         return [
             'resources/list' => [static::class, 'list'],
             'resources/read' => [static::class, 'read'],
+            'resources/templates/list' => [static::class, 'listTemplates'],
         ];
     }
 

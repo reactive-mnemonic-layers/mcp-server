@@ -1,22 +1,21 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Attribute;
+namespace Alcedo\Rml\McpServer\Result\Resource;
 
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Model\Icon;
-use Attribute;
 
 /**
- * Declares a method as an MCP resource with an RFC 6570 uri template, as
- * defined by the MCP specification.
+ * A resource template exposed by the server, as defined by the MCP
+ * specification: an RFC 6570 uri template describing a class of resources
+ * the client can construct concrete resource uris from.
  *
  * The constructor validates that the uri template contains at least one
  * expression, that the name is non-empty, and that every icon is an
  * Icon instance.
  */
-#[Attribute(Attribute::TARGET_METHOD)]
-final readonly class ResourceTemplate
+final readonly class ResourceTemplate implements \JsonSerializable
 {
     /**
      * Constructor method.
@@ -44,6 +43,19 @@ final readonly class ResourceTemplate
         $this->validateUriTemplate($this->uriTemplate);
         $this->validateName($this->name);
         $this->validateIcons($this->icons);
+    }
+
+    public function jsonSerialize(): mixed
+    {
+        return array_filter([
+            'uriTemplate' => $this->uriTemplate,
+            'name' => $this->name,
+            'title' => $this->title,
+            'description' => $this->description,
+            'mimeType' => $this->mimeType,
+            'annotations' => $this->annotations,
+            'icons' => $this->icons,
+        ]);
     }
 
     /**
