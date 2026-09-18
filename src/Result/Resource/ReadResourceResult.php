@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Result\Resource;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Resource\ResourceContents;
 use Alcedo\Rml\McpServer\Result\Result;
 use InvalidArgumentException;
@@ -21,7 +22,7 @@ readonly class ReadResourceResult extends Result
      * @param array $meta The result's `_meta` bag, included in the serialized output when non-empty.
      * @param array $additionalProperties Extra properties merged into the serialized output.
      *
-     * @throws InvalidArgumentException If an entry of $contents is not a ResourceContents instance.
+     * @throws ValidationException If an entry of $contents is not a ResourceContents instance.
      */
     public function __construct(
         string $resultType,
@@ -46,13 +47,13 @@ readonly class ReadResourceResult extends Result
      *
      * @return void
      *
-     * @throws InvalidArgumentException If an entry is not a ResourceContents instance.
+     * @throws ValidationException If an entry is not a ResourceContents instance.
      */
     private function validateContents(): void
     {
         foreach ($this->contents as $content) {
             if (!$content instanceof ResourceContents) {
-                throw new InvalidArgumentException('Invalid resource contents');
+                throw new ValidationException('Invalid resource contents');
             }
         }
     }
