@@ -51,7 +51,7 @@ class PromptsProcedureTest extends TestCase
 
         self::assertInstanceOf(ListPromptsResult::class, $result);
         self::assertSame([
-            'resultType' => 'completed',
+            'resultType' => 'complete',
             'prompts' => $prompts,
         ], $result->jsonSerialize());
     }

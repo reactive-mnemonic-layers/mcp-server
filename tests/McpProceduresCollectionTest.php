@@ -9,6 +9,7 @@ use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer;
+use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\TestCase;
@@ -31,7 +32,7 @@ class McpProceduresCollectionTest extends TestCase
         $this->serverProcedure = new ServerProcedure();
         $this->toolsProcedure = new ToolsProcedure($this->createMock(ToolsContainer::class));
         $this->promptsProcedure = new PromptsProcedure($this->createMock(PromptsContainer::class));
-        $this->resourcesProcedure = new ResourcesProcedure();
+        $this->resourcesProcedure = new ResourcesProcedure($this->createMock(ResourcesContainer::class));
 
         $services = [
             ServerProcedure::class => $this->serverProcedure,

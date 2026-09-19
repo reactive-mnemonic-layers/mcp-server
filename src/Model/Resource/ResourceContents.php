@@ -13,6 +13,8 @@ use JsonSerializable;
  */
 abstract readonly class ResourceContents implements JsonSerializable
 {
+    private array $parsedUrl;
+
     /**
      * Constructor method.
      *
@@ -26,6 +28,12 @@ abstract readonly class ResourceContents implements JsonSerializable
         protected ?string $mimeType = null
     ) {
         $this->validateUri($this->uri);
+        $this->parsedUrl = parse_url($this->uri);
+    }
+
+    public function getUrlPart(string $part): string|int|null
+    {
+        return $this->parsedUrl[$part] ?? null;
     }
 
     /**

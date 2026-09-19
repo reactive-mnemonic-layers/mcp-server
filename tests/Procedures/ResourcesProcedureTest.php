@@ -2,16 +2,150 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
+use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
+use Alcedo\Rml\McpServer\Result\Resource\ListResourceResult;
+use Alcedo\Rml\McpServer\Result\Resource\ListResourceTemplatesResult;
+use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
+use Alcedo\Rml\McpServer\Result\Resource\Resource;
+use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 class ResourcesProcedureTest extends TestCase
 {
-    public function testGetProceduresMapReturnsNoProcedures(): void
+    private ResourcesContainer&MockObject $resourcesContainer;
+
+    protected function setUp(): void
+    {
+        $this->resourcesContainer = $this->createMock(ResourcesContainer::class);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetProceduresMapExposesListAndRead(): void
     {
         $server = new Server('test-server', '1.0.0');
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
 
-        $this->assertSame([], new ResourcesProcedure()->getProceduresMap($server));
+        self::assertSame([
+            'resources/list' => [ResourcesProcedure::class, 'list'],
+            'resources/read' => [ResourcesProcedure::class, 'read'],
+            'resources/templates/list' => [ResourcesProcedure::class, 'listTemplates'],
+        ], $procedure->getProceduresMap($server));
+    }
+
+    public function testListWrapsTheContainerResourcesInAResult(): void
+    {
+        $resources = [new Resource('file:///notes.txt', 'notes')];
+        $this->resourcesContainer->expects(self::once())
+            ->method('list')
+            ->with('cursor-1')
+            ->willReturn($resources);
+
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+
+        $result = $procedure->list([], 'cursor-1');
+
+        self::assertInstanceOf(ListResourceResult::class, $result);
+        self::assertSame([
+            'resultType' => 'complete',
+            'resources' => $resources,
+        ], $result->jsonSerialize());
+    }
+
+    public function testListDefaultsToAnEmptyCursor(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('list')
+            ->with('')
+            ->willReturn([]);
+
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+
+        $procedure->list([]);
+    }
+
+    public function testListTemplatesWrapsTheContainerResourceTemplatesInAResult(): void
+    {
+        $templates = [new ResourceTemplate('file:///{path}', 'file')];
+        $this->resourcesContainer->expects(self::once())
+            ->method('listTemplates')
+            ->with('cursor-1')
+            ->willReturn($templates);
+
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+
+        $result = $procedure->listTemplates([], 'cursor-1');
+
+        self::assertInstanceOf(ListResourceTemplatesResult::class, $result);
+        self::assertSame([
+            'resultType' => 'complete',
+            'resourceTemplates' => $templates,
+        ], $result->jsonSerialize());
+    }
+
+    public function testListTemplatesDefaultsToAnEmptyCursor(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('listTemplates')
+            ->with('')
+            ->willReturn([]);
+
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+
+        $procedure->listTemplates([]);
+    }
+
+    public function testReadWrapsTheContainerContentsInAResult(): void
+    {
+        $contents = [new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain')];
+        $this->resourcesContainer->expects(self::once())
+            ->method('read')
+            ->with('file:///notes.txt')
+            ->willReturn($contents);
+
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        $result = $procedure->read('file:///notes.txt');
+
+        self::assertInstanceOf(ReadResourceResult::class, $result);
+        self::assertSame([
+            'resultType' => 'complete',
+            '_meta' => ['io.modelcontextprotocol/serverInfo' => ['name' => 'test-server', 'version' => '1.0.0']],
+            'contents' => $contents,
+        ], $result->jsonSerialize());
+    }
+
+    public function testReadWrapsAValidationExceptionIntoAnInvalidParamsError(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('read')
+            ->with('not-a-uri')
+            ->willThrowException(new ValidationException('Invalid resource uri'));
+
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('not-a-uri');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testNameAndCapabilities(): void
+    {
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+
+        self::assertSame('resources', $procedure->name());
+        self::assertSame(['listChanged' => true, 'subscribe' => true], $procedure->capabilities());
     }
 }
