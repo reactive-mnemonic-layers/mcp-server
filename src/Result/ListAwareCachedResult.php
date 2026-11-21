@@ -45,7 +45,7 @@ abstract readonly class ListAwareCachedResult extends Result
 
     /**
      * @return array The named page of items, the pagination cursor when set, the caching hints
-     *               when a TTL is set, and any additional properties.
+     *               (always present, as required for a CacheableResult), and any additional properties.
      */
     public function properties(): array
     {

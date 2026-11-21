@@ -9,6 +9,8 @@ use Alcedo\Rml\McpServer\Model\Annotations;
  */
 readonly class TextContent implements ContentBlock
 {
+    use MetaContentTrait;
+
     /**
      * Constructor method.
      *
@@ -70,11 +72,8 @@ readonly class TextContent implements ContentBlock
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
         }
-        if ($this->meta !== []) {
-            $return['_meta'] = $this->meta;
-        }
 
-        return $return;
+        return array_merge($return, $this->metaProperty());
     }
 
     public static function build(
