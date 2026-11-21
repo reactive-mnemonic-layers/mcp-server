@@ -62,6 +62,7 @@ class ToolTest extends TestCase
     public function testRejectsInvalidName(): void
     {
         $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid tool name');
 
         new McpTool('has spaces');
     }

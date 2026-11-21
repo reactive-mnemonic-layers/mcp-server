@@ -40,6 +40,7 @@ final class McpTool implements JsonSerializable
      * @param string $name The tool's programmatic identifier, exposed to the model.
      * @param string|null $title A human-readable display name for the tool.
      * @param string|null $description A human-readable description of what the tool does.
+     * @param string $method The name of the class method that implements the tool.
      * @param array $inputSchema A JSON Schema object defining the tool's expected arguments.
      *                           Defaults to the minimal `{"type": "object"}` schema when not given.
      * @param array|null $outputSchema An optional JSON Schema object defining the structure of the
@@ -47,7 +48,6 @@ final class McpTool implements JsonSerializable
      * @param ToolAnnotations|null $annotations Optional additional hints describing the tool's behavior.
      * @param Icon[] $icons Icons representing the tool.
      * @param array $meta The tool's own `_meta` bag, included in the serialized output when non-empty.
-     * @param string $method The name of the class method that implements the tool.
      *
      * @throws ValidationException If the name is invalid, the input schema is not a JSON Schema
      *                                  object, or an icon is not an Icon instance.
@@ -56,14 +56,14 @@ final class McpTool implements JsonSerializable
         public readonly string $name,
         public readonly ?string $title = null,
         public readonly ?string $description = null,
+        public readonly string $method = '__invoke',
         public readonly array $inputSchema = [],
         public readonly ?array $outputSchema = null,
         public readonly ?ToolAnnotations $annotations = null,
         public readonly array $icons = [],
-        public readonly array $meta = [],
-        public readonly string $method = '__invoke'
+        public readonly array $meta = []
     ) {
-        (new NameValidator())->validate($this->name);
+        (new NameValidator())->validate($this->name, 'tool name');
         (new SchemaValidator())->validate($this->inputSchema);
         (new IconsValidator())->validate($this->icons);
     }
@@ -94,19 +94,43 @@ final class McpTool implements JsonSerializable
         ?string $description = null,
         string $method = '__invoke'
     ): self {
-        $isSchemaAware = is_subclass_of($class, SchemaAwareClass::class);
-
         return new self(
             name: $name,
             title: $title,
             description: $description,
-            inputSchema: $isSchemaAware ? $class::getInputSchema() : [],
-            outputSchema: $isSchemaAware ? ($class::getOutputSchema() ?: null) : null,
+            method: $method,
+            inputSchema: self::resolveInputSchema($class),
+            outputSchema: self::resolveOutputSchema($class),
             annotations: self::resolveToolAnnotations($class),
-            icons: is_subclass_of($class, IconsAwareClass::class) ? $class::getIcons() : [],
-            meta: is_subclass_of($class, MetaAwareClass::class) ? $class::getMeta() : [],
-            method: $method
+            icons: self::resolveIcons($class),
+            meta: self::resolveMeta($class)
         );
+    }
+
+    /**
+     * @param class-string $class The tool's implementation class.
+     *
+     * @return array The class's {@see SchemaAwareClass::getInputSchema()} when implemented,
+     *               or an empty array (resolved to the default schema by the constructor) otherwise.
+     */
+    private static function resolveInputSchema(string $class): array
+    {
+        return is_subclass_of($class, SchemaAwareClass::class) ? $class::getInputSchema() : [];
+    }
+
+    /**
+     * @param class-string $class The tool's implementation class.
+     *
+     * @return array|null The class's {@see SchemaAwareClass::getOutputSchema()} when implemented
+     *                     and non-empty, or null (no output schema) otherwise.
+     */
+    private static function resolveOutputSchema(string $class): ?array
+    {
+        if (!is_subclass_of($class, SchemaAwareClass::class)) {
+            return null;
+        }
+
+        return $class::getOutputSchema() ?: null;
     }
 
     /**
@@ -129,6 +153,28 @@ final class McpTool implements JsonSerializable
         $annotations = $class::getAnnotations();
 
         return $annotations instanceof ToolAnnotations ? $annotations : null;
+    }
+
+    /**
+     * @param class-string $class The tool's implementation class.
+     *
+     * @return Icon[] The class's {@see IconsAwareClass::getIcons()} when implemented, or an
+     *                empty array otherwise.
+     */
+    private static function resolveIcons(string $class): array
+    {
+        return is_subclass_of($class, IconsAwareClass::class) ? $class::getIcons() : [];
+    }
+
+    /**
+     * @param class-string $class The tool's implementation class.
+     *
+     * @return array The class's {@see MetaAwareClass::getMeta()} when implemented, or an
+     *               empty array otherwise.
+     */
+    private static function resolveMeta(string $class): array
+    {
+        return is_subclass_of($class, MetaAwareClass::class) ? $class::getMeta() : [];
     }
 
     /**

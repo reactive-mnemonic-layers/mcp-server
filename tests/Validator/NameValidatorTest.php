@@ -30,4 +30,12 @@ class NameValidatorTest extends TestCase
 
         new NameValidator()->validate('');
     }
+
+    public function testUsesTheGivenLabelInTheExceptionMessage(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid tool name');
+
+        new NameValidator()->validate('has spaces', 'tool name');
+    }
 }

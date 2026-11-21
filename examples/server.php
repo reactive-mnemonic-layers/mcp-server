@@ -6,6 +6,7 @@ use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpProtocol;
+use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Model\Server as ServerModel;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
@@ -21,6 +22,7 @@ use Alcedo\Rml\McpServer\Result\Prompt\PromptArgument;
 use Alcedo\Rml\McpServer\Result\Prompt\PromptMessage;
 use Alcedo\Rml\McpServer\Result\Resource\Resource;
 use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
+use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Role;
 use Psr\Container\ContainerInterface;
 
@@ -60,28 +62,27 @@ class ToolsContainer implements ToolRepositoryInterface
     public function get(string $id): ?McpTool
     {
         return new McpTool(
-            $id,
-            'Test Tool',
-            'This is a tool for testing purposes',
-//            [
-//                'type' => 'object',
-//                'properties' => [
-//                    'location' => [
-//                        'type' => 'string',
-//                        'description' => 'City name or zip code',
-//                    ],
-//                ],
-//                'required' => ['location'],
-//            ],
-//            null,
-//            new ToolAnnotations('Test Tool'),
-//            [
-//                new Icon(
-//                    'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
-//                    'image/png',
-//                    ['96x96']
-//                )
-//            ]
+            name: $id,
+            title: 'Test Tool',
+            description: 'This is a tool for testing purposes',
+            inputSchema: [
+                'type' => 'object',
+                'properties' => [
+                    'location' => [
+                        'type' => 'string',
+                        'description' => 'City name or zip code',
+                    ],
+                ],
+                'required' => ['location'],
+            ],
+            annotations: new ToolAnnotations('Test Tool'),
+            icons: [
+                new Icon(
+                    'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
+                    'image/png',
+                    ['96x96']
+                )
+            ]
         );
     }
 }
