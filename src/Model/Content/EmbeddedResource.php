@@ -57,8 +57,8 @@ readonly class EmbeddedResource implements ContentBlock
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
         }
-        if ($this->meta) {
-            $return['meta'] = $this->meta;
+        if ($this->meta !== []) {
+            $return['_meta'] = $this->meta;
         }
 
         return $return;

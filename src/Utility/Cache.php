@@ -23,15 +23,18 @@ readonly class Cache implements JsonSerializable
     }
 
     /**
-     * Serializes the caching hints, or an empty array when no TTL is set.
+     * Serializes the caching hints. Both fields are always present, since
+     * the MCP specification requires `ttlMs` and `cacheScope` on every
+     * `CacheableResult` — `ttlMs: 0` is a meaningful value ("treat as
+     * immediately stale"), not an absence of caching information.
      *
      * @return mixed
      */
     public function jsonSerialize(): mixed
     {
-        return $this->ttlMs ? [
+        return [
             'ttlMs' => $this->ttlMs,
             'cacheScope' => $this->scope,
-        ] : [];
+        ];
     }
 }

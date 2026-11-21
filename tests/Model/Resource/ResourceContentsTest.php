@@ -77,4 +77,27 @@ class ResourceContentsTest extends TestCase
 
         ResourceContents::create(['uri' => 'file:///notes.txt', 'mimeType' => 'text/plain']);
     }
+
+    public function testGetUrlPartReturnsTheParsedUriComponent(): void
+    {
+        $contents = ResourceContents::create([
+            'uri' => 'file:///path/to/notes.txt',
+            'mimeType' => 'text/plain',
+            'text' => 'hello',
+        ]);
+
+        self::assertSame('file', $contents->getUrlPart('scheme'));
+        self::assertSame('/path/to/notes.txt', $contents->getUrlPart('path'));
+    }
+
+    public function testGetUrlPartReturnsNullForAnUnsetComponent(): void
+    {
+        $contents = ResourceContents::create([
+            'uri' => 'file:///notes.txt',
+            'mimeType' => 'text/plain',
+            'text' => 'hello',
+        ]);
+
+        self::assertNull($contents->getUrlPart('host'));
+    }
 }

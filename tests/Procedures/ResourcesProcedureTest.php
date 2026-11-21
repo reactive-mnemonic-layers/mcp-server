@@ -55,6 +55,8 @@ class ResourcesProcedureTest extends TestCase
         self::assertSame([
             'resultType' => 'complete',
             'resources' => $resources,
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $result->jsonSerialize());
     }
 
@@ -86,6 +88,8 @@ class ResourcesProcedureTest extends TestCase
         self::assertSame([
             'resultType' => 'complete',
             'resourceTemplates' => $templates,
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $result->jsonSerialize());
     }
 

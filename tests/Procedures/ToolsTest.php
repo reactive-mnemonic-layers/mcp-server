@@ -40,6 +40,8 @@ class ToolsTest extends TestCase
             'resultType' => 'complete',
             'tools' => $tools,
             'nextCursor' => base64_encode('10|2'),
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $result->jsonSerialize());
     }
 

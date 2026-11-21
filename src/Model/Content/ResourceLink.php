@@ -109,18 +109,24 @@ readonly class ResourceLink implements ContentBlock
      */
     public function outputParameters(): array
     {
-        return array_filter(
-            [
-                'uri' => $this->uri,
-                'name' => $this->name,
-                'title' => $this->title,
-                'description' => $this->description,
-                'mimeType' => $this->mimeType,
-                'size' => $this->size,
-                'meta' => $this->meta,
-            ],
-            static fn (mixed $value): bool => $value !== null && $value !== []
-        );
+        $parameters = ['uri' => $this->uri, 'name' => $this->name];
+        if ($this->title !== null) {
+            $parameters['title'] = $this->title;
+        }
+        if ($this->description !== null) {
+            $parameters['description'] = $this->description;
+        }
+        if ($this->mimeType !== null) {
+            $parameters['mimeType'] = $this->mimeType;
+        }
+        if ($this->size !== null) {
+            $parameters['size'] = $this->size;
+        }
+        if ($this->meta !== []) {
+            $parameters['meta'] = $this->meta;
+        }
+
+        return $parameters;
     }
 
     /**
@@ -146,8 +152,8 @@ readonly class ResourceLink implements ContentBlock
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
         }
-        if ($this->meta) {
-            $return['meta'] = $this->meta;
+        if ($this->meta !== []) {
+            $return['_meta'] = $this->meta;
         }
 
         return $return;

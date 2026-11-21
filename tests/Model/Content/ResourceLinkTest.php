@@ -54,7 +54,7 @@ class ResourceLinkTest extends TestCase
             'type' => 'resource_link',
             'uri' => 'file:///report.pdf',
             'name' => 'report',
-            'meta' => ['foo' => 'bar'],
+            '_meta' => ['foo' => 'bar'],
         ], $link->jsonSerialize());
     }
 
@@ -75,6 +75,29 @@ class ResourceLinkTest extends TestCase
         self::assertSame([
             'uri' => 'file:///report.pdf',
             'name' => 'report',
+            'meta' => ['foo' => 'bar'],
+        ], $link->outputParameters());
+    }
+
+    public function testOutputParametersIncludesAllSetOptionalFields(): void
+    {
+        $link = new ResourceLink(
+            uri: 'file:///report.pdf',
+            name: 'report',
+            title: 'Report',
+            description: 'Quarterly report',
+            mimeType: 'application/pdf',
+            size: 1024,
+            meta: ['foo' => 'bar']
+        );
+
+        self::assertSame([
+            'uri' => 'file:///report.pdf',
+            'name' => 'report',
+            'title' => 'Report',
+            'description' => 'Quarterly report',
+            'mimeType' => 'application/pdf',
+            'size' => 1024,
             'meta' => ['foo' => 'bar'],
         ], $link->outputParameters());
     }
@@ -115,7 +138,7 @@ class ResourceLinkTest extends TestCase
             'name' => 'report',
             'title' => 'Report',
             'annotations' => $annotations,
-            'meta' => ['foo' => 'bar'],
+            '_meta' => ['foo' => 'bar'],
         ], $link->jsonSerialize());
     }
 

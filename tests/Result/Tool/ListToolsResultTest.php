@@ -15,6 +15,8 @@ class ListToolsResultTest extends TestCase
         self::assertSame([
             'resultType' => 'complete',
             'tools' => [],
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $result->jsonSerialize());
     }
 
@@ -41,7 +43,7 @@ class ListToolsResultTest extends TestCase
         ], $result->jsonSerialize());
     }
 
-    public function testPropertiesOmitCachingHintsWhenTtlIsZeroAndMetaIsExposed(): void
+    public function testPropertiesIncludeCachingHintsWhenTtlIsZeroAndMetaIsExposed(): void
     {
         $tool = new McpTool('search');
 
@@ -50,6 +52,8 @@ class ListToolsResultTest extends TestCase
         self::assertSame([
             'tools' => [$tool],
             'nextCursor' => 'cursor-1',
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $result->properties());
         self::assertSame(['foo' => 'bar'], $result->meta());
     }

@@ -15,6 +15,8 @@ class ListPromptsResultTest extends TestCase
         self::assertSame([
             'resultType' => 'completed',
             'prompts' => [],
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $result->jsonSerialize());
     }
 
@@ -41,7 +43,7 @@ class ListPromptsResultTest extends TestCase
         ], $result->jsonSerialize());
     }
 
-    public function testPropertiesOmitCachingHintsWhenTtlIsZeroAndMetaIsExposedSeparately(): void
+    public function testPropertiesIncludeCachingHintsWhenTtlIsZeroAndMetaIsExposedSeparately(): void
     {
         $prompt = new Prompt('summarize');
 
@@ -50,6 +52,8 @@ class ListPromptsResultTest extends TestCase
         self::assertSame([
             'prompts' => [$prompt],
             'nextCursor' => 'cursor-1',
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $result->properties());
         self::assertSame(['foo' => 'bar'], $result->meta());
     }
@@ -72,6 +76,8 @@ class ListPromptsResultTest extends TestCase
         self::assertSame([
             'resultType' => 'completed',
             'prompts' => [],
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
             'total' => 3,
         ], $result->jsonSerialize());
     }

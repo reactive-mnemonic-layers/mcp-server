@@ -34,7 +34,7 @@ class TextContentTest extends TestCase
         $content = new TextContent('hello', meta: ['foo' => 'bar']);
 
         self::assertSame(
-            ['type' => 'text', 'text' => 'hello', 'meta' => ['foo' => 'bar']],
+            ['type' => 'text', 'text' => 'hello', '_meta' => ['foo' => 'bar']],
             $content->jsonSerialize()
         );
     }
@@ -87,8 +87,8 @@ class TextContentTest extends TestCase
         self::assertSame([
             'type' => 'text',
             'text' => 'Hello World!',
-            'meta' => ['foo' => 'bar'],
             'annotations' => $annotations,
+            '_meta' => ['foo' => 'bar'],
         ], $content->jsonSerialize());
     }
 
