@@ -7,6 +7,7 @@ use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedHttpMethodException;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\McpServer;
@@ -179,6 +180,11 @@ class McpServerTest extends TestCase
 
         $this->assertTrue($response->isError());
         $this->assertSame($exception, $response->error()->originalException());
+        // Response::jsonSerialize() returns [] once isNotification() is true (id === null),
+        // which would silently discard this error body - no request was ever read here, so
+        // there is no real id to use, but the response must still not look like a notification.
+        $this->assertFalse($response->isNotification());
+        $this->assertArrayHasKey('error', $response->jsonSerialize());
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -186,10 +192,9 @@ class McpServerTest extends TestCase
     {
         $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
         $request = $this->discoverRequest();
+        $exception = ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, null, ['reason' => 'missing _meta']);
         $this->transport->method('read')->willReturn($request);
-        $this->transport->method('validatePreExecution')->willThrowException(
-            ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, null, ['reason' => 'missing _meta'])
-        );
+        $this->transport->method('validatePreExecution')->willThrowException($exception);
         $this->transport->expects($this->once())->method('validatePostExecution');
         $this->transport->expects($this->once())->method('write');
 
@@ -197,6 +202,47 @@ class McpServerTest extends TestCase
 
         $this->assertTrue($response->isError());
         $this->assertSame(ErrorCodes::INVALID_PARAMS->value, $response->error()->code());
+        $this->assertSame($exception, $response->error()->originalException());
+        // The request was read successfully (it has a real id), so the response must carry
+        // it rather than falling back to the no-id placeholder.
+        $this->assertSame('request-1', $response->id());
+        $this->assertFalse($response->isNotification());
+        $this->assertArrayHasKey('error', $response->jsonSerialize());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testHandleConvertsAnInputReadFailureIntoAParseErrorResponse(): void
+    {
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $this->transport->method('read')->willThrowException(
+            new InputReadFailedException('Cannot parse request body')
+        );
+        $this->transport->expects($this->once())->method('validatePostExecution');
+        $this->transport->expects($this->once())->method('write');
+
+        $response = $this->mcpServer->handle($server);
+
+        $this->assertTrue($response->isError());
+        $this->assertSame(ErrorCodes::PARSE_ERROR->value, $response->error()->code());
+        $this->assertFalse($response->isNotification());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testInDevModeExposesTheOriginalExceptionForAnErrorExceptionCaughtFromValidation(): void
+    {
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $this->transport->method('read')->willReturn($this->discoverRequest());
+        $this->transport->method('validatePreExecution')->willThrowException(
+            ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, null, ['reason' => 'missing _meta'])
+        );
+
+        $response = $this->mcpServer->inDevMode()->handle($server);
+
+        $this->assertTrue($response->isError());
+        // useExceptionAsData() only has an effect when the Error carries an originalException;
+        // this would silently stay the plain ['reason' => ...] data instead if the
+        // ErrorException branch never called setOriginalException().
+        $this->assertSame('Invalid params', $response->error()->data()['message']);
     }
 
     #[AllowMockObjectsWithoutExpectations]
