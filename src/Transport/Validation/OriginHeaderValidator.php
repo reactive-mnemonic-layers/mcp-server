@@ -61,19 +61,32 @@ final class OriginHeaderValidator implements RequestValidatorInterface
      * @param string $origin The Origin header value.
      * @param RequestInterface $request The request carrying the Host header to compare against.
      *
-     * @return bool Whether the origin's host matches the request's own Host header.
+     * @return bool Whether the origin's host (and effective port) matches the request's
+     *              own Host header.
      */
     private function isSameOrigin(string $origin, RequestInterface $request): bool
     {
         $originHost = parse_url($origin, PHP_URL_HOST);
-        $originPort = parse_url($origin, PHP_URL_PORT);
-        $host = $request->getHeaderLine('Host');
-        [$requestHost, $requestPort] = array_pad(explode(':', $host, 2), 2, null);
-
-        if ($originHost === null || $originHost === false || strcasecmp($originHost, (string) $requestHost) !== 0) {
+        if (!is_string($originHost) || $originHost === '') {
             return false;
         }
 
-        return (string) ($originPort ?? '') === (string) ($requestPort ?? '');
+        $scheme = strtolower((string) (parse_url($origin, PHP_URL_SCHEME) ?? ''));
+        $defaultPort = $scheme === 'https' ? 443 : 80;
+        $originPort = parse_url($origin, PHP_URL_PORT) ?? $defaultPort;
+
+        // Reparse the Host header the same way as a URL's authority, by giving it a
+        // scheme-relative prefix: this handles a bracketed IPv6 literal (e.g. "[::1]:8080")
+        // the same way parse_url() already does for $origin, instead of a naive explode()
+        // on ":" that would split the literal's own colons.
+        $host = $request->getHeaderLine('Host');
+        $requestHost = parse_url('//' . $host, PHP_URL_HOST);
+        $requestPort = parse_url('//' . $host, PHP_URL_PORT) ?? $defaultPort;
+
+        if (!is_string($requestHost) || strcasecmp($originHost, $requestHost) !== 0) {
+            return false;
+        }
+
+        return $originPort === $requestPort;
     }
 }

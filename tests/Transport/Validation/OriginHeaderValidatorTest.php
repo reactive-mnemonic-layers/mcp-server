@@ -42,6 +42,72 @@ class OriginHeaderValidatorTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
+    public function testAllowsSameOriginWhenHttpsImplicitPortMatchesExplicit443(): void
+    {
+        $validator = new OriginHeaderValidator();
+
+        $validator->validate(new Request('POST', '/mcp', [
+            'Host' => 'example.com:443',
+            'Origin' => 'https://example.com',
+        ]));
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testAllowsSameOriginWhenHttpImplicitPortMatchesExplicit80(): void
+    {
+        $validator = new OriginHeaderValidator();
+
+        $validator->validate(new Request('POST', '/mcp', [
+            'Host' => 'example.com:80',
+            'Origin' => 'http://example.com',
+        ]));
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testAllowsSameOriginForAMatchingIpv6Literal(): void
+    {
+        $validator = new OriginHeaderValidator();
+
+        $validator->validate(new Request('POST', '/mcp', [
+            'Host' => '[::1]:8080',
+            'Origin' => 'https://[::1]:8080',
+        ]));
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testRejectsADifferentIpv6Literal(): void
+    {
+        $validator = new OriginHeaderValidator();
+
+        try {
+            $validator->validate(new Request('POST', '/mcp', [
+                'Host' => '[::2]:8080',
+                'Origin' => 'https://[::1]:8080',
+            ]));
+            self::fail('Expected OriginNotAllowedException was not thrown.');
+        } catch (OriginNotAllowedException $exception) {
+            self::assertSame(['origin' => 'https://[::1]:8080'], $exception->getData());
+        }
+    }
+
+    public function testRejectsAMalformedOriginWithNoParseableHost(): void
+    {
+        $validator = new OriginHeaderValidator();
+
+        try {
+            $validator->validate(new Request('POST', '/mcp', [
+                'Host' => 'example.com',
+                'Origin' => 'not-a-valid-origin',
+            ]));
+            self::fail('Expected OriginNotAllowedException was not thrown.');
+        } catch (OriginNotAllowedException $exception) {
+            self::assertSame(['origin' => 'not-a-valid-origin'], $exception->getData());
+        }
+    }
+
     public function testRejectsACrossOriginRequestByDefault(): void
     {
         $validator = new OriginHeaderValidator();

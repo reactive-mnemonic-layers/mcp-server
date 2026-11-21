@@ -9,6 +9,13 @@ use Alcedo\Rml\McpServer\McpErrorCodes;
  * `Mcp-Method`, `Mcp-Name`) are missing, or do not match the corresponding
  * value in the request body, as defined by the MCP specification's Server
  * Validation rules for the Streamable HTTP transport.
+ *
+ * Distinct from {@see MissingHeaderException}: that one reports a generic
+ * malformed request (e.g. a missing `Content-Type`) under the standard
+ * `INVALID_REQUEST` JSON-RPC code. This one is specifically for the three
+ * headers above, whose "missing or mismatched" failure the specification
+ * explicitly enumerates as a `HeaderMismatch` (-32020) condition — a
+ * different code is correct here, not an inconsistency to resolve.
  */
 class HeaderMismatchException extends ProcedureException
 {
