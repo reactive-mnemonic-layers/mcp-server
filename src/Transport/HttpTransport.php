@@ -4,15 +4,19 @@ namespace Alcedo\Rml\McpServer\Transport;
 
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
+use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
+use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Transport\Validation\AcceptHeaderValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\ContentTypeValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\HttpMethodValidator;
+use Alcedo\Rml\McpServer\Transport\Validation\OriginHeaderValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\RequestValidatorInterface;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -25,6 +29,19 @@ use Psr\Log\LogLevel;
  */
 class HttpTransport extends BaseTransport
 {
+    private const string HEADER_PROTOCOL_VERSION = 'MCP-Protocol-Version';
+
+    private const string HEADER_METHOD = 'Mcp-Method';
+
+    private const string HEADER_NAME = 'Mcp-Name';
+
+    /**
+     * The JSON-RPC methods whose request metadata header set includes
+     * `Mcp-Name`, mirroring `params.name` (tools/call, prompts/get) or
+     * `params.uri` (resources/read).
+     */
+    private const array METHODS_REQUIRING_NAME_HEADER = ['tools/call', 'resources/read', 'prompts/get'];
+
     /**
      * @var RequestValidatorInterface[]
      */
@@ -54,6 +71,7 @@ class HttpTransport extends BaseTransport
     private static function defaultValidators(): array
     {
         return [
+            new OriginHeaderValidator(),
             new HttpMethodValidator(),
             new ContentTypeValidator(),
             new AcceptHeaderValidator(),
@@ -85,11 +103,13 @@ class HttpTransport extends BaseTransport
     /**
      * Reads and decodes the JSON-RPC request from the HTTP request body.
      *
-     * @return Request|BatchRequest
+     * @return Request
      *
      * @throws InputReadFailedException When the request body is not valid JSON.
+     * @throws BatchRequestNotSupportedException When the request body is a JSON-RPC batch;
+     *                                           the Streamable HTTP transport removed batching.
      */
-    public function read(): Request|BatchRequest
+    public function read(): Request
     {
         $body = json_decode($this->input->getBody()->getContents(), true);
         if (json_last_error()) {
@@ -102,6 +122,13 @@ class HttpTransport extends BaseTransport
         $factory = new RequestFactory();
         $request = $factory->fromArray($body);
 
+        if ($request instanceof BatchRequest) {
+            $message = 'Batch request rejected: batching is not supported on Streamable HTTP';
+            $this->log($message, LogLevel::ERROR);
+
+            throw BatchRequestNotSupportedException::create();
+        }
+
         if ($request instanceof Response && $request->isError()) {
             $message = 'Error occurred when reading the request: ' . $request->error()->message();
             $this->log($message, LogLevel::ERROR);
@@ -111,6 +138,106 @@ class HttpTransport extends BaseTransport
         $this->log('Input read successfully', context: $request->jsonSerialize());
 
         return $request;
+    }
+
+    /**
+     * Validates that the request carries a well-formed `_meta` bag (see
+     * {@see BaseTransport::validatePreExecution()}), then that its
+     * Streamable HTTP request-metadata headers (`MCP-Protocol-Version`,
+     * `Mcp-Method`, `Mcp-Name`) are present and match the corresponding
+     * values in the request body, as the MCP specification's Server
+     * Validation rules require.
+     *
+     * @param Request|BatchRequest $request The request to validate. Always a {@see Request}
+     *                                      in practice: {@see self::read()} rejects batches.
+     *
+     * @return void
+     *
+     * @throws HeaderMismatchException If a required header is missing, or does not match
+     *                                  the corresponding request body value.
+     */
+    public function validatePreExecution(Request|BatchRequest $request): void
+    {
+        parent::validatePreExecution($request);
+
+        if ($request instanceof BatchRequest) {
+            return;
+        }
+
+        $this->validateProtocolVersionHeader($request);
+        $this->validateMethodHeader($request);
+        $this->validateNameHeader($request);
+    }
+
+    /**
+     * @param Request $request The request whose `MCP-Protocol-Version` header is checked.
+     *
+     * @return void
+     *
+     * @throws HeaderMismatchException If the header is missing, or does not match the
+     *                                  request body's `_meta` protocol version.
+     */
+    private function validateProtocolVersionHeader(Request $request): void
+    {
+        $header = self::HEADER_PROTOCOL_VERSION;
+        $headerValue = $this->input->getHeaderLine($header);
+        if ($headerValue === '') {
+            throw HeaderMismatchException::forMissingHeader($header);
+        }
+
+        $bodyValue = (string) ($request->params()['_meta']['io.modelcontextprotocol/protocolVersion'] ?? '');
+        if ($headerValue !== $bodyValue) {
+            throw HeaderMismatchException::forMismatch($header, $headerValue, $bodyValue);
+        }
+    }
+
+    /**
+     * @param Request $request The request whose `Mcp-Method` header is checked.
+     *
+     * @return void
+     *
+     * @throws HeaderMismatchException If the header is missing, or does not match the
+     *                                  request body's JSON-RPC method.
+     */
+    private function validateMethodHeader(Request $request): void
+    {
+        $header = self::HEADER_METHOD;
+        $headerValue = $this->input->getHeaderLine($header);
+        if ($headerValue === '') {
+            throw HeaderMismatchException::forMissingHeader($header);
+        }
+
+        if ($headerValue !== $request->method()) {
+            throw HeaderMismatchException::forMismatch($header, $headerValue, $request->method());
+        }
+    }
+
+    /**
+     * @param Request $request The request whose `Mcp-Name` header is checked, when its
+     *                          method requires one.
+     *
+     * @return void
+     *
+     * @throws HeaderMismatchException If the header is required but missing, or does not
+     *                                  match the request body's `name`/`uri` parameter.
+     */
+    private function validateNameHeader(Request $request): void
+    {
+        if (!in_array($request->method(), self::METHODS_REQUIRING_NAME_HEADER, true)) {
+            return;
+        }
+
+        $header = self::HEADER_NAME;
+        $headerValue = $this->input->getHeaderLine($header);
+        if ($headerValue === '') {
+            throw HeaderMismatchException::forMissingHeader($header);
+        }
+
+        $params = $request->params();
+        $bodyValue = (string) ($params['name'] ?? $params['uri'] ?? '');
+        if ($headerValue !== $bodyValue) {
+            throw HeaderMismatchException::forMismatch($header, $headerValue, $bodyValue);
+        }
     }
 
     /**
@@ -147,12 +274,18 @@ class HttpTransport extends BaseTransport
     }
 
     /**
-     * When the response carries an error whose original exception is a
-     * {@see ProcedureException}, updates the HTTP response with the status
-     * code carried by that exception. This covers every MCP/transport-level
-     * failure that carries its own intended HTTP status (e.g. an unsupported
-     * HTTP method, an unsupported protocol version), regardless of the
-     * JSON-RPC error code the exception ends up reported under.
+     * Updates the HTTP response's status code to match the outcome of the
+     * request, per the MCP specification:
+     *
+     * - A notification (no `id`, so no body is ever written for it) gets
+     *   `202 Accepted`.
+     * - An error whose original exception is a {@see ProcedureException}
+     *   gets that exception's own HTTP status (e.g. an unsupported HTTP
+     *   method, an unsupported protocol version, a header mismatch) —
+     *   regardless of the JSON-RPC error code it ends up reported under.
+     * - An error reporting the standard "Method not found" JSON-RPC code
+     *   gets `404 Not Found`, distinguishing an unknown RPC method from a
+     *   `404` returned by an unrelated server at the same path.
      *
      * @param Response|BatchResponse $response The response to inspect.
      *
@@ -160,11 +293,26 @@ class HttpTransport extends BaseTransport
      */
     public function validatePostExecution(Response|BatchResponse $response): void
     {
-        if ($response->isError()) {
-            $originalException = $response->error()->originalException();
-            if ($originalException instanceof ProcedureException) {
-                $this->output = $this->output->withStatus($originalException->getHttpCode());
-            }
+        if (!$response instanceof Response) {
+            return;
+        }
+
+        if ($response->isNotification()) {
+            $this->output = $this->output->withStatus(202);
+
+            return;
+        }
+
+        if (!$response->isError()) {
+            return;
+        }
+
+        $error = $response->error();
+        $originalException = $error->originalException();
+        if ($originalException instanceof ProcedureException) {
+            $this->output = $this->output->withStatus($originalException->getHttpCode());
+        } elseif ($error->code() === ErrorCodes::METHOD_NOT_FOUND->value) {
+            $this->output = $this->output->withStatus(404);
         }
     }
 
