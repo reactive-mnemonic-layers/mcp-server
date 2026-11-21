@@ -312,13 +312,21 @@ class HttpTransportTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testValidatePostExecutionIgnoresNonServerErrorCodes(): void
+    public function testValidatePostExecutionSetsStatusRegardlessOfTheErrorCodesRange(): void
     {
+        // Transport-level validators (e.g. HttpMethodValidator) throw with the
+        // standard JSON-RPC "Invalid Request" code (-32600), outside the
+        // -32099..-32000 server-error range. The HTTP status must still be
+        // applied, since it comes from the original ProcedureException, not
+        // from the error code's range.
         $procedureException = new ProcedureException('Bad request', 0, [], 400);
         $error = new Error(-32600, 'Invalid Request', null, $procedureException);
         $response = new Response(error: $error);
 
-        $this->response->expects($this->never())->method('withStatus');
+        $this->response->expects($this->once())
+            ->method('withStatus')
+            ->with(400)
+            ->willReturn($this->response);
 
         $this->transport()->validatePostExecution($response);
     }
@@ -342,5 +350,29 @@ class HttpTransportTest extends TestCase
         $this->response->expects($this->never())->method('withStatus');
 
         $this->transport()->validatePostExecution($response);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetOutputReturnsTheOriginalResponseWhenUnchanged(): void
+    {
+        $transport = $this->transport();
+
+        self::assertSame($this->response, $transport->getOutput());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetOutputReflectsTheStatusAppliedByValidatePostExecution(): void
+    {
+        $updatedResponse = $this->createMock(ResponseInterface::class);
+        $procedureException = new ProcedureException('Not found', 0, [], 404);
+        $error = new Error(-32000, 'Server error', null, $procedureException);
+        $response = new Response(error: $error);
+
+        $this->response->expects($this->once())->method('withStatus')->with(404)->willReturn($updatedResponse);
+
+        $transport = $this->transport();
+        $transport->validatePostExecution($response);
+
+        self::assertSame($updatedResponse, $transport->getOutput());
     }
 }

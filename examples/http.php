@@ -16,7 +16,8 @@ $request = $psrFactory->createServerRequest($_SERVER['REQUEST_METHOD'], $_SERVER
 $response  = $psrFactory->createResponse()->withHeader('Content-Type', 'application/json');
 
 $repository = new ServerRepository();
-$rpcResponse = $rpcServer->withTransport(new HttpTransport($request, $response))
+$transport = new HttpTransport($request, $response);
+$rpcResponse = $rpcServer->withTransport($transport)
     ->handle($repository->getDefault());
 
 /**
@@ -26,6 +27,11 @@ $rpcResponse = $rpcServer->withTransport(new HttpTransport($request, $response))
  *
  * @see Slim Documentation {@see https://github.com/slimphp/Slim}
  */
+// PSR-7 responses are immutable: the transport may have replaced $response
+// internally (e.g. to set an HTTP status for a transport-level failure), so
+// the response actually emitted must come from the transport, not the
+// original $response variable built above.
+$response = $transport->getOutput();
 $statusLine = sprintf(
     'HTTP/%s %s %s',
     $response->getProtocolVersion(),

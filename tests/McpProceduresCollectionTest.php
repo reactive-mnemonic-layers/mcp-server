@@ -105,14 +105,35 @@ class McpProceduresCollectionTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testInitThrowsWhenAProcedureGroupIsMissing(): void
+    public function testInitSucceedsWhenEveryProcedureGroupIsMissing(): void
     {
         $provider = $this->createMock(ContainerInterface::class);
+        $provider->method('has')->willReturn(false);
         $procedures = new McpProtocol(null, null, null, null, $provider);
+        $server = new Server('test-server', '1.0.0');
 
-        $this->expectException(\TypeError::class);
+        $procedures->init($server);
 
-        $procedures->init(new Server('test-server', '1.0.0'));
+        $this->assertSame($server, $procedures->getServer());
+        $this->assertFalse($procedures->has('tools/list'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testInitRegistersOnlyTheConfiguredProcedureGroups(): void
+    {
+        $services = [ToolsProcedure::class => $this->toolsProcedure];
+        $provider = $this->createMock(ContainerInterface::class);
+        $provider->method('has')->willReturnCallback(static fn (string $id): bool => array_key_exists($id, $services));
+        $provider->method('get')->willReturnCallback(static fn (string $id) => $services[$id]);
+        $procedures = new McpProtocol(null, $this->toolsProcedure, null, null, $provider);
+        $server = new Server('test-server', '1.0.0');
+
+        $procedures->init($server);
+
+        $this->assertTrue($procedures->has('tools/list'));
+        $this->assertTrue($procedures->has('tools/call'));
+        $this->assertFalse($procedures->has('server/discover'));
+        $this->assertSame($server, $this->toolsProcedure->getServer());
     }
 
     #[AllowMockObjectsWithoutExpectations]

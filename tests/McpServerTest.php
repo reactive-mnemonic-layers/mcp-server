@@ -2,9 +2,12 @@
 
 namespace Alcedo\Rml\McpServer\Tests;
 
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\Exception\UnsupportedHttpMethodException;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\McpServer;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -160,5 +163,52 @@ class McpServerTest extends TestCase
     public function testInDevModeReturnsSelfForFluentChaining(): void
     {
         $this->assertSame($this->mcpServer, $this->mcpServer->inDevMode());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testHandleConvertsAProcedureExceptionFromValidateInputIntoAWrittenErrorResponse(): void
+    {
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $exception = UnsupportedHttpMethodException::forMethod('GET', ['POST']);
+        $this->transport->method('validateInput')->willThrowException($exception);
+        $this->transport->expects($this->never())->method('read');
+        $this->transport->expects($this->once())->method('validatePostExecution');
+        $this->transport->expects($this->once())->method('write');
+
+        $response = $this->mcpServer->handle($server);
+
+        $this->assertTrue($response->isError());
+        $this->assertSame($exception, $response->error()->originalException());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testHandleConvertsAnErrorExceptionFromValidatePreExecutionIntoAWrittenErrorResponse(): void
+    {
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $request = $this->discoverRequest();
+        $this->transport->method('read')->willReturn($request);
+        $this->transport->method('validatePreExecution')->willThrowException(
+            ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, null, ['reason' => 'missing _meta'])
+        );
+        $this->transport->expects($this->once())->method('validatePostExecution');
+        $this->transport->expects($this->once())->method('write');
+
+        $response = $this->mcpServer->handle($server);
+
+        $this->assertTrue($response->isError());
+        $this->assertSame(ErrorCodes::INVALID_PARAMS->value, $response->error()->code());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testHandleAppliesDevModeToAnErrorResponseCaughtFromValidation(): void
+    {
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $exception = UnsupportedHttpMethodException::forMethod('GET', ['POST']);
+        $this->transport->method('validateInput')->willThrowException($exception);
+
+        $response = $this->mcpServer->inDevMode()->handle($server);
+
+        $this->assertTrue($response->isError());
+        $this->assertSame($exception->getMessage(), $response->error()->data()['message']);
     }
 }
