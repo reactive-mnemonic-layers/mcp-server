@@ -107,7 +107,7 @@ class ToolsTest extends TestCase
         $procedure = new ToolsProcedure($this->repository);
 
         self::assertSame('tools', $procedure->name());
-        self::assertSame(['listChanged' => true], $procedure->capabilities());
+        self::assertSame([], $procedure->capabilities());
     }
 
     #[AllowMockObjectsWithoutExpectations]

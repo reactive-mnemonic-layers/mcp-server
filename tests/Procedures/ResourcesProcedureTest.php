@@ -150,6 +150,6 @@ class ResourcesProcedureTest extends TestCase
         $procedure = new ResourcesProcedure($this->resourcesContainer);
 
         self::assertSame('resources', $procedure->name());
-        self::assertSame(['listChanged' => true, 'subscribe' => true], $procedure->capabilities());
+        self::assertSame([], $procedure->capabilities());
     }
 }

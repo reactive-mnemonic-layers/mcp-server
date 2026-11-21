@@ -179,6 +179,6 @@ class PromptsProcedureTest extends TestCase
         $procedure = new PromptsProcedure($this->promptsContainer);
 
         self::assertSame('prompts', $procedure->name());
-        self::assertSame(['listChanged' => true], $procedure->capabilities());
+        self::assertSame([], $procedure->capabilities());
     }
 }

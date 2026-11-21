@@ -118,12 +118,11 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * @return array The capability flags advertised for the prompts primitive.
+     * @return array The capability flags advertised for the prompts primitive. Empty: see
+     *               {@see \Alcedo\Rml\McpServer\Procedures\ToolsProcedure::capabilities()}.
      */
     public function capabilities(): array
     {
-        return [
-            'listChanged' => true,
-        ];
+        return [];
     }
 }

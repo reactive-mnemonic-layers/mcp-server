@@ -8,9 +8,11 @@ use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Model\Server as ServerModel;
+use Alcedo\Rml\McpServer\Notification\InMemoryNotificationEmitter;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
+use Alcedo\Rml\McpServer\Procedures\SubscriptionsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer as PromptsContainerInterface;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer as ResourcesContainerInterface;
@@ -218,8 +220,15 @@ $serverProcedure = new ServerProcedure();
 $toolsProcedure = new ToolsProcedure(new ToolsContainer);
 $promptsProcedure = new PromptsProcedure(new PromptsContainer);
 $resourcesProcedure = new ResourcesProcedure(new ResourcesContainer);
+$subscriptionsProcedure = new SubscriptionsProcedure(new InMemoryNotificationEmitter());
 
-$container = new class ($serverProcedure, $toolsProcedure, $promptsProcedure, $resourcesProcedure) implements ContainerInterface
+$container = new class (
+    $serverProcedure,
+    $toolsProcedure,
+    $promptsProcedure,
+    $resourcesProcedure,
+    $subscriptionsProcedure
+) implements ContainerInterface
 {
     private array $procedures;
 
@@ -227,13 +236,15 @@ $container = new class ($serverProcedure, $toolsProcedure, $promptsProcedure, $r
         ServerProcedure $serverProcedure,
         ToolsProcedure $toolsProcedure,
         PromptsProcedure $promptsProcedure,
-        ResourcesProcedure $resourcesProcedure
+        ResourcesProcedure $resourcesProcedure,
+        SubscriptionsProcedure $subscriptionsProcedure
     ) {
         $this->procedures = [
             ServerProcedure::class => $serverProcedure,
             ToolsProcedure::class => $toolsProcedure,
             PromptsProcedure::class => $promptsProcedure,
             ResourcesProcedure::class => $resourcesProcedure,
+            SubscriptionsProcedure::class => $subscriptionsProcedure,
         ];
     }
 
@@ -257,7 +268,8 @@ $mpcProceduresCollection = new McpProtocol(
     $toolsProcedure,
     $promptsProcedure,
     $resourcesProcedure,
-    $container
+    $container,
+    $subscriptionsProcedure
 );
 
 $rpcServer = new Alcedo\Rml\McpServer\McpServer($mpcProceduresCollection, new RequestFactory());
