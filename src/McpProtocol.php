@@ -71,16 +71,23 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
     }
 
     /**
-     * Registers every procedure exposed by the given procedure group.
+     * Registers every procedure exposed by the given procedure group, if any.
+     * A no-op when $procedure is null, so a server that only configures a
+     * subset of the procedure groups (e.g. tools only, no prompts or
+     * resources) can still be built.
      *
-     * @param McpProcedure $procedure The procedure group to load.
+     * @param McpProcedure|null $procedure The procedure group to load, or null to skip.
      *
      * @return void
      *
      * @throws \RuntimeException If no server has been set yet.
      */
-    private function loadProcedureMap(McpProcedure $procedure): void
+    private function loadProcedureMap(?McpProcedure $procedure): void
     {
+        if ($procedure === null) {
+            return;
+        }
+
         if (!$this->getServer()) {
             throw new \RuntimeException('Server not found');
         }

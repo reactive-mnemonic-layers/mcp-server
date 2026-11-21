@@ -30,7 +30,7 @@ class BaseTransportTest extends TestCase
         return new Request('test-method', [
             '_meta' => [
                 'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
-                'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+                'io.modelcontextprotocol/clientCapabilities' => [],
             ],
         ]);
     }
@@ -85,15 +85,15 @@ class BaseTransportTest extends TestCase
 
         $this->transport->validatePreExecution(new Request('test-method', [
             '_meta' => [
-                'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+                'io.modelcontextprotocol/clientCapabilities' => [],
             ],
         ]));
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testValidatePreExecutionRejectsMissingClientInfo(): void
+    public function testValidatePreExecutionRejectsMissingClientCapabilities(): void
     {
-        $message = 'No client info specified in the request';
+        $message = 'No client capabilities specified in the request';
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::ERROR, $message);
@@ -105,6 +105,19 @@ class BaseTransportTest extends TestCase
                 'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
             ],
         ]));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionPassesWithoutClientInfo(): void
+    {
+        $this->transport->validatePreExecution(new Request('test-method', [
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+                'io.modelcontextprotocol/clientCapabilities' => [],
+            ],
+        ]));
+
+        $this->addToAssertionCount(1);
     }
 
     #[AllowMockObjectsWithoutExpectations]

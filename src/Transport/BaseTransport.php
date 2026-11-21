@@ -35,7 +35,10 @@ abstract class BaseTransport implements Transport
 
     /**
      * Ensures every request in the (batch) request carries a `_meta` bag
-     * with a protocol version and client info.
+     * with a protocol version and the client's capabilities. Per the MCP
+     * specification, `io.modelcontextprotocol/clientCapabilities` is
+     * required on every request, while `io.modelcontextprotocol/clientInfo`
+     * is only a SHOULD and is not required here.
      *
      * @param Request|BatchRequest $request The request to validate.
      *
@@ -56,8 +59,8 @@ abstract class BaseTransport implements Transport
                 $message = 'Request must has "_meta" parameter';
             } else if (!array_key_exists('io.modelcontextprotocol/protocolVersion', $params['_meta'])) {
                 $message = 'No protocol version specified in the request';
-            } else if (!array_key_exists('io.modelcontextprotocol/clientInfo', $params['_meta'])) {
-                $message = 'No client info specified in the request';
+            } else if (!array_key_exists('io.modelcontextprotocol/clientCapabilities', $params['_meta'])) {
+                $message = 'No client capabilities specified in the request';
             }
 
             if ($message) {

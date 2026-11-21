@@ -2,11 +2,18 @@
 
 namespace Alcedo\Rml\McpServer;
 
+use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
+use Alcedo\Rml\JsonRpc\DTO\Error;
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\JsonRpc\Server as RpcServer;
 use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
+use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Model\Server;
 
 /**
@@ -74,6 +81,15 @@ class McpServer
      * against the MCP procedures for the given server, and writes the
      * response back to the transport unless the request was a notification.
      *
+     * A failure while validating or reading the request (e.g. an
+     * unsupported HTTP method, a missing Content-Type, malformed JSON, a
+     * request missing its `_meta` bag) is converted into a proper error
+     * response — written to the transport like any other response, and
+     * still run through {@see Transport::validatePostExecution()} so a
+     * transport that reports an HTTP status for the underlying exception
+     * (see {@see \Alcedo\Rml\McpServer\Transport\HttpTransport}) gets the
+     * chance to do so — instead of propagating out of this method uncaught.
+     *
      * @param Server $server The server to handle the request for.
      *
      * @return Response|BatchResponse The response produced by the JSON-RPC server.
@@ -87,9 +103,20 @@ class McpServer
         }
 
         $this->mcpProtocol->init($server);
-        $this->transport->validateInput();
-        $rpcRequest = $this->transport->read();
-        $this->transport->validatePreExecution($rpcRequest);
+        $rpcRequest = null;
+        try {
+            $this->transport->validateInput();
+            $rpcRequest = $this->transport->read();
+            $this->transport->validatePreExecution($rpcRequest);
+        } catch (InputReadFailedException $exception) {
+            return $this->writeErrorResponse(
+                ErrorException::fromErrorCode(ErrorCodes::PARSE_ERROR, $exception),
+                $rpcRequest
+            );
+        } catch (ProcedureException|ErrorException $exception) {
+            return $this->writeErrorResponse($exception, $rpcRequest);
+        }
+
         $rpcResponse = $this->rpcServer->execute($rpcRequest);
         $this->transport->validatePostExecution($rpcResponse);
         if ($this->debug && $rpcResponse->isError()) {
@@ -98,6 +125,49 @@ class McpServer
         if (!$rpcResponse->isNotification()) {
             $this->transport->write($rpcResponse);
         }
+
+        return $rpcResponse;
+    }
+
+    /**
+     * Builds an error response from a validation/read failure, runs it
+     * through the transport's post-execution hook and writes it, the same
+     * way a failed procedure call's response would be handled.
+     *
+     * The response's id is taken from the request when one was
+     * successfully read (e.g. a `validatePreExecution()` failure), so the
+     * error body is preserved rather than discarded — {@see
+     * \Alcedo\Rml\JsonRpc\DTO\Response::jsonSerialize()} returns nothing at
+     * all once the id is null, which is how an empty JSON-RPC body is told
+     * apart from a notification. When the failure happened before a request
+     * could be read at all (e.g. `validateInput()`), or the request was a
+     * batch, there is no single meaningful id to use, so a `0` placeholder
+     * is used instead of leaving it null, to keep the error body intact.
+     *
+     * @param ProcedureException|ErrorException $exception The caught failure.
+     * @param Request|BatchRequest|null $rpcRequest The request that was being handled, if read.
+     *
+     * @return Response
+     */
+    private function writeErrorResponse(
+        ProcedureException|ErrorException $exception,
+        Request|BatchRequest|null $rpcRequest
+    ): Response {
+        $id = $rpcRequest instanceof Request ? ($rpcRequest->id() ?? 0) : 0;
+
+        if ($exception instanceof ErrorException) {
+            $error = $exception->toError()->setOriginalException($exception);
+        } else {
+            $error = new Error($exception->getCode(), $exception->getMessage(), $exception->getData());
+            $error->setOriginalException($exception);
+        }
+        $rpcResponse = new Response(error: $error, id: $id);
+
+        $this->transport->validatePostExecution($rpcResponse);
+        if ($this->debug) {
+            $rpcResponse->error()->useExceptionAsData();
+        }
+        $this->transport->write($rpcResponse);
 
         return $rpcResponse;
     }

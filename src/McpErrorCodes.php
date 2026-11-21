@@ -9,6 +9,18 @@ namespace Alcedo\Rml\McpServer;
 enum McpErrorCodes: int
 {
     /**
+     * The HTTP headers of a request do not match the corresponding values
+     * in the request body, or a required header is missing or malformed.
+     */
+    case HEADER_MISMATCH = -32020;
+
+    /**
+     * Processing the request requires a capability the client did not
+     * declare in its `clientCapabilities`.
+     */
+    case MISSING_REQUIRED_CLIENT_CAPABILITY = -32021;
+
+    /**
      * The MCP protocol version requested by the client is not supported
      * by the server.
      */

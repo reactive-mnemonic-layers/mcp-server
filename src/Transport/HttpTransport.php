@@ -4,7 +4,6 @@ namespace Alcedo\Rml\McpServer\Transport;
 
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
-use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
@@ -148,9 +147,12 @@ class HttpTransport extends BaseTransport
     }
 
     /**
-     * When the response carries a server-error, and the error originates
-     * from a {@see ProcedureException}, updates the HTTP response with the
-     * status code carried by that exception.
+     * When the response carries an error whose original exception is a
+     * {@see ProcedureException}, updates the HTTP response with the status
+     * code carried by that exception. This covers every MCP/transport-level
+     * failure that carries its own intended HTTP status (e.g. an unsupported
+     * HTTP method, an unsupported protocol version), regardless of the
+     * JSON-RPC error code the exception ends up reported under.
      *
      * @param Response|BatchResponse $response The response to inspect.
      *
@@ -159,12 +161,25 @@ class HttpTransport extends BaseTransport
     public function validatePostExecution(Response|BatchResponse $response): void
     {
         if ($response->isError()) {
-            $error = $response->error();
-            $code = $error->code();
-            $originalException = $error->originalException();
-            if ($code >= ErrorCodes::SERVER_ERROR_START->value && $code <= ErrorCodes::SERVER_ERROR_END->value && $originalException instanceof ProcedureException) {
+            $originalException = $response->error()->originalException();
+            if ($originalException instanceof ProcedureException) {
                 $this->output = $this->output->withStatus($originalException->getHttpCode());
             }
         }
+    }
+
+    /**
+     * The HTTP response the MCP response was (or will be) written to,
+     * reflecting any status code {@see self::validatePostExecution()} applied.
+     * Callers emitting the response (e.g. the web server entry point) must
+     * use this instead of whatever response object they originally built,
+     * since PSR-7 responses are immutable and {@see self::validatePostExecution()}
+     * works by replacing it with a new instance carrying the updated status.
+     *
+     * @return ResponseInterface
+     */
+    public function getOutput(): ResponseInterface
+    {
+        return $this->output;
     }
 }
