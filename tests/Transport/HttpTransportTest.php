@@ -2,9 +2,13 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Transport;
 
+use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
+use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
 use Alcedo\Rml\JsonRpc\DTO\Error;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
+use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
+use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\MissingHeaderException;
 use Alcedo\Rml\McpServer\Exception\NotAcceptableException;
@@ -109,6 +113,212 @@ class HttpTransportTest extends TestCase
         $this->expectException(InputReadFailedException::class);
         $this->expectExceptionMessageIs($message);
         $this->transport()->read();
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadRejectsABatchRequest(): void
+    {
+        $batch = [
+            ['jsonrpc' => '2.0', 'method' => 'first', 'id' => 1],
+            ['jsonrpc' => '2.0', 'method' => 'second', 'id' => 2],
+        ];
+        $this->inputStream->expects($this->once())
+            ->method('getContents')
+            ->willReturn(json_encode($batch));
+
+        $this->request->expects($this->once())
+            ->method('getBody')
+            ->willReturn($this->inputStream);
+
+        $this->logger->expects($this->once())
+            ->method('log')
+            ->with(LogLevel::ERROR, 'Batch request rejected: batching is not supported on Streamable HTTP');
+
+        try {
+            $this->transport()->read();
+            self::fail('Expected BatchRequestNotSupportedException was not thrown.');
+        } catch (BatchRequestNotSupportedException $exception) {
+            self::assertSame(400, $exception->getHttpCode());
+        }
+    }
+
+    /**
+     * @return Request A "tools/call" request with a valid `_meta` bag and the given arguments,
+     *                 matching the headers set up by {@see self::mockHeaders()} by default.
+     */
+    private function toolCallRequest(array $arguments = ['q' => 'hello']): Request
+    {
+        return new Request('tools/call', [
+            'name' => 'search',
+            'arguments' => $arguments,
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-07-28',
+                'io.modelcontextprotocol/clientCapabilities' => [],
+            ],
+        ], 'test-id');
+    }
+
+    /**
+     * @param array<string, string> $overrides Header values to use instead of the defaults
+     *                                          that match {@see self::toolCallRequest()}.
+     *
+     * @return void
+     */
+    private function mockHeaders(array $overrides = []): void
+    {
+        $headers = array_merge([
+            'MCP-Protocol-Version' => '2026-07-28',
+            'Mcp-Method' => 'tools/call',
+            'Mcp-Name' => 'search',
+        ], $overrides);
+        $this->request->method('getHeaderLine')->willReturnMap(
+            array_map(static fn (string $name, string $value): array => [$name, $value], array_keys($headers), $headers)
+        );
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionSkipsHeaderChecksForABatchRequest(): void
+    {
+        // read() always rejects batches before validatePreExecution() would see one in
+        // practice, but the method still accepts Request|BatchRequest per the Transport
+        // contract, so it must not crash trying to check headers against a batch.
+        $this->transport()->validatePreExecution(new BatchRequest());
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionPassesWhenHeadersMatchTheBody(): void
+    {
+        $this->mockHeaders();
+
+        $this->transport()->validatePreExecution($this->toolCallRequest());
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsAMissingProtocolVersionHeader(): void
+    {
+        $this->mockHeaders(['MCP-Protocol-Version' => '']);
+
+        try {
+            $this->transport()->validatePreExecution($this->toolCallRequest());
+            self::fail('Expected HeaderMismatchException was not thrown.');
+        } catch (HeaderMismatchException $exception) {
+            self::assertSame(400, $exception->getHttpCode());
+            self::assertSame(['header' => 'MCP-Protocol-Version'], $exception->getData());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsAMismatchedProtocolVersionHeader(): void
+    {
+        $this->mockHeaders(['MCP-Protocol-Version' => '2025-11-25']);
+
+        try {
+            $this->transport()->validatePreExecution($this->toolCallRequest());
+            self::fail('Expected HeaderMismatchException was not thrown.');
+        } catch (HeaderMismatchException $exception) {
+            self::assertSame([
+                'header' => 'MCP-Protocol-Version',
+                'headerValue' => '2025-11-25',
+                'bodyValue' => '2026-07-28',
+            ], $exception->getData());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsAMissingMethodHeader(): void
+    {
+        $this->mockHeaders(['Mcp-Method' => '']);
+
+        try {
+            $this->transport()->validatePreExecution($this->toolCallRequest());
+            self::fail('Expected HeaderMismatchException was not thrown.');
+        } catch (HeaderMismatchException $exception) {
+            self::assertSame(['header' => 'Mcp-Method'], $exception->getData());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsAMismatchedMethodHeader(): void
+    {
+        $this->mockHeaders(['Mcp-Method' => 'tools/list']);
+
+        try {
+            $this->transport()->validatePreExecution($this->toolCallRequest());
+            self::fail('Expected HeaderMismatchException was not thrown.');
+        } catch (HeaderMismatchException $exception) {
+            self::assertSame([
+                'header' => 'Mcp-Method',
+                'headerValue' => 'tools/list',
+                'bodyValue' => 'tools/call',
+            ], $exception->getData());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsAMissingNameHeaderForToolsCall(): void
+    {
+        $this->mockHeaders(['Mcp-Name' => '']);
+
+        try {
+            $this->transport()->validatePreExecution($this->toolCallRequest());
+            self::fail('Expected HeaderMismatchException was not thrown.');
+        } catch (HeaderMismatchException $exception) {
+            self::assertSame(['header' => 'Mcp-Name'], $exception->getData());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionRejectsAMismatchedNameHeader(): void
+    {
+        $this->mockHeaders(['Mcp-Name' => 'other-tool']);
+
+        try {
+            $this->transport()->validatePreExecution($this->toolCallRequest());
+            self::fail('Expected HeaderMismatchException was not thrown.');
+        } catch (HeaderMismatchException $exception) {
+            self::assertSame([
+                'header' => 'Mcp-Name',
+                'headerValue' => 'other-tool',
+                'bodyValue' => 'search',
+            ], $exception->getData());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionSkipsTheNameHeaderForMethodsWithoutAName(): void
+    {
+        $this->mockHeaders(['Mcp-Method' => 'tools/list', 'Mcp-Name' => '']);
+        $request = new Request('tools/list', [
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-07-28',
+                'io.modelcontextprotocol/clientCapabilities' => [],
+            ],
+        ], 'test-id');
+
+        $this->transport()->validatePreExecution($request);
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePreExecutionValidatesTheNameHeaderAgainstUriForResourcesRead(): void
+    {
+        $this->mockHeaders(['Mcp-Method' => 'resources/read', 'Mcp-Name' => 'file:///notes.txt']);
+        $request = new Request('resources/read', [
+            'uri' => 'file:///notes.txt',
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-07-28',
+                'io.modelcontextprotocol/clientCapabilities' => [],
+            ],
+        ], 'test-id');
+
+        $this->transport()->validatePreExecution($request);
+
+        $this->addToAssertionCount(1);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -301,7 +511,7 @@ class HttpTransportTest extends TestCase
     {
         $procedureException = new ProcedureException('Not found', 0, [], 404);
         $error = new Error(-32000, 'Server error', null, $procedureException);
-        $response = new Response(error: $error);
+        $response = new Response(error: $error, id: 'test-id');
 
         $this->response->expects($this->once())
             ->method('withStatus')
@@ -321,7 +531,7 @@ class HttpTransportTest extends TestCase
         // from the error code's range.
         $procedureException = new ProcedureException('Bad request', 0, [], 400);
         $error = new Error(-32600, 'Invalid Request', null, $procedureException);
-        $response = new Response(error: $error);
+        $response = new Response(error: $error, id: 'test-id');
 
         $this->response->expects($this->once())
             ->method('withStatus')
@@ -335,7 +545,7 @@ class HttpTransportTest extends TestCase
     public function testValidatePostExecutionIgnoresErrorsNotOriginatingFromAProcedureException(): void
     {
         $error = new Error(-32000, 'Server error', null, new \RuntimeException('boom'));
-        $response = new Response(error: $error);
+        $response = new Response(error: $error, id: 'test-id');
 
         $this->response->expects($this->never())->method('withStatus');
 
@@ -345,11 +555,46 @@ class HttpTransportTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testValidatePostExecutionIgnoresSuccessfulResponses(): void
     {
-        $response = new Response(result: 'ok');
+        $response = new Response(result: 'ok', id: 'test-id');
 
         $this->response->expects($this->never())->method('withStatus');
 
         $this->transport()->validatePostExecution($response);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePostExecutionSetsStatus202ForANotification(): void
+    {
+        $response = new Response(result: 'ok');
+
+        $this->response->expects($this->once())
+            ->method('withStatus')
+            ->with(202)
+            ->willReturn($this->response);
+
+        $this->transport()->validatePostExecution($response);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePostExecutionSetsStatus404ForAnUnknownMethod(): void
+    {
+        $error = new Error(-32601, 'Method not found');
+        $response = new Response(error: $error, id: 'test-id');
+
+        $this->response->expects($this->once())
+            ->method('withStatus')
+            ->with(404)
+            ->willReturn($this->response);
+
+        $this->transport()->validatePostExecution($response);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePostExecutionIgnoresBatchResponses(): void
+    {
+        $this->response->expects($this->never())->method('withStatus');
+
+        $this->transport()->validatePostExecution(new BatchResponse());
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -366,7 +611,7 @@ class HttpTransportTest extends TestCase
         $updatedResponse = $this->createMock(ResponseInterface::class);
         $procedureException = new ProcedureException('Not found', 0, [], 404);
         $error = new Error(-32000, 'Server error', null, $procedureException);
-        $response = new Response(error: $error);
+        $response = new Response(error: $error, id: 'test-id');
 
         $this->response->expects($this->once())->method('withStatus')->with(404)->willReturn($updatedResponse);
 
