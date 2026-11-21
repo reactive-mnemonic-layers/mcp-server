@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Result\Resource;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
 use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
 use PHPUnit\Framework\TestCase;
@@ -41,7 +42,8 @@ class ReadResourceResultTest extends TestCase
 
     public function testRejectsNonResourceContentsEntries(): void
     {
-        $this->expectException(\InvalidArgumentException::class);
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid resource contents');
 
         /** @phpstan-ignore-next-line */
         new ReadResourceResult('complete', ['not-resource-contents']);

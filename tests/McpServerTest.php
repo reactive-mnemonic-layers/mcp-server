@@ -130,4 +130,51 @@ class McpServerTest extends TestCase
 
         $this->assertSame($server, $this->serverProcedure->getServer());
     }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testInDevModeExposesTheOriginalExceptionAsErrorData(): void
+    {
+        $promptsContainer = $this->createMock(PromptsContainer::class);
+        $promptsContainer->method('get')->willThrowException(new \RuntimeException('boom'));
+        $promptsProcedure = new PromptsProcedure($promptsContainer);
+        $serverProcedure = new ServerProcedure();
+        $toolsProcedure = new ToolsProcedure($this->createMock(ToolsContainer::class));
+        $resourcesProcedure = new ResourcesProcedure($this->createMock(ResourcesContainer::class));
+
+        $services = [
+            ServerProcedure::class => $serverProcedure,
+            ToolsProcedure::class => $toolsProcedure,
+            PromptsProcedure::class => $promptsProcedure,
+            ResourcesProcedure::class => $resourcesProcedure,
+        ];
+        $provider = $this->createMock(ContainerInterface::class);
+        $provider->method('has')->willReturnCallback(static fn (string $id): bool => array_key_exists($id, $services));
+        $provider->method('get')->willReturnCallback(static fn (string $id) => $services[$id]);
+
+        $procedures = new McpProtocol($serverProcedure, $toolsProcedure, $promptsProcedure, $resourcesProcedure, $provider);
+        $mcpServer = (new McpServer($procedures, new RequestFactory()))
+            ->withTransport($this->transport)
+            ->inDevMode();
+
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $request = new Request('prompts/get', [
+            'name' => 'summarize',
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+                'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+            ],
+        ], 'request-1');
+        $this->transport->method('read')->willReturn($request);
+
+        $response = $mcpServer->handle($server);
+
+        $this->assertTrue($response->isError());
+        $this->assertSame('boom', $response->error()->data()['message']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testInDevModeReturnsSelfForFluentChaining(): void
+    {
+        $this->assertSame($this->mcpServer, $this->mcpServer->inDevMode());
+    }
 }
