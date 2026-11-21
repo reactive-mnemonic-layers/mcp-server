@@ -3,7 +3,14 @@
 namespace Alcedo\Rml\McpServer\Tests\Attribute;
 
 use Alcedo\Rml\McpServer\Attribute\McpTool;
+use Alcedo\Rml\McpServer\Contract\AnnotationsAwareClass;
+use Alcedo\Rml\McpServer\Contract\IconsAwareClass;
+use Alcedo\Rml\McpServer\Contract\MetaAwareClass;
+use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Contract\Annotations as AnnotationsContract;
+use Alcedo\Rml\McpServer\Model\Icon;
+use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 
@@ -16,36 +23,118 @@ class ToolTest extends TestCase
         self::assertSame('search', $tool->name);
         self::assertNull($tool->title);
         self::assertNull($tool->description);
+        self::assertSame([], $tool->inputSchema);
+        self::assertNull($tool->outputSchema);
+        self::assertNull($tool->annotations);
+        self::assertSame([], $tool->icons);
+        self::assertSame([], $tool->meta);
         self::assertSame('__invoke', $tool->method);
     }
 
     public function testConstructorAssignsAllProperties(): void
     {
-        $tool = new McpTool('search', 'Search', 'Searches things', 'search');
+        $annotations = new ToolAnnotations('Search');
+        $icon = new Icon('https://example.com/icon.png');
+
+        $tool = new McpTool(
+            name: 'search',
+            title: 'Search',
+            description: 'Searches things',
+            inputSchema: ['type' => 'object', 'properties' => ['q' => ['type' => 'string']]],
+            outputSchema: ['type' => 'array'],
+            annotations: $annotations,
+            icons: [$icon],
+            meta: ['foo' => 'bar'],
+            method: 'search'
+        );
 
         self::assertSame('search', $tool->name);
         self::assertSame('Search', $tool->title);
         self::assertSame('Searches things', $tool->description);
+        self::assertSame(['type' => 'object', 'properties' => ['q' => ['type' => 'string']]], $tool->inputSchema);
+        self::assertSame(['type' => 'array'], $tool->outputSchema);
+        self::assertSame($annotations, $tool->annotations);
+        self::assertSame([$icon], $tool->icons);
+        self::assertSame(['foo' => 'bar'], $tool->meta);
         self::assertSame('search', $tool->method);
     }
 
     public function testRejectsInvalidName(): void
     {
         $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid tool name');
 
         new McpTool('has spaces');
     }
 
+    public function testRejectsInputSchemaWithWrongRootType(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        new McpTool('search', inputSchema: ['type' => 'string']);
+    }
+
+    public function testRejectsNonIconEntries(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        /** @phpstan-ignore-next-line */
+        new McpTool('search', icons: ['not-an-icon']);
+    }
+
     public function testToArray(): void
     {
-        $tool = new McpTool('search', 'Search', 'Searches things', 'search');
+        $tool = new McpTool('search', 'Search', 'Searches things', method: 'search');
 
         self::assertSame([
             'name' => 'search',
             'title' => 'Search',
             'description' => 'Searches things',
+            'inputSchema' => ['type' => 'object'],
+            'outputSchema' => null,
+            'annotations' => null,
+            'icons' => [],
+            'meta' => [],
             'method' => 'search',
         ], $tool->toArray());
+    }
+
+    public function testJsonSerializeWithMinimalDataDefaultsInputSchema(): void
+    {
+        $tool = new McpTool('search');
+
+        self::assertSame([
+            'name' => 'search',
+            'inputSchema' => ['type' => 'object'],
+        ], $tool->jsonSerialize());
+    }
+
+    public function testJsonSerializeIncludesAllSetFields(): void
+    {
+        $annotations = new ToolAnnotations('Search');
+        $icon = new Icon('https://example.com/icon.png');
+
+        $tool = new McpTool(
+            name: 'search',
+            title: 'Search',
+            description: 'Searches things',
+            inputSchema: ['type' => 'object', 'properties' => ['q' => ['type' => 'string']]],
+            outputSchema: ['type' => 'array'],
+            annotations: $annotations,
+            icons: [$icon],
+            meta: ['foo' => 'bar']
+        );
+
+        self::assertSame([
+            'name' => 'search',
+            'title' => 'Search',
+            'description' => 'Searches things',
+            'inputSchema' => ['type' => 'object', 'properties' => ['q' => ['type' => 'string']]],
+            'outputSchema' => ['type' => 'array'],
+            'annotations' => $annotations,
+            'icons' => [$icon],
+            '_meta' => ['foo' => 'bar'],
+        ], $tool->jsonSerialize());
     }
 
     public function testReadableViaReflectionOnDecoratedClass(): void
@@ -68,6 +157,46 @@ class ToolTest extends TestCase
         self::assertSame('search', $attributes[0]->newInstance()->name);
         self::assertSame('search-more', $attributes[1]->newInstance()->name);
     }
+
+    public function testFromClassDerivesEveryAwareContractFromTheImplementationClass(): void
+    {
+        $tool = McpTool::fromClass(AwareToolFixture::class, 'search', 'Search', 'Searches things', 'search');
+
+        self::assertSame('search', $tool->name);
+        self::assertSame('Search', $tool->title);
+        self::assertSame('Searches things', $tool->description);
+        self::assertSame(AwareToolFixture::INPUT_SCHEMA, $tool->inputSchema);
+        self::assertSame(AwareToolFixture::OUTPUT_SCHEMA, $tool->outputSchema);
+        self::assertEquals(new ToolAnnotations('Search'), $tool->annotations);
+        self::assertEquals([new Icon('https://example.com/icon.png')], $tool->icons);
+        self::assertSame(['source' => 'fixture'], $tool->meta);
+        self::assertSame('search', $tool->method);
+    }
+
+    public function testFromClassFallsBackToDefaultsWhenClassImplementsNoAwareContract(): void
+    {
+        $tool = McpTool::fromClass(PlainToolFixture::class, 'search');
+
+        self::assertSame([], $tool->inputSchema);
+        self::assertNull($tool->outputSchema);
+        self::assertNull($tool->annotations);
+        self::assertSame([], $tool->icons);
+        self::assertSame([], $tool->meta);
+    }
+
+    public function testFromClassTreatsAnEmptyOutputSchemaAsAbsent(): void
+    {
+        $tool = McpTool::fromClass(SchemaAwareWithEmptyOutputFixture::class, 'search');
+
+        self::assertNull($tool->outputSchema);
+    }
+
+    public function testFromClassIgnoresAnnotationsOfTheWrongConcreteType(): void
+    {
+        $tool = McpTool::fromClass(WrongAnnotationsTypeFixture::class, 'search');
+
+        self::assertNull($tool->annotations);
+    }
 }
 
 #[McpTool(name: 'search', title: 'Search', method: 'search')]
@@ -80,5 +209,75 @@ class ToolFixture
 
     public function searchMore(): void
     {
+    }
+}
+
+class PlainToolFixture
+{
+}
+
+class AwareToolFixture implements SchemaAwareClass, AnnotationsAwareClass, IconsAwareClass, MetaAwareClass
+{
+    public const INPUT_SCHEMA = ['type' => 'object', 'properties' => ['q' => ['type' => 'string']]];
+
+    public const OUTPUT_SCHEMA = ['type' => 'array'];
+
+    public static function getInputSchema(): array
+    {
+        return self::INPUT_SCHEMA;
+    }
+
+    public static function getOutputSchema(): array
+    {
+        return self::OUTPUT_SCHEMA;
+    }
+
+    public static function getAnnotations(): ToolAnnotations
+    {
+        return new ToolAnnotations('Search');
+    }
+
+    public static function getIcons(): array
+    {
+        return [new Icon('https://example.com/icon.png')];
+    }
+
+    public static function getMeta(): array
+    {
+        return ['source' => 'fixture'];
+    }
+}
+
+/**
+ * A minimal, non-ToolAnnotations implementer of the generic Contract\Annotations
+ * marker interface, used to prove that resolveToolAnnotations() discards an
+ * annotations instance of the wrong concrete type rather than assigning it.
+ */
+class OtherAnnotationsFixture implements AnnotationsContract
+{
+    public function toArray(): array
+    {
+        return [];
+    }
+}
+
+class WrongAnnotationsTypeFixture implements AnnotationsAwareClass
+{
+    public static function getAnnotations(): AnnotationsContract
+    {
+        return new OtherAnnotationsFixture();
+    }
+}
+
+class SchemaAwareWithEmptyOutputFixture implements SchemaAwareClass
+{
+    public static function getInputSchema(): array
+    {
+        return [];
+    }
+
+    public static function getOutputSchema(): array
+    {
+        return [];
     }
 }

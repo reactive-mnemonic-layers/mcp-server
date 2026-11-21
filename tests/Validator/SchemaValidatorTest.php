@@ -223,4 +223,132 @@ class SchemaValidatorTest extends TestCase
             $schema
         );
     }
+
+    public function testValidateSchemaAcceptsAValueMatchingAnyOfAListOfAlternativeTypes(): void
+    {
+        $schema = [
+            'type' => 'object',
+            'properties' => ['id' => ['type' => ['string', 'integer']]],
+        ];
+
+        new SchemaValidator()->validateSchema(['id' => 'abc'], $schema);
+        new SchemaValidator()->validateSchema(['id' => 42], $schema);
+
+        $this->addToAssertionCount(2);
+    }
+
+    public function testValidateSchemaRejectsAValueMatchingNoneOfAListOfAlternativeTypes(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Value at "id" must be of type "string|integer"');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['id' => ['type' => ['string', 'integer']]],
+        ];
+
+        new SchemaValidator()->validateSchema(['id' => true], $schema);
+    }
+
+    public function testValidateSchemaSkipsValidationForTypesWithNoSpecificRules(): void
+    {
+        $schema = [
+            'type' => 'object',
+            'properties' => ['active' => ['type' => 'boolean']],
+        ];
+
+        new SchemaValidator()->validateSchema(['active' => true], $schema);
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testValidateSchemaRejectsArrayExceedingMaxItems(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Array at "tags" must contain at most 2 item(s)');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['tags' => ['type' => 'array', 'maxItems' => 2]],
+        ];
+
+        new SchemaValidator()->validateSchema(['tags' => ['a', 'b', 'c']], $schema);
+    }
+
+    public function testValidateSchemaRejectsStringExceedingMaxLength(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('String at "name" must be at most 3 character(s) long');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['name' => ['type' => 'string', 'maxLength' => 3]],
+        ];
+
+        new SchemaValidator()->validateSchema(['name' => 'Ada Lovelace'], $schema);
+    }
+
+    public function testValidateSchemaRejectsNumberExceedingMaximum(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Number at "age" must be less than or equal to 120');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['age' => ['type' => 'integer', 'maximum' => 120]],
+        ];
+
+        new SchemaValidator()->validateSchema(['age' => 200], $schema);
+    }
+
+    public function testValidateSchemaRejectsNumberBelowMinimum(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Number at "age" must be greater than or equal to 0');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['age' => ['type' => 'integer', 'minimum' => 0]],
+        ];
+
+        new SchemaValidator()->validateSchema(['age' => -1], $schema);
+    }
+
+    public function testValidateSchemaRejectsStringBelowMinLength(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('String at "name" must be at least 3 character(s) long');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['name' => ['type' => 'string', 'minLength' => 3]],
+        ];
+
+        new SchemaValidator()->validateSchema(['name' => 'Al'], $schema);
+    }
+
+    public function testValidateSchemaRejectsArrayBelowMinItems(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Array at "tags" must contain at least 2 item(s)');
+
+        $schema = [
+            'type' => 'object',
+            'properties' => ['tags' => ['type' => 'array', 'minItems' => 2]],
+        ];
+
+        new SchemaValidator()->validateSchema(['tags' => ['a']], $schema);
+    }
+
+    public function testValidateSchemaAcceptsANullValueForTheNullType(): void
+    {
+        $schema = [
+            'type' => 'object',
+            'properties' => ['middleName' => ['type' => 'null']],
+        ];
+
+        new SchemaValidator()->validateSchema(['middleName' => null], $schema);
+
+        $this->addToAssertionCount(1);
+    }
 }
