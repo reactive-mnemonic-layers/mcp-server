@@ -50,16 +50,27 @@ final readonly class Resource implements \JsonSerializable
 
     public function jsonSerialize(): mixed
     {
-        return array_filter([
-            'uri' => $this->uri,
-            'name' => $this->name,
-            'title' => $this->title,
-            'description' => $this->description,
-            'mimeType' => $this->mimeType,
-            'size' => $this->size,
-            'annotations' => $this->annotations,
-            'icons' => $this->icons,
-        ]);
+        $return = ['uri' => $this->uri, 'name' => $this->name];
+        if ($this->title !== null) {
+            $return['title'] = $this->title;
+        }
+        if ($this->description !== null) {
+            $return['description'] = $this->description;
+        }
+        if ($this->mimeType !== null) {
+            $return['mimeType'] = $this->mimeType;
+        }
+        if ($this->size !== null) {
+            $return['size'] = $this->size;
+        }
+        if ($this->annotations !== null) {
+            $return['annotations'] = $this->annotations;
+        }
+        if ($this->icons !== []) {
+            $return['icons'] = $this->icons;
+        }
+
+        return $return;
     }
 
     /**

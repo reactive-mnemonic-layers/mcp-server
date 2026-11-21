@@ -47,15 +47,24 @@ final readonly class ResourceTemplate implements \JsonSerializable
 
     public function jsonSerialize(): mixed
     {
-        return array_filter([
-            'uriTemplate' => $this->uriTemplate,
-            'name' => $this->name,
-            'title' => $this->title,
-            'description' => $this->description,
-            'mimeType' => $this->mimeType,
-            'annotations' => $this->annotations,
-            'icons' => $this->icons,
-        ]);
+        $return = ['uriTemplate' => $this->uriTemplate, 'name' => $this->name];
+        if ($this->title !== null) {
+            $return['title'] = $this->title;
+        }
+        if ($this->description !== null) {
+            $return['description'] = $this->description;
+        }
+        if ($this->mimeType !== null) {
+            $return['mimeType'] = $this->mimeType;
+        }
+        if ($this->annotations !== null) {
+            $return['annotations'] = $this->annotations;
+        }
+        if ($this->icons !== []) {
+            $return['icons'] = $this->icons;
+        }
+
+        return $return;
     }
 
     /**

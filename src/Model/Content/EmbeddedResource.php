@@ -12,6 +12,8 @@ use Alcedo\Rml\McpServer\Model\Resource\ResourceContents;
  */
 readonly class EmbeddedResource implements ContentBlock
 {
+    use MetaContentTrait;
+
     /**
      * Constructor method.
      *
@@ -57,11 +59,8 @@ readonly class EmbeddedResource implements ContentBlock
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
         }
-        if ($this->meta) {
-            $return['meta'] = $this->meta;
-        }
 
-        return $return;
+        return array_merge($return, $this->metaProperty());
     }
 
     public static function build(

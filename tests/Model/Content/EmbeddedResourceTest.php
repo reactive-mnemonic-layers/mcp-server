@@ -42,7 +42,7 @@ class EmbeddedResourceTest extends TestCase
         self::assertSame([
             'type' => 'resource',
             'resource' => ['uri' => 'file:///notes.txt', 'text' => 'hello'],
-            'meta' => ['foo' => 'bar'],
+            '_meta' => ['foo' => 'bar'],
         ], json_decode(json_encode($resource), true));
     }
 
@@ -66,7 +66,7 @@ class EmbeddedResourceTest extends TestCase
             'type' => 'resource',
             'resource' => ['uri' => 'file:///notes.txt', 'mimeType' => 'text/plain', 'text' => 'hello'],
             'annotations' => ['priority' => 0.5],
-            'meta' => ['foo' => 'bar'],
+            '_meta' => ['foo' => 'bar'],
         ], json_decode(json_encode($resource), true));
     }
 

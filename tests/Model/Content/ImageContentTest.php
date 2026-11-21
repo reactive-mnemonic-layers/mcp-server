@@ -42,7 +42,7 @@ class ImageContentTest extends TestCase
             'type' => 'image',
             'data' => base64_encode('binary'),
             'mimeType' => 'image/png',
-            'meta' => ['foo' => 'bar'],
+            '_meta' => ['foo' => 'bar'],
         ], $content->jsonSerialize());
     }
 
@@ -96,7 +96,7 @@ class ImageContentTest extends TestCase
             'data' => $data,
             'mimeType' => 'image/png',
             'annotations' => $annotations,
-            'meta' => ['foo' => 'bar'],
+            '_meta' => ['foo' => 'bar'],
         ], $content->jsonSerialize());
     }
 

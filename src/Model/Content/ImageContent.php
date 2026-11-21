@@ -14,6 +14,7 @@ use Alcedo\Rml\McpServer\Model\Annotations;
 readonly class ImageContent implements ContentBlock
 {
     use DataMimeTypeBuilderTrait;
+    use MetaContentTrait;
 
     /**
      * Constructor method.
@@ -100,10 +101,7 @@ readonly class ImageContent implements ContentBlock
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
         }
-        if ($this->meta) {
-            $return['meta'] = $this->meta;
-        }
 
-        return $return;
+        return array_merge($return, $this->metaProperty());
     }
 }

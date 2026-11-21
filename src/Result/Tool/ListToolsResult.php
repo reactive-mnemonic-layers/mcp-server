@@ -43,7 +43,8 @@ readonly class ListToolsResult extends Result implements Model
     }
 
     /**
-     * @return array The tools, the pagination cursor when set, and the caching hints when a TTL is set.
+     * @return array The tools, the pagination cursor when set, and the caching hints (always present,
+     *               as required for a CacheableResult).
      */
     public function properties(): array
     {

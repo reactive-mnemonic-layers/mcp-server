@@ -101,7 +101,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $isStructuredContent = is_array($content) || (is_object($content) && !($content instanceof ContentBlock));
             $this->postToolExecution($tool, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
 
-            return new Tool('complete', $preparedContent, $isStructuredContent ? $content : null, false, $meta);
+            return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
         } catch (ValidationException $exception) {
             throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
                 'tool' => $name,
@@ -121,7 +121,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         } catch (Exception $exception) {
             return new Tool(
                 'complete',
-                $this->prepareContent($exception->getMessage()),
+                [$this->prepareContent($exception->getMessage())],
                 isError: true,
                 meta: $meta
             );

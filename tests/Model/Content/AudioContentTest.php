@@ -42,7 +42,7 @@ class AudioContentTest extends TestCase
             'type' => 'audio',
             'data' => base64_encode('binary'),
             'mimeType' => 'audio/mpeg',
-            'meta' => ['foo' => 'bar'],
+            '_meta' => ['foo' => 'bar'],
         ], $content->jsonSerialize());
     }
 
@@ -96,7 +96,7 @@ class AudioContentTest extends TestCase
             'data' => $data,
             'mimeType' => 'audio/mpeg',
             'annotations' => $annotations,
-            'meta' => ['foo' => 'bar'],
+            '_meta' => ['foo' => 'bar'],
         ], $content->jsonSerialize());
     }
 

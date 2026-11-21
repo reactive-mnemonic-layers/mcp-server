@@ -53,6 +53,8 @@ class PromptsProcedureTest extends TestCase
         self::assertSame([
             'resultType' => 'complete',
             'prompts' => $prompts,
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $result->jsonSerialize());
     }
 

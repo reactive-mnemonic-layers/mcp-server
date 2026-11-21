@@ -9,6 +9,8 @@ use Alcedo\Rml\McpServer\Model\Annotations;
  */
 readonly class TextContent implements ContentBlock
 {
+    use MetaContentTrait;
+
     /**
      * Constructor method.
      *
@@ -44,11 +46,19 @@ readonly class TextContent implements ContentBlock
     public function outputParameters(): array
     {
         $decoded = json_decode($this->text, true);
+        if (is_array($decoded)) {
+            return array_filter(
+                $decoded,
+                static fn (mixed $value): bool => $value !== null && $value !== []
+            );
+        }
 
-        return array_filter(
-            is_array($decoded) ? $decoded : ['text' => $this->text, 'meta' => $this->meta],
-            static fn (mixed $value): bool => $value !== null && $value !== []
-        );
+        $parameters = ['text' => $this->text];
+        if ($this->meta !== []) {
+            $parameters['meta'] = $this->meta;
+        }
+
+        return $parameters;
     }
 
     /**
@@ -58,12 +68,12 @@ readonly class TextContent implements ContentBlock
      */
     public function jsonSerialize(): array
     {
-        $return = ['type' => $this->type(), 'text' => $this->text, 'meta' => $this->meta];
+        $return = ['type' => $this->type(), 'text' => $this->text];
         if ($this->annotations !== null) {
             $return['annotations'] = $this->annotations;
         }
 
-        return array_filter($return, static fn (mixed $value): bool => $value !== null && $value !== []);
+        return array_merge($return, $this->metaProperty());
     }
 
     public static function build(
