@@ -2,22 +2,51 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Attribute\McpTool;
+use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\RequireMeta;
+use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
+use Alcedo\Rml\McpServer\Model\Content\TextContent;
+use Alcedo\Rml\McpServer\Model\MetaAwareTrait;
+use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
+use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
+use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
+use Alcedo\Rml\McpServer\Result\Tool\Tool;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
+use Psr\Container\ContainerExceptionInterface;
+use RuntimeException;
+use TypeError;
 
 class ToolsTest extends TestCase
 {
     private ToolsContainer&MockObject $repository;
 
+    private ToolsProcedure $procedure;
+
     protected function setUp(): void
     {
         $this->repository = $this->createMock(ToolsContainer::class);
+        $this->procedure = new ToolsProcedure($this->repository);
+        $this->procedure->setServer(new Server('test-server', '1.0.0'));
+    }
+
+    /**
+     * @return array The `_meta` bag every "tools/call" result carries, contributed by the
+     *               server set up in {@see self::setUp()}.
+     */
+    private function expectedServerMeta(): array
+    {
+        return ['io.modelcontextprotocol/serverInfo' => ['name' => 'test-server', 'version' => '1.0.0']];
     }
 
     public function testListWrapsTheRepositoryToolsInAResult(): void
@@ -79,5 +108,366 @@ class ToolsTest extends TestCase
 
         self::assertSame('tools', $procedure->name());
         self::assertSame(['listChanged' => true], $procedure->capabilities());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallWrapsAScalarReturnValueInTextContent(): void
+    {
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        $result = $this->procedure->call('search', ['q' => 'hello']);
+
+        self::assertInstanceOf(Tool::class, $result);
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent('hello')],
+            'isError' => false,
+        ], $result->jsonSerialize());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallPassesAContentBlockReturnValueThrough(): void
+    {
+        $block = new TextContent('explicit');
+        $this->repository->method('get')->willReturn(new ContentBlockReturningToolFixture($block));
+
+        $result = $this->procedure->call('search');
+
+        self::assertSame([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [$block],
+            'isError' => false,
+        ], $result->jsonSerialize());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallTreatsAnArrayReturnValueAsStructuredContent(): void
+    {
+        $this->repository->method('get')->willReturn(new ArrayReturningToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent(json_encode(['answer' => 42]))],
+            'isError' => false,
+            'structuredContent' => ['answer' => 42],
+        ], $result->jsonSerialize());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReturnsAResultProducedByTheToolDirectly(): void
+    {
+        $toolResult = new InputRequestsResult([], 'opaque-state');
+        $this->repository->method('get')->willReturn(new ResultReturningToolFixture($toolResult));
+
+        $result = $this->procedure->call('search');
+
+        self::assertSame($toolResult, $result);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallWrapsAValidationExceptionAsAnInvalidParamsError(): void
+    {
+        $this->repository->method('get')->willReturn(new ValidationThrowingToolFixture());
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallWrapsAPhpErrorAsAnInternalError(): void
+    {
+        $this->repository->method('get')->willReturn(new ErrorThrowingToolFixture());
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallWrapsAContainerExceptionAsAMethodNotFoundError(): void
+    {
+        $this->repository->method('get')->willThrowException(new FakeContainerException('missing'));
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReturnsAnErrorResultForAGenericException(): void
+    {
+        $this->repository->method('get')->willReturn(new GenericExceptionThrowingToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent('boom')],
+            'isError' => true,
+        ], $result->jsonSerialize());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallValidatesArgumentsAgainstTheToolsInputSchema(): void
+    {
+        $this->repository->method('get')->willReturn(new SchemaAwareToolFixture());
+
+        try {
+            $this->procedure->call('search', []);
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallSucceedsWhenArgumentsSatisfyTheInputSchema(): void
+    {
+        $this->repository->method('get')->willReturn(new SchemaAwareToolFixture());
+
+        $result = $this->procedure->call('search', ['q' => 'hello']);
+
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent('hello')],
+            'isError' => false,
+        ], $result->jsonSerialize());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallValidatesStructuredContentAgainstTheToolsOutputSchema(): void
+    {
+        $this->repository->method('get')->willReturn(new OutputSchemaAwareToolFixture());
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallMergesMetaContributedByAProvideMetaTool(): void
+    {
+        $this->repository->method('get')->willReturn(new MetaProvidingToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        self::assertSame('meta-value', $result->jsonSerialize()['_meta']['custom']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallHandsTheRequestMetaToARequireMetaTool(): void
+    {
+        $tool = new MetaRequiringToolFixture();
+        $this->repository->method('get')->willReturn($tool);
+
+        $this->procedure->call('search', _meta: ['io.modelcontextprotocol/protocolVersion' => '2026-07-28']);
+
+        self::assertSame(['io.modelcontextprotocol/protocolVersion' => '2026-07-28'], $tool->receivedMeta);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallHandsInputResponsesAndRequestStateToAMultiRoundTripTool(): void
+    {
+        $tool = new MultiRoundTripToolFixture();
+        $this->repository->method('get')->willReturn($tool);
+
+        $result = $this->procedure->call(
+            'search',
+            requestState: 'resume-token',
+            inputResponse: ['answer' => 'yes']
+        );
+
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent('resume-token|{"answer":"yes"}')],
+            'isError' => false,
+        ], $result->jsonSerialize());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallResolvesTheImplementationFromACallablePair(): void
+    {
+        $tool = new SchemaAwareToolFixture();
+        $this->repository->method('get')->willReturn([$tool, 'search']);
+
+        try {
+            $this->procedure->call('search', []);
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+        }
+    }
+}
+
+class ScalarReturningToolFixture
+{
+    public function __invoke(string $q = ''): string
+    {
+        return $q;
+    }
+}
+
+class ContentBlockReturningToolFixture
+{
+    public function __construct(private ContentBlock $block)
+    {
+    }
+
+    public function __invoke(): ContentBlock
+    {
+        return $this->block;
+    }
+}
+
+class ArrayReturningToolFixture
+{
+    public function __invoke(): array
+    {
+        return ['answer' => 42];
+    }
+}
+
+class ResultReturningToolFixture
+{
+    public function __construct(private \Alcedo\Rml\McpServer\Result\Result $result)
+    {
+    }
+
+    public function __invoke(): \Alcedo\Rml\McpServer\Result\Result
+    {
+        return $this->result;
+    }
+}
+
+class ValidationThrowingToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new ValidationException('bad input');
+    }
+}
+
+class ErrorThrowingToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new TypeError('type error');
+    }
+}
+
+class GenericExceptionThrowingToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new RuntimeException('boom');
+    }
+}
+
+class FakeContainerException extends RuntimeException implements ContainerExceptionInterface
+{
+}
+
+class SchemaAwareToolFixture implements SchemaAwareClass
+{
+    public function search(string $q = ''): string
+    {
+        return $q;
+    }
+
+    public function __invoke(string $q = ''): string
+    {
+        return $this->search($q);
+    }
+
+    public static function getInputSchema(): array
+    {
+        return ['type' => 'object', 'required' => ['q'], 'properties' => ['q' => ['type' => 'string']]];
+    }
+
+    public static function getOutputSchema(): array
+    {
+        return [];
+    }
+}
+
+class OutputSchemaAwareToolFixture implements SchemaAwareClass
+{
+    public function __invoke(): array
+    {
+        return ['wrong' => 'shape'];
+    }
+
+    public static function getInputSchema(): array
+    {
+        return [];
+    }
+
+    public static function getOutputSchema(): array
+    {
+        return ['type' => 'object', 'required' => ['expected']];
+    }
+}
+
+class MetaProvidingToolFixture implements ProvideMeta
+{
+    use MetaAwareTrait;
+
+    public function __construct()
+    {
+        $this->meta = ['custom' => 'meta-value'];
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class MetaRequiringToolFixture implements RequireMeta
+{
+    use RequestMetaAwareTrait;
+
+    public array $receivedMeta = [];
+
+    public function setMeta(array $meta): void
+    {
+        $this->receivedMeta = $meta;
+        $this->requestMeta = $meta;
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class MultiRoundTripToolFixture implements \Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest
+{
+    use MultiRoundTripRequestTrait;
+
+    public function __invoke(): string
+    {
+        return $this->getRequestState() . '|' . json_encode($this->getInputResponse());
     }
 }
