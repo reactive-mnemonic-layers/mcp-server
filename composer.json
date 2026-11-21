@@ -3,7 +3,7 @@
     "description": "MCP server implementation",
     "type": "library",
     "require": {
-        "php": ">=8.5",
+        "php": ">=8.4",
         "alcedo-rml/json-rpc-server": "^2",
         "psr/log": "^3.0"
     },

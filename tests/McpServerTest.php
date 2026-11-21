@@ -26,6 +26,8 @@ class McpServerTest extends TestCase
 
     private ToolsProcedure $toolsProcedure;
 
+    private PromptsContainer|MockObject $promptsContainer;
+
     private McpProtocol $procedures;
 
     private Transport|MockObject $transport;
@@ -36,7 +38,8 @@ class McpServerTest extends TestCase
     {
         $this->serverProcedure = new ServerProcedure();
         $this->toolsProcedure = new ToolsProcedure($this->createMock(ToolsContainer::class));
-        $promptsProcedure = new PromptsProcedure($this->createMock(PromptsContainer::class));
+        $this->promptsContainer = $this->createMock(PromptsContainer::class);
+        $promptsProcedure = new PromptsProcedure($this->promptsContainer);
         $resourcesProcedure = new ResourcesProcedure($this->createMock(ResourcesContainer::class));
 
         $services = [
@@ -129,5 +132,33 @@ class McpServerTest extends TestCase
         $this->mcpServer->handle($server);
 
         $this->assertSame($server, $this->serverProcedure->getServer());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testInDevModeExposesTheOriginalExceptionAsErrorData(): void
+    {
+        $this->promptsContainer->method('get')->willThrowException(new \RuntimeException('boom'));
+        $this->mcpServer->inDevMode();
+
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $request = new Request('prompts/get', [
+            'name' => 'summarize',
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '2026-06-01',
+                'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
+            ],
+        ], 'request-1');
+        $this->transport->method('read')->willReturn($request);
+
+        $response = $this->mcpServer->handle($server);
+
+        $this->assertTrue($response->isError());
+        $this->assertSame('boom', $response->error()->data()['message']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testInDevModeReturnsSelfForFluentChaining(): void
+    {
+        $this->assertSame($this->mcpServer, $this->mcpServer->inDevMode());
     }
 }
