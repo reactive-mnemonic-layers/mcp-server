@@ -109,17 +109,24 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             try {
                 $tool = $this->toolsContainer->get($name);
             } catch (NotFoundExceptionInterface $exception) {
-                // Specifically a nonexistent tool name (PSR-11's NotFoundExceptionInterface,
-                // not the broader ContainerExceptionInterface a legitimate, registered
-                // tool might also throw if its own construction fails for an unrelated
-                // reason, e.g. a missing dependency -- that case must not be treated as
-                // "unverified" for rate-limiting purposes, so it is deliberately left to
-                // the outer ContainerExceptionInterface catch below, untouched by
-                // enforceRateLimit() here). A nonexistent tool name has no tool-specific
-                // config to resolve, but still counts against a configured server
-                // default, so probing for tool names cannot be used to bypass it
-                // entirely.
+                // Specifically a nonexistent tool name (PSR-11's NotFoundExceptionInterface).
+                // Has no tool-specific config to resolve, and $name itself is unverified
+                // input, but still counts against a configured server default -- keyed
+                // never by $name itself (see RateLimitContext::forUnknownTool()) -- so
+                // probing for tool names cannot be used to bypass it entirely.
                 $this->enforceRateLimit(null, false, $name, $arguments, $_meta, $meta);
+
+                throw $exception;
+            } catch (ContainerExceptionInterface $exception) {
+                // A different condition: $name is a real, registered tool (the container
+                // recognized it), but its own construction failed for an unrelated reason
+                // (e.g. a missing dependency). Unlike the NotFoundExceptionInterface case
+                // above, $name here is a verified identity, safe to key a server default
+                // by -- but there is no constructed object to check ProvideRateLimit or
+                // the #[RateLimit] attribute against, so only that default can apply.
+                // Still enforced (not skipped outright), since a tool whose construction
+                // keeps failing is itself a cheap way to spam the server if left uncounted.
+                $this->enforceRateLimit(null, true, $name, $arguments, $_meta, $meta);
 
                 throw $exception;
             }

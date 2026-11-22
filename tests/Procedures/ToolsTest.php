@@ -554,11 +554,12 @@ class ToolsTest extends TestCase
         // registered tool whose construction failed because a dependency is
         // temporarily unavailable) is a different condition from the tool name
         // simply not existing (PSR-11's more specific NotFoundExceptionInterface,
-        // used by the other tests above). Misclassifying the former as "unverified"
-        // would skip the tool's own rate-limit config and bucket its real traffic
-        // under the shared probing counter -- so this case must not trigger
-        // enforceRateLimit() at all.
-        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
+        // used by the other tests above). $name here is a verified identity, so the
+        // server default still applies and must be keyed by the real tool name,
+        // never by the shared "unknown-tool"/probing bucket -- and never checking a
+        // ProvideRateLimit/#[RateLimit] config, since there is no constructed object
+        // to read it from.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
             new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
@@ -572,7 +573,32 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
         }
-        self::assertSame(0, $store->consumeCalls);
+        self::assertSame(1, $store->consumeCalls);
+        self::assertSame('tool:search', $store->lastKey);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallRateLimitsRepeatedToolConstructionFailures(): void
+    {
+        // A tool whose construction keeps failing is itself a cheap way to spam the
+        // server if left completely uncounted -- a denial here must report
+        // RATE_LIMITED, not let the original construction failure's METHOD_NOT_FOUND
+        // through.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeContainerException('construction failed'));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -774,6 +800,8 @@ class RecordingRateLimiterStoreFixture implements \Alcedo\Rml\McpServer\Contract
 {
     public int $consumeCalls = 0;
 
+    public ?string $lastKey = null;
+
     public function __construct(private RateLimitStatus $status)
     {
     }
@@ -781,6 +809,7 @@ class RecordingRateLimiterStoreFixture implements \Alcedo\Rml\McpServer\Contract
     public function consume(string $key, RateLimitConfig $config, int $tokens = 1): RateLimitStatus
     {
         $this->consumeCalls++;
+        $this->lastKey = $key;
 
         return $this->status;
     }
