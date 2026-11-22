@@ -150,13 +150,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * @return array The capability flags advertised for the tools primitive.
+     * @return array The capability flags advertised for the tools primitive. Empty: this
+     *               package has no live notification delivery yet (see {@see
+     *               \Alcedo\Rml\McpServer\Procedures\SubscriptionsProcedure}), so
+     *               `listChanged` is not advertised until a client calling
+     *               "subscriptions/listen" can actually expect live updates rather than
+     *               this package's current synchronous polling approximation.
      */
     public function capabilities(): array
     {
-        return [
-            'listChanged' => true,
-        ];
+        return [];
     }
 
     /**

@@ -2,11 +2,13 @@
 
 namespace Alcedo\Rml\McpServer\Tests;
 
+use Alcedo\Rml\McpServer\Contract\NotificationEmitter;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
+use Alcedo\Rml\McpServer\Procedures\SubscriptionsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
@@ -134,6 +136,22 @@ class McpProceduresCollectionTest extends TestCase
         $this->assertTrue($procedures->has('tools/call'));
         $this->assertFalse($procedures->has('server/discover'));
         $this->assertSame($server, $this->toolsProcedure->getServer());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testInitRegistersTheSubscriptionsProcedureWhenGiven(): void
+    {
+        $subscriptionsProcedure = new SubscriptionsProcedure($this->createMock(NotificationEmitter::class));
+        $services = [ServerProcedure::class => $this->serverProcedure];
+        $provider = $this->createMock(ContainerInterface::class);
+        $provider->method('has')->willReturnCallback(static fn (string $id): bool => array_key_exists($id, $services));
+        $provider->method('get')->willReturnCallback(static fn (string $id) => $services[$id]);
+        $procedures = new McpProtocol($this->serverProcedure, null, null, null, $provider, $subscriptionsProcedure);
+        $server = new Server('test-server', '1.0.0');
+
+        $procedures->init($server);
+
+        $this->assertTrue($procedures->has('subscriptions/listen'));
     }
 
     #[AllowMockObjectsWithoutExpectations]

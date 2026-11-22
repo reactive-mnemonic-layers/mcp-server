@@ -118,13 +118,11 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * @return array The capability flags advertised for the resources primitive.
+     * @return array The capability flags advertised for the resources primitive. Empty: see
+     *               {@see \Alcedo\Rml\McpServer\Procedures\ToolsProcedure::capabilities()}.
      */
     public function capabilities(): array
     {
-        return [
-            'listChanged' => true,
-            'subscribe' => true
-        ];
+        return [];
     }
 }
