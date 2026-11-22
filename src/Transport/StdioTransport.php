@@ -24,10 +24,23 @@ use Psr\Log\LogLevel;
  * server for its whole lifetime means calling {@see
  * \Alcedo\Rml\McpServer\McpServer::handle()} repeatedly until {@see
  * self::read()} signals end-of-file by throwing {@see EndOfInputException}
- * (see examples/stdio.php).
+ * — see {@see \Alcedo\Rml\McpServer\McpServer::serve()}, which does exactly
+ * that.
+ *
+ * Assumes the input stream is in blocking mode (the default, and the only
+ * mode a real subprocess's STDIN is ever opened in): {@see self::read()}
+ * treats `fgets()` returning `false` as end-of-file. A non-blocking stream,
+ * where `false` can also mean "no data available yet", is not supported.
  */
 class StdioTransport extends BaseTransport
 {
+    /**
+     * @var RequestFactory|null Lazily built, then reused across every {@see self::read()}
+     *                          call, since a long-running stdio server's read loop makes
+     *                          this call far more often than the other transports do.
+     */
+    private ?RequestFactory $requestFactory = null;
+
     /**
      * Ensures the input is a readable stream resource.
      *
@@ -89,8 +102,7 @@ class StdioTransport extends BaseTransport
             throw new InputReadFailedException($message);
         }
 
-        $factory = new RequestFactory();
-        $request = $factory->fromArray($json);
+        $request = ($this->requestFactory ??= new RequestFactory())->fromArray($json);
 
         if ($request instanceof BatchRequest) {
             $message = 'Batch request rejected: the stdio transport carries one message per line';
@@ -137,7 +149,9 @@ class StdioTransport extends BaseTransport
 
     /**
      * Encodes the JSON-RPC response and writes it, followed by a newline, to the output
-     * stream, so it is correctly delimited from whichever response is written next.
+     * stream, so it is correctly delimited from whichever response is written next. Always
+     * a plain "\n", not the platform-dependent `PHP_EOL` ("\r\n" on Windows): the delimiter
+     * is part of the wire format every client parses, not platform-dependent local output.
      *
      * @param BatchResponse|Response $response The response that must be sent to the output
      *
@@ -162,7 +176,7 @@ class StdioTransport extends BaseTransport
             throw new OutputWriteFailedException($message);
         }
 
-        $bytes = fwrite($this->output, $encoded . PHP_EOL);
+        $bytes = fwrite($this->output, $encoded . "\n");
         if ($bytes === false) {
             $message = 'Cannot write to output stream';
             $this->log($message, LogLevel::ERROR, []);

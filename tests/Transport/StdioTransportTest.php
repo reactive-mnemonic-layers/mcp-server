@@ -259,7 +259,7 @@ class StdioTransportTest extends TestCase
     {
         $response = new Response(result: 'asd', id: 'test-id');
         $json = json_encode($response);
-        $length = strlen($json) + strlen(PHP_EOL);
+        $length = strlen($json) + 1; // + the trailing "\n"
 
         $this->logger->expects($this->once())
             ->method('log')
@@ -275,7 +275,7 @@ class StdioTransportTest extends TestCase
         $this->transport->write(new Response(result: 'second', id: 2));
 
         rewind($this->output);
-        $lines = explode(PHP_EOL, trim(stream_get_contents($this->output), PHP_EOL));
+        $lines = explode("\n", trim(stream_get_contents($this->output), "\n"));
 
         $this->assertCount(2, $lines);
         $this->assertSame(1, json_decode($lines[0], true)['id']);
