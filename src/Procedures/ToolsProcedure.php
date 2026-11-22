@@ -108,40 +108,35 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         try {
             try {
                 $tool = $this->toolsContainer->get($name);
-            } catch (NotFoundExceptionInterface $exception) {
-                // Specifically a nonexistent tool name (PSR-11's NotFoundExceptionInterface).
-                // Has no tool-specific config to resolve, and $name itself is unverified
-                // input, but still counts against a configured server default -- keyed
-                // never by $name itself (see RateLimitContext::forUnknownTool()) -- so
-                // probing for tool names cannot be used to bypass it entirely.
-                $this->enforceRateLimit(null, false, $name, $arguments, $_meta, $meta);
-
-                throw $exception;
-            } catch (ContainerExceptionInterface $exception) {
-                // A different condition: $name is a real, registered tool (the container
-                // recognized it), but its own construction failed for an unrelated reason
-                // (e.g. a missing dependency). Unlike the NotFoundExceptionInterface case
-                // above, $name here is a verified identity, safe to key a server default
-                // by -- but there is no constructed object to check ProvideRateLimit or
-                // the #[RateLimit] attribute against, so only that default can apply.
-                // Still enforced (not skipped outright), since a tool whose construction
-                // keeps failing is itself a cheap way to spam the server if left uncounted.
-                $this->enforceRateLimit(null, true, $name, $arguments, $_meta, $meta);
-
-                throw $exception;
             } catch (\Throwable $exception) {
-                // A non-conforming ToolsContainer implementation (PHP interfaces are not
-                // enforced at runtime) can let anything else escape here too -- e.g. a
-                // bare TypeError/ArgumentCountError from a naive reflection-based
-                // container that does `new $class(...$args)` without wrapping
-                // construction failures in a PSR-11 exception at all. Unlike the
-                // ContainerExceptionInterface case above, such a container gives no
-                // guarantee that $name was actually recognized as registered before the
-                // failure (it may have simply tried to instantiate whatever string it was
-                // given), so this is treated the same, conservative way as a genuinely
-                // unverified name: this is still a cheap way to spam the server if left
-                // uncounted, but $name itself cannot be trusted to key by.
-                $this->enforceRateLimit(null, false, $name, $arguments, $_meta, $meta);
+                // Resolution failed; still enforced (not skipped outright), since
+                // repeatedly triggering a resolution failure is itself a cheap way to
+                // spam the server if left completely uncounted -- but WHICH bucket
+                // depends on whether $name itself can be trusted as a verified identity:
+                //
+                // - PSR-11's NotFoundExceptionInterface means $name itself was not
+                //   recognized (or, for a container that overloads this interface for a
+                //   transitive dependency failure too -- e.g. Symfony DependencyInjection,
+                //   PHP-DI -- MAY mean a registered tool's own dependency wasn't found;
+                //   PSR-11 gives no portable way to tell the two apart, so this is
+                //   deliberately treated as the less-precise but safer case below rather
+                //   than risk keying by a name that might not actually be verified).
+                // - Any other ContainerExceptionInterface means the container did
+                //   recognize $name but failed to construct it for an unrelated reason
+                //   (e.g. a missing dependency); $name is a verified identity here.
+                // - Anything else (a bare \Error, e.g. from a non-conforming container
+                //   that lets a TypeError/ArgumentCountError escape instead of wrapping
+                //   it in a PSR-11 exception at all) gives no guarantee $name was
+                //   recognized as registered before the failure either.
+                //
+                // Either way there is no constructed object to check ProvideRateLimit or
+                // the #[RateLimit] attribute against, so only a server default can apply;
+                // when $name is NOT a verified identity it is never keyed by $name itself
+                // (see RateLimitContext::forUnknownTool()), so probing with made-up names
+                // cannot be used to bypass that default.
+                $toolExists = $exception instanceof ContainerExceptionInterface
+                    && !($exception instanceof NotFoundExceptionInterface);
+                $this->enforceRateLimit(null, $toolExists, $name, $arguments, $_meta, $meta);
 
                 throw $exception;
             }
