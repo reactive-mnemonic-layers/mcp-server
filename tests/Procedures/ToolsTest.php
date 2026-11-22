@@ -33,6 +33,7 @@ use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerExceptionInterface;
+use Psr\Container\NotFoundExceptionInterface;
 use RuntimeException;
 use TypeError;
 
@@ -515,7 +516,7 @@ class ToolsTest extends TestCase
             new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
-        $this->repository->method('get')->willThrowException(new FakeContainerException('missing'));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
 
         try {
             $procedure->call('nonexistent');
@@ -535,7 +536,7 @@ class ToolsTest extends TestCase
             new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
-        $this->repository->method('get')->willThrowException(new FakeContainerException('missing'));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
 
         try {
             $procedure->call('nonexistent');
@@ -544,6 +545,34 @@ class ToolsTest extends TestCase
             self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
         }
         self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotTreatAToolConstructionFailureAsAnUnverifiedToolName(): void
+    {
+        // A container throwing a general ContainerExceptionInterface (e.g. a real,
+        // registered tool whose construction failed because a dependency is
+        // temporarily unavailable) is a different condition from the tool name
+        // simply not existing (PSR-11's more specific NotFoundExceptionInterface,
+        // used by the other tests above). Misclassifying the former as "unverified"
+        // would skip the tool's own rate-limit config and bucket its real traffic
+        // under the shared probing counter -- so this case must not trigger
+        // enforceRateLimit() at all.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeContainerException('construction failed'));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+        self::assertSame(0, $store->consumeCalls);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -650,6 +679,10 @@ class SelfRateLimitedErrorThrowingToolFixture implements SelfRateLimited
 }
 
 class FakeContainerException extends RuntimeException implements ContainerExceptionInterface
+{
+}
+
+class FakeNotFoundException extends RuntimeException implements NotFoundExceptionInterface
 {
 }
 

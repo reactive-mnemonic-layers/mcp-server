@@ -27,6 +27,7 @@ use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use Error;
 use Exception;
 use Psr\Container\ContainerExceptionInterface;
+use Psr\Container\NotFoundExceptionInterface;
 
 /**
  * MCP procedure group exposing the "tools/*" JSON-RPC methods: "tools/list"
@@ -107,10 +108,17 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         try {
             try {
                 $tool = $this->toolsContainer->get($name);
-            } catch (ContainerExceptionInterface $exception) {
-                // A nonexistent tool name has no tool-specific config to resolve, but
-                // still counts against a configured server default, so probing for
-                // tool names cannot be used to bypass it entirely.
+            } catch (NotFoundExceptionInterface $exception) {
+                // Specifically a nonexistent tool name (PSR-11's NotFoundExceptionInterface,
+                // not the broader ContainerExceptionInterface a legitimate, registered
+                // tool might also throw if its own construction fails for an unrelated
+                // reason, e.g. a missing dependency -- that case must not be treated as
+                // "unverified" for rate-limiting purposes, so it is deliberately left to
+                // the outer ContainerExceptionInterface catch below, untouched by
+                // enforceRateLimit() here). A nonexistent tool name has no tool-specific
+                // config to resolve, but still counts against a configured server
+                // default, so probing for tool names cannot be used to bypass it
+                // entirely.
                 $this->enforceRateLimit(null, false, $name, $arguments, $_meta, $meta);
 
                 throw $exception;

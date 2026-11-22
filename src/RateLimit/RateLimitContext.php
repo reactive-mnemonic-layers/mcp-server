@@ -25,7 +25,8 @@ final readonly class RateLimitContext
 
     /**
      * Constructor method; use {@see self::forCall()} or {@see self::forUnknownTool()}
-     * instead.
+     * instead — private so that every context is built through one of those two,
+     * never with an unverified tool name defaulting silently to `$toolExists = true`.
      *
      * @param string $toolName The tool name the call named. When {@see self::$toolExists}
      *                          is false, this is unverified, client-supplied input — not a
@@ -35,11 +36,11 @@ final readonly class RateLimitContext
      * @param array $meta The request's `_meta` bag.
      * @param bool $toolExists Whether $toolName resolved to a real, registered tool.
      */
-    public function __construct(
+    private function __construct(
         public string $toolName,
         public array $arguments,
         public array $meta,
-        public bool $toolExists = true
+        public bool $toolExists
     ) {
         // ...
     }
@@ -56,7 +57,7 @@ final readonly class RateLimitContext
      */
     public static function forCall(string $toolName, array $arguments, array $meta): self
     {
-        return new self($toolName, $arguments, $meta);
+        return new self($toolName, $arguments, $meta, true);
     }
 
     /**
@@ -98,15 +99,16 @@ final readonly class RateLimitContext
     }
 
     /**
-     * Encodes $arguments for hashing, falling through three layers, each only
-     * reached when the previous one fails: {@see json_encode()} (tolerating
-     * invalid UTF-8 by substituting it rather than failing outright, the only
-     * realistic case for arguments that actually came from a decoded JSON-RPC
-     * request); {@see serialize()} (handles everything json_encode() cannot, e.g.
-     * NAN/INF, but can itself throw for a handful of exotic values such as a
-     * Closure); and finally {@see self::fingerprint()}, which cannot throw for any
-     * PHP value, as the backstop. Without this last layer, a public factory like
-     * {@see self::forCall()} accepting arbitrary arguments would document
+     * Encodes $arguments for hashing. This is purely an internal, non-interoperable
+     * key-building convenience — never exposed on the wire, never unserialized back
+     * — so {@see serialize()} is used directly rather than {@see json_encode()}:
+     * unlike json_encode(), it has no restriction on invalid UTF-8 and handles
+     * NAN/INF without issue, so it alone already covers everything a
+     * json_encode()-first tier would have, with one fewer layer to reason about.
+     * It can still itself throw for a handful of exotic values (e.g. a Closure),
+     * so {@see self::fingerprint()} — which cannot throw for any PHP value — is
+     * kept as the backstop. Without that backstop, a public factory like {@see
+     * self::forCall()} accepting arbitrary arguments would document
      * `argumentsHash()` as "safe" while still being able to throw for a value a
      * caller other than this package's own JSON-RPC path might pass.
      *
@@ -116,11 +118,6 @@ final readonly class RateLimitContext
      */
     private static function encodeArguments(array $arguments): string
     {
-        $encoded = json_encode($arguments, JSON_INVALID_UTF8_SUBSTITUTE);
-        if ($encoded !== false) {
-            return $encoded;
-        }
-
         try {
             return serialize($arguments);
         } catch (\Throwable) {
@@ -130,8 +127,7 @@ final readonly class RateLimitContext
 
     /**
      * A best-effort, collision-tolerant (but never-throwing) textual fingerprint of
-     * an arbitrary value, used only once {@see json_encode()} and {@see serialize()}
-     * have both already failed.
+     * an arbitrary value, used only once {@see serialize()} has already failed.
      *
      * @param mixed $value The value to fingerprint.
      *
