@@ -19,8 +19,19 @@ use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
  * nullable dependency; when absent, rate limiting is off entirely with zero
  * overhead.
  */
-final readonly class RateLimitGuard
+final class RateLimitGuard
 {
+    /**
+     * @var array<class-string, RateLimitConfig|null> Memoizes {@see self::readAttributeConfig()}
+     *      per tool class, since a {@see RateLimit} attribute's config is invariant for a given
+     *      class — re-reflecting and re-instantiating it on every single call to the same tool
+     *      class would otherwise redo identical work on every "tools/call" invocation. Not
+     *      `readonly`: a static property cannot be, even inside an otherwise-immutable class — the
+     *      {@see self::$store} and {@see self::$keyResolver} dependencies below are marked
+     *      individually instead of via a class-level `readonly` modifier for that reason.
+     */
+    private static array $attributeConfigCache = [];
+
     /**
      * Constructor method.
      *
@@ -29,8 +40,8 @@ final readonly class RateLimitGuard
      * @param RateLimitKeyResolver $keyResolver Builds the storage key for a config-driven check.
      */
     public function __construct(
-        private RateLimiterStore $store,
-        private RateLimitKeyResolver $keyResolver
+        private readonly RateLimiterStore $store,
+        private readonly RateLimitKeyResolver $keyResolver
     ) {
         // ...
     }
@@ -109,16 +120,23 @@ final readonly class RateLimitGuard
      */
     private function readAttributeConfig(object $toolObject): ?RateLimitConfig
     {
+        $class = get_class($toolObject);
+        if (array_key_exists($class, self::$attributeConfigCache)) {
+            return self::$attributeConfigCache[$class];
+        }
+
+        $config = null;
         $reflection = new \ReflectionClass($toolObject);
         do {
             $attributes = $reflection->getAttributes(RateLimit::class);
             if ($attributes !== []) {
-                return $attributes[0]->newInstance()->config;
+                $config = $attributes[0]->newInstance()->config;
+                break;
             }
 
             $reflection = $reflection->getParentClass();
         } while ($reflection !== false);
 
-        return null;
+        return self::$attributeConfigCache[$class] = $config;
     }
 }

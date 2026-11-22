@@ -10,6 +10,7 @@ use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
+use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
@@ -232,6 +233,19 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallPropagatesAToolThrownErrorExceptionInsteadOfASoftErrorResult(): void
+    {
+        $this->repository->method('get')->willReturn(new ErrorExceptionThrowingToolFixture());
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallValidatesArgumentsAgainstTheToolsInputSchema(): void
     {
         $this->repository->method('get')->willReturn(new SchemaAwareToolFixture());
@@ -446,6 +460,69 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallPropagatesAnErrorExceptionThrownByASelfRateLimitedToolAsIs(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new SelfRateLimitedErrorThrowingToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+        self::assertSame(0, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallCountsANonexistentToolNameAgainstTheServerDefault(): void
+    {
+        // A tool name that does not exist has no tool-specific config to resolve,
+        // but probing for tool names must still count against a configured server
+        // default rather than bypassing the limiter entirely.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeContainerException('missing'));
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallStillReportsMethodNotFoundForANonexistentToolWhenTheRateLimitAllows(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeContainerException('missing'));
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallUsesAToolDeclaredRateLimitOverTheServerDefault(): void
     {
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 9, 10));
@@ -524,6 +601,27 @@ class GenericExceptionThrowingToolFixture
     public function __invoke(): never
     {
         throw new RuntimeException('boom');
+    }
+}
+
+class ErrorExceptionThrowingToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new ErrorException('custom tool error', ErrorCodes::METHOD_NOT_FOUND->value);
+    }
+}
+
+class SelfRateLimitedErrorThrowingToolFixture implements SelfRateLimited
+{
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        throw new ErrorException('custom self-rate-limit error', ErrorCodes::METHOD_NOT_FOUND->value);
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
     }
 }
 

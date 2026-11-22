@@ -14,7 +14,7 @@ use Alcedo\Rml\McpServer\Exception\ValidationException;
  * a downstream {@see \Alcedo\Rml\McpServer\Contract\RateLimiterStore}
  * interprets this configuration against its own counters.
  */
-final readonly class RateLimitConfig implements \JsonSerializable
+final readonly class RateLimitConfig
 {
     /**
      * @var int The window's length, normalized to seconds.
@@ -68,7 +68,11 @@ final readonly class RateLimitConfig implements \JsonSerializable
      */
     private static function normalizeInterval(int|string $interval): int
     {
-        if (is_int($interval) || ctype_digit($interval)) {
+        // A signed numeric string (e.g. "-5") is recognized as a number here too,
+        // rather than falling through to the "unrecognized named window" branch
+        // below with a message that misleadingly implies it should have been a
+        // word like "minute" — it is a number, just an invalid (non-positive) one.
+        if (is_int($interval) || preg_match('/^[+-]?\d+$/', $interval) === 1) {
             $seconds = (int) $interval;
             if ($seconds < 1) {
                 throw new ValidationException('Rate limit interval must be a positive number of seconds');
@@ -83,19 +87,5 @@ final readonly class RateLimitConfig implements \JsonSerializable
             'day' => 86400,
             default => throw new ValidationException(sprintf('Unrecognized rate limit interval "%s"', $interval)),
         };
-    }
-
-    /**
-     * @return array
-     */
-    public function jsonSerialize(): array
-    {
-        return [
-            'limit' => $this->limit,
-            'intervalSeconds' => $this->intervalSeconds,
-            'policy' => $this->policy->value,
-            'burst' => $this->burst,
-            'scope' => $this->scope->value,
-        ];
     }
 }

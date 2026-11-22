@@ -105,7 +105,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     ): Result {
         $meta = $this->getServer()->meta();
         try {
-            $tool = $this->toolsContainer->get($name);
+            try {
+                $tool = $this->toolsContainer->get($name);
+            } catch (ContainerExceptionInterface $exception) {
+                // A nonexistent tool name has no tool-specific config to resolve, but
+                // still counts against a configured server default, so probing for
+                // tool names cannot be used to bypass it entirely.
+                if ($this->rateLimitGuard !== null) {
+                    $this->enforceRateLimit(null, $name, $arguments, $_meta, $meta);
+                }
+
+                throw $exception;
+            }
             if ($this->rateLimitGuard !== null) {
                 $this->enforceRateLimit($tool, $name, $arguments, $_meta, $meta);
             }
@@ -120,6 +131,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
             return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
         } catch (ErrorException $exception) {
+            // Already a well-formed protocol error -- not just the rate-limit denial
+            // or INTERNAL_ERROR this method's own code can throw, but also one a tool
+            // callable itself throws directly to signal a specific JSON-RPC error.
+            // Rethrown as-is rather than falling into the catch-all Exception branch
+            // below, which would otherwise mask its code/data behind a soft
+            // isError: true tool result instead of propagating it as the real
+            // protocol error it already is.
             throw $exception;
         } catch (ValidationException $exception) {
             throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
@@ -206,14 +224,20 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * a bare `rateLimit`, so it cannot collide with a `_meta` entry a {@see ProvideMeta}
      * tool contributes under that name itself.
      *
-     * A {@see ValidationException} while resolving the effective config (e.g. a
-     * misconfigured `#[RateLimit]` attribute with a non-positive limit) is a
-     * server-side configuration bug, not a problem with this call's arguments, so it
-     * is reported as `INTERNAL_ERROR` here rather than reaching the generic
-     * `ValidationException` catch in {@see self::call()}, which would otherwise
-     * misreport it to the client as `INVALID_PARAMS`.
+     * Anything thrown while resolving or enforcing the limit — a {@see ValidationException}
+     * from a misconfigured `#[RateLimit]` attribute (e.g. a non-positive limit), or any
+     * other exception a {@see \Alcedo\Rml\McpServer\Contract\RateLimiterStore} or a
+     * {@see \Alcedo\Rml\McpServer\Contract\SelfRateLimited} tool raises (e.g. a store's
+     * connection failure) — is a server-side problem, not one with this call's
+     * arguments, so it is reported as `INTERNAL_ERROR` here rather than reaching
+     * {@see self::call()}'s own catch chain, which would otherwise either misreport
+     * it to the client as `INVALID_PARAMS` (its `ValidationException` catch) or mask
+     * it as a soft `isError: true` tool result carrying the raw exception message
+     * (its catch-all `Exception` branch) instead of a proper protocol error.
      *
-     * @param mixed $tool The tool resolved from the container (an object or a [$object, $method] pair).
+     * @param mixed $tool The tool resolved from the container (an object or a [$object, $method]
+     *                     pair), or null when the call names a tool that does not exist (only the
+     *                     server default, if any, can still apply).
      * @param string $name The tool name being called.
      * @param array $arguments The arguments the tool is being called with.
      * @param array $_meta The request's `_meta` bag.
@@ -232,10 +256,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 RateLimitContext::forCall($name, $arguments, $_meta),
                 $this->getServer()->defaultRateLimit()
             );
-        } catch (ValidationException $exception) {
+        } catch (ErrorException $exception) {
+            // Already a well-formed protocol error (e.g. a SelfRateLimited tool
+            // signaling a specific condition itself) -- propagate it as-is rather
+            // than masking its code/data behind a generic INTERNAL_ERROR below.
+            throw $exception;
+        } catch (Exception $exception) {
             throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
-                'validation_message' => $exception->getMessage(),
+                'message' => $exception->getMessage(),
             ]);
         }
         if ($status === null) {

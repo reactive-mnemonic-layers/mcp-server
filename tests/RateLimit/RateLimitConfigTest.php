@@ -65,6 +65,24 @@ class RateLimitConfigTest extends TestCase
         self::assertSame(60, $config->intervalSeconds);
     }
 
+    public function testConstructorAcceptsAnExplicitlySignedNumericStringInterval(): void
+    {
+        $config = new RateLimitConfig(1, '+60');
+
+        self::assertSame(60, $config->intervalSeconds);
+    }
+
+    public function testConstructorRejectsANegativeNumericStringIntervalWithTheSamePositiveNumberMessage(): void
+    {
+        // Before the fix, ctype_digit('-5') is false, so this fell through to the
+        // "unrecognized named window" branch with a misleading message implying
+        // the value should have been a word like "minute".
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a positive number of seconds');
+
+        new RateLimitConfig(1, '-5');
+    }
+
     public function testConstructorRejectsANonPositiveNumericStringInterval(): void
     {
         $this->expectException(ValidationException::class);
@@ -105,16 +123,4 @@ class RateLimitConfigTest extends TestCase
         new RateLimitConfig(10, 'fortnight');
     }
 
-    public function testJsonSerialize(): void
-    {
-        $config = new RateLimitConfig(10, 60, RateLimitPolicy::SLIDING_WINDOW, 5, RateLimitScope::PER_TOOL);
-
-        self::assertSame([
-            'limit' => 10,
-            'intervalSeconds' => 60,
-            'policy' => 'sliding_window',
-            'burst' => 5,
-            'scope' => 'per_tool',
-        ], $config->jsonSerialize());
-    }
 }
