@@ -738,6 +738,52 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallFallsBackToUnverifiedAndPreservesTheOriginalErrorWhenHasItselfThrows(): void
+    {
+        // has() is PSR-11 API the container implements, not internal state this
+        // package controls: a non-conforming implementation could throw from it just
+        // as easily as from get(). The real resolution failure (FakeNotFoundException,
+        // reported as METHOD_NOT_FOUND) must survive regardless -- never replaced by
+        // whatever has() itself raised -- and the rate limit must still be enforced,
+        // conservatively falling back to toolExists: false rather than being skipped.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+        $this->repository->method('has')->willThrowException(new RuntimeException('has() is broken too'));
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+        self::assertSame('unknown-tool', $store->lastKey);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallNeverCallsHasWhenNoRateLimitGuardIsConfigured(): void
+    {
+        // $this->procedure (from setUp()) has no RateLimitGuard -- the documented
+        // "zero overhead" case. has() must not be called at all, not even on the
+        // resolution-failure path, since it is otherwise evaluated as an argument
+        // expression before enforceRateLimit()'s own null-guard check could run.
+        $this->repository->expects(self::never())->method('has');
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+
+        try {
+            $this->procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallUsesAToolDeclaredRateLimitOverTheServerDefault(): void
     {
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 9, 10));

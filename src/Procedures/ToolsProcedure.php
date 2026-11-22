@@ -126,7 +126,27 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // when $name is NOT a verified identity it is never keyed by $name itself
                 // (see RateLimitContext::forUnknownTool()), so probing with made-up names
                 // cannot be used to bypass that default.
-                $this->enforceRateLimit(null, $this->toolsContainer->has($name), $name, $arguments, $_meta, $meta);
+                //
+                // Guarded by $this->rateLimitGuard !== null here, not left to
+                // enforceRateLimit()'s own (otherwise sufficient) check: has() is an
+                // argument expression, evaluated before enforceRateLimit() runs at all,
+                // so skipping the call itself is the only way to keep this path truly
+                // free when no guard is configured. has() is also PSR-11 API the
+                // container implements, not internal state this package controls, so a
+                // non-conforming implementation could throw from it just as one could
+                // from get() -- wrapped separately so a broken has() can never replace
+                // $exception (the real resolution failure) with itself, nor skip
+                // enforceRateLimit() outright; it just falls back to the same
+                // conservative "unverified" treatment a non-conforming get() already gets.
+                if ($this->rateLimitGuard !== null) {
+                    try {
+                        $toolExists = $this->toolsContainer->has($name);
+                    } catch (\Throwable) {
+                        $toolExists = false;
+                    }
+
+                    $this->enforceRateLimit(null, $toolExists, $name, $arguments, $_meta, $meta);
+                }
 
                 throw $exception;
             }
