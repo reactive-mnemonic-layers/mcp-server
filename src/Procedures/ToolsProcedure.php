@@ -27,7 +27,6 @@ use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use Error;
 use Exception;
 use Psr\Container\ContainerExceptionInterface;
-use Psr\Container\NotFoundExceptionInterface;
 
 /**
  * MCP procedure group exposing the "tools/*" JSON-RPC methods: "tools/list"
@@ -112,31 +111,22 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // Resolution failed; still enforced (not skipped outright), since
                 // repeatedly triggering a resolution failure is itself a cheap way to
                 // spam the server if left completely uncounted -- but WHICH bucket
-                // depends on whether $name itself can be trusted as a verified identity:
-                //
-                // - PSR-11's NotFoundExceptionInterface means $name itself was not
-                //   recognized (or, for a container that overloads this interface for a
-                //   transitive dependency failure too -- e.g. Symfony DependencyInjection,
-                //   PHP-DI -- MAY mean a registered tool's own dependency wasn't found;
-                //   PSR-11 gives no portable way to tell the two apart, so this is
-                //   deliberately treated as the less-precise but safer case below rather
-                //   than risk keying by a name that might not actually be verified).
-                // - Any other ContainerExceptionInterface means the container did
-                //   recognize $name but failed to construct it for an unrelated reason
-                //   (e.g. a missing dependency); $name is a verified identity here.
-                // - Anything else (a bare \Error, e.g. from a non-conforming container
-                //   that lets a TypeError/ArgumentCountError escape instead of wrapping
-                //   it in a PSR-11 exception at all) gives no guarantee $name was
-                //   recognized as registered before the failure either.
+                // depends on whether $name itself can be trusted as a verified identity.
+                // has() is PSR-11's own, authoritative answer to exactly that question
+                // (the spec guarantees has($id) === true iff get($id) will not throw a
+                // NotFoundExceptionInterface), so it is asked directly here rather than
+                // inferred by sniffing which exception type get() happened to throw --
+                // which cannot, even in principle, tell apart "$name itself was never
+                // registered" from "a registered tool's own transitive dependency wasn't
+                // found," since real containers (Symfony DependencyInjection, PHP-DI)
+                // throw the same NotFoundExceptionInterface for both.
                 //
                 // Either way there is no constructed object to check ProvideRateLimit or
                 // the #[RateLimit] attribute against, so only a server default can apply;
                 // when $name is NOT a verified identity it is never keyed by $name itself
                 // (see RateLimitContext::forUnknownTool()), so probing with made-up names
                 // cannot be used to bypass that default.
-                $toolExists = $exception instanceof ContainerExceptionInterface
-                    && !($exception instanceof NotFoundExceptionInterface);
-                $this->enforceRateLimit(null, $toolExists, $name, $arguments, $_meta, $meta);
+                $this->enforceRateLimit(null, $this->toolsContainer->has($name), $name, $arguments, $_meta, $meta);
 
                 throw $exception;
             }
@@ -251,8 +241,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * allowance into $meta so a successful result can surface it, under the
      * non-reserved `com.alcedo-rml/rateLimit` key (the same convention
      * {@see \Alcedo\Rml\McpServer\Result\SubscriptionsListenResult} uses) rather than
-     * a bare `rateLimit`, so it cannot collide with a `_meta` entry a {@see ProvideMeta}
-     * tool contributes under that name itself.
+     * a bare `rateLimit`. A {@see ProvideMeta} tool cannot forge that key: this call
+     * merges it into $meta before {@see self::postToolExecution()} ever runs, and that
+     * method strips the whole `com.alcedo-rml/` namespace from whatever a tool
+     * contributes before merging it in -- not just this key, and not only when it
+     * happens to already be set (`$meta += ...` would otherwise let an *unset* key,
+     * e.g. when this call resolves no applicable config at all, through untouched).
      *
      * Anything thrown while resolving or enforcing the limit — a {@see ValidationException}
      * from a misconfigured `#[RateLimit]` attribute (e.g. a non-positive limit), or any
@@ -429,7 +423,29 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         }
 
         if ($theTool && $toolInfo['isMetaProvider']) {
-            $meta += $theTool->getMeta();
+            $meta += self::withoutReservedMetaKeys($theTool->getMeta());
         }
+    }
+
+    /**
+     * Strips the `com.alcedo-rml/` namespace this package reserves for its own
+     * `_meta` extensions (e.g. `com.alcedo-rml/rateLimit`) from a {@see ProvideMeta}
+     * tool's own contribution, so a tool cannot forge an entry under a key this
+     * package itself owns the meaning of — regardless of whether this call happens
+     * to have already set that key itself (`$meta += ...` only protects an
+     * already-set key; an unset one, e.g. when no rate limit config applies to this
+     * call at all, would otherwise be free for the tool to fill in).
+     *
+     * @param array $meta The tool's own contributed `_meta` entries.
+     *
+     * @return array $meta, with every `com.alcedo-rml/`-prefixed key removed.
+     */
+    private static function withoutReservedMetaKeys(array $meta): array
+    {
+        return array_filter(
+            $meta,
+            static fn (int|string $key): bool => !(is_string($key) && str_starts_with($key, 'com.alcedo-rml/')),
+            ARRAY_FILTER_USE_KEY
+        );
     }
 }

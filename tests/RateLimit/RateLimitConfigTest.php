@@ -123,4 +123,33 @@ class RateLimitConfigTest extends TestCase
         new RateLimitConfig(10, 'fortnight');
     }
 
+    public function testConstructorAcceptsAWhitespacePaddedNumericStringInterval(): void
+    {
+        $config = new RateLimitConfig(1, ' 60 ');
+
+        self::assertSame(60, $config->intervalSeconds);
+    }
+
+    public function testConstructorRejectsADecimalIntervalWithANumberSpecificMessageNotTheNamedWindowOne(): void
+    {
+        // Before the fix, a decimal string failed the digit-only check and fell
+        // through to the "unrecognized named window" branch, implying a word like
+        // "minute" was expected -- misleading for a config template that produced a
+        // slightly malformed number rather than a typo'd named window.
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a whole number of seconds');
+
+        new RateLimitConfig(1, '60.5');
+    }
+
+    public function testConstructorRejectsAnOutOfRangeNumericStringIntervalInsteadOfSilentlyClampingIt(): void
+    {
+        // Before the fix, (int) "99999999999999999999" silently clamped to
+        // PHP_INT_MAX instead of being rejected, accepting a ~292-billion-year
+        // window with no signal the input was malformed.
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a whole number of seconds');
+
+        new RateLimitConfig(1, '99999999999999999999');
+    }
 }

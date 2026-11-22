@@ -68,12 +68,20 @@ final readonly class RateLimitConfig
      */
     private static function normalizeInterval(int|string $interval): int
     {
-        // A signed numeric string (e.g. "-5") is recognized as a number here too,
-        // rather than falling through to the "unrecognized named window" branch
-        // below with a message that misleadingly implies it should have been a
-        // word like "minute" — it is a number, just an invalid (non-positive) one.
-        if (is_int($interval) || preg_match('/^[+-]?\d+$/', $interval) === 1) {
-            $seconds = (int) $interval;
+        // is_numeric() is the gate deciding "this looks like a number, not a named
+        // window" -- true for a signed int, a decimal ("60.5"), whitespace-padded
+        // ("  60"), or an out-of-range value ("99999999999999999999") alike, so every
+        // one of those gets a number-specific error below rather than falling through
+        // to the "unrecognized named window" branch with a message that misleadingly
+        // implies a word like "minute" was expected -- it is a number, just an
+        // invalid one. filter_var(..., FILTER_VALIDATE_INT) is then the actual parse:
+        // unlike a bare (int) cast, it returns false rather than silently truncating
+        // a decimal or clamping an out-of-range value to PHP_INT_MAX.
+        if (is_int($interval) || is_numeric($interval)) {
+            $seconds = is_int($interval) ? $interval : filter_var($interval, FILTER_VALIDATE_INT);
+            if ($seconds === false) {
+                throw new ValidationException('Rate limit interval must be a whole number of seconds');
+            }
             if ($seconds < 1) {
                 throw new ValidationException('Rate limit interval must be a positive number of seconds');
             }

@@ -322,6 +322,40 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallStripsAForgedReservedMetaKeyFromAProvideMetaToolWhenNoRateLimitApplies(): void
+    {
+        // No RateLimitGuard is configured at all ($this->procedure, from setUp()), so
+        // enforceRateLimit() never sets 'com.alcedo-rml/rateLimit' itself -- the exact
+        // condition under which `$meta += $theTool->getMeta()` would otherwise let a
+        // ProvideMeta tool's own forged entry under that key through untouched.
+        $this->repository->method('get')->willReturn(new ReservedMetaForgingToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        $meta = $result->jsonSerialize()['_meta'];
+        self::assertSame('meta-value', $meta['custom']);
+        self::assertArrayNotHasKey('com.alcedo-rml/rateLimit', $meta);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotLetAProvideMetaToolOverrideARealRateLimitMeta(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5, resetAt: 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new ReservedMetaForgingToolFixture());
+
+        $result = $procedure->call('search');
+
+        $meta = $result->jsonSerialize()['_meta'];
+        self::assertSame('meta-value', $meta['custom']);
+        self::assertSame(['remaining' => 4, 'limit' => 5, 'resetAt' => 1_700_000_000], $meta['com.alcedo-rml/rateLimit']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallHandsTheRequestMetaToARequireMetaTool(): void
     {
         $tool = new MetaRequiringToolFixture();
@@ -578,10 +612,10 @@ class ToolsTest extends TestCase
         // A container throwing a general ContainerExceptionInterface (e.g. a real,
         // registered tool whose construction failed because a dependency is
         // temporarily unavailable) is a different condition from the tool name
-        // simply not existing (PSR-11's more specific NotFoundExceptionInterface,
-        // used by the other tests above). $name here is a verified identity, so the
-        // server default still applies and must be keyed by the real tool name,
-        // never by the shared "unknown-tool"/probing bucket -- and never checking a
+        // simply not existing. has($name) -- PSR-11's own, authoritative answer --
+        // says true here: $name is a verified identity, so the server default
+        // still applies and must be keyed by the real tool name, never by the
+        // shared "unknown-tool"/probing bucket -- and never checking a
         // ProvideRateLimit/#[RateLimit] config, since there is no constructed object
         // to read it from.
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
@@ -591,6 +625,7 @@ class ToolsTest extends TestCase
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new FakeContainerException('construction failed'));
+        $this->repository->expects(self::once())->method('has')->with('search')->willReturn(true);
 
         try {
             $procedure->call('search');
@@ -616,6 +651,7 @@ class ToolsTest extends TestCase
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new FakeContainerException('construction failed'));
+        $this->repository->method('has')->willReturn(true);
 
         try {
             $procedure->call('search');
@@ -632,10 +668,10 @@ class ToolsTest extends TestCase
         // PHP interfaces are not enforced at runtime: a naive reflection-based
         // container that does `new $class(...$args)` without wrapping construction
         // failures in a PSR-11 exception can let a bare TypeError/ArgumentCountError
-        // escape instead. Such a container gives no guarantee $name was recognized
-        // as registered before the failure, so this must be treated the same,
-        // conservative way as a genuinely unverified name (toolExists: false) --
-        // still counted against the server default, never skipped outright.
+        // escape instead -- but has($name) is a separate, simpler call than get($name)
+        // (it does not need to actually construct anything), so even such a container
+        // can still answer it correctly. toolExists is derived from that answer
+        // directly, regardless of what type get() happened to throw.
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
         $procedure = new ToolsProcedure(
             $this->repository,
@@ -643,6 +679,7 @@ class ToolsTest extends TestCase
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
+        $this->repository->method('has')->willReturn(true);
 
         try {
             $procedure->call('search');
@@ -651,6 +688,7 @@ class ToolsTest extends TestCase
             self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
         }
         self::assertSame(1, $store->consumeCalls);
+        self::assertSame('tool:search', $store->lastKey);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -663,6 +701,7 @@ class ToolsTest extends TestCase
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
+        $this->repository->method('has')->willReturn(true);
 
         try {
             $procedure->call('search');
@@ -671,6 +710,31 @@ class ToolsTest extends TestCase
             self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
         }
         self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotTrustAnUnregisteredToolNameEvenWhenANonConformingContainerLeaksABareError(): void
+    {
+        // The opposite of the above: has($name) says false, so even though get()
+        // threw a bare \Error rather than a PSR-11 exception, $name is still treated
+        // as unverified, attacker-controlled input -- never keyed by the name itself.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
+        $this->repository->method('has')->willReturn(false);
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+        self::assertSame('unknown-tool', $store->lastKey);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -845,6 +909,24 @@ class MetaProvidingToolFixture implements ProvideMeta
     public function __construct()
     {
         $this->meta = ['custom' => 'meta-value'];
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class ReservedMetaForgingToolFixture implements ProvideMeta
+{
+    use MetaAwareTrait;
+
+    public function __construct()
+    {
+        $this->meta = [
+            'custom' => 'meta-value',
+            'com.alcedo-rml/rateLimit' => ['remaining' => 999_999, 'limit' => 999_999, 'resetAt' => 0],
+        ];
     }
 
     public function __invoke(): string
