@@ -11,6 +11,18 @@ namespace Alcedo\Rml\McpServer\RateLimit;
  * that is resolved entirely downstream. A {@see \Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver}
  * that needs to key by caller must source that identity itself (e.g. from
  * its own request-scoped service), not from this context.
+ *
+ * When {@see self::$toolExists} is false, every one of {@see self::$toolName},
+ * {@see self::$arguments}, and {@see self::argumentsHash()} is unverified,
+ * attacker-controlled input for a tool that does not exist — not just the
+ * name. A {@see \Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver} MUST NOT
+ * key or scope by any of them in that case; varying any one of them on every
+ * probe would manufacture a fresh, individually-unthrottled counter exactly
+ * as varying the name alone would. {@see self::argumentsHash()} already
+ * enforces this for itself (collapsing to a fixed value whenever `$toolExists`
+ * is false); the raw {@see self::$arguments} array carries no equivalent
+ * protection, since it is a public property a resolver could still read and
+ * hash itself instead of going through {@see self::argumentsHash()}.
  */
 final readonly class RateLimitContext
 {
@@ -87,12 +99,21 @@ final readonly class RateLimitContext
      * arguments themselves as a key. Guaranteed never to throw, regardless of what
      * {@see self::$arguments} contains — see {@see self::encodeArguments()}.
      *
+     * Returns a fixed value, ignoring the actual arguments entirely, when {@see
+     * self::$toolExists} is false: those arguments are unverified, attacker-controlled
+     * input for a tool that does not exist, and hashing them for real would let an
+     * attacker manufacture a fresh, individually-unthrottled counter on every probe
+     * simply by varying the arguments instead of the tool name — the same bypass
+     * {@see self::forUnknownTool()}'s own docblock describes for `toolName`.
+     *
      * @return string
      */
     public function argumentsHash(): string
     {
         if (!isset($this->argumentsHash)) {
-            $this->argumentsHash = hash('sha256', self::encodeArguments($this->arguments));
+            $this->argumentsHash = $this->toolExists
+                ? hash('sha256', self::encodeArguments($this->arguments))
+                : 'unknown-tool';
         }
 
         return $this->argumentsHash;

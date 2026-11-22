@@ -22,13 +22,25 @@ use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
 final class RateLimitGuard
 {
     /**
+     * The cache is cleared outright, rather than evicted entry-by-entry, once it
+     * reaches this many distinct tool classes — a simple safety valve against
+     * unbounded growth in a long-running process (the persistent stdio loop, an
+     * HTTP worker) if the host application registers tools under a large or
+     * unbounded number of distinct classes (e.g. one generated per request).
+     * {@see self::$attributeConfigCache}'s own size is checked against this
+     * before every write, never consulted by anything else.
+     */
+    private const int ATTRIBUTE_CONFIG_CACHE_LIMIT = 1000;
+
+    /**
      * @var array<class-string, RateLimitConfig|null> Memoizes {@see self::readAttributeConfig()}
      *      per tool class, since a {@see RateLimit} attribute's config is invariant for a given
      *      class — re-reflecting and re-instantiating it on every single call to the same tool
-     *      class would otherwise redo identical work on every "tools/call" invocation. Not
-     *      `readonly`: a static property cannot be, even inside an otherwise-immutable class — the
-     *      {@see self::$store} and {@see self::$keyResolver} dependencies below are marked
-     *      individually instead of via a class-level `readonly` modifier for that reason.
+     *      class would otherwise redo identical work on every "tools/call" invocation. Bounded
+     *      by {@see self::ATTRIBUTE_CONFIG_CACHE_LIMIT}. Not `readonly`: a static property
+     *      cannot be, even inside an otherwise-immutable class — the {@see self::$store} and
+     *      {@see self::$keyResolver} dependencies below are marked individually instead of via
+     *      a class-level `readonly` modifier for that reason.
      */
     private static array $attributeConfigCache = [];
 
@@ -136,6 +148,10 @@ final class RateLimitGuard
 
             $reflection = $reflection->getParentClass();
         } while ($reflection !== false);
+
+        if (count(self::$attributeConfigCache) >= self::ATTRIBUTE_CONFIG_CACHE_LIMIT) {
+            self::$attributeConfigCache = [];
+        }
 
         return self::$attributeConfigCache[$class] = $config;
     }

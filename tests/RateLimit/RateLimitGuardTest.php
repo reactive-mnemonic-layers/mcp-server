@@ -150,6 +150,30 @@ class RateLimitGuardTest extends TestCase
 
         self::assertSame($status, $result);
     }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadAttributeConfigCacheResetsOnceItReachesItsLimit(): void
+    {
+        $cacheProperty = new \ReflectionProperty(RateLimitGuard::class, 'attributeConfigCache');
+        $original = $cacheProperty->getValue();
+
+        try {
+            $limit = (new \ReflectionClassConstant(RateLimitGuard::class, 'ATTRIBUTE_CONFIG_CACHE_LIMIT'))
+                ->getValue();
+            $cacheProperty->setValue(null, array_fill_keys(
+                array_map(static fn (int $i): string => 'Fixture\\Fake' . $i, range(1, $limit)),
+                null
+            ));
+
+            $this->guard->check(new PlainToolFixture(), $this->context);
+
+            $cache = $cacheProperty->getValue();
+            self::assertCount(1, $cache);
+            self::assertArrayHasKey(PlainToolFixture::class, $cache);
+        } finally {
+            $cacheProperty->setValue(null, $original);
+        }
+    }
 }
 
 class SelfRateLimitedToolFixture implements SelfRateLimited

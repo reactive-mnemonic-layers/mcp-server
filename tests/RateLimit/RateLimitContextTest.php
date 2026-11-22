@@ -82,4 +82,16 @@ class RateLimitContextTest extends TestCase
         self::assertSame($first->argumentsHash(), $second->argumentsHash());
         self::assertNotSame($first->argumentsHash(), $third->argumentsHash());
     }
+
+    public function testArgumentsHashIgnoresTheActualArgumentsForAnUnknownTool(): void
+    {
+        // The arguments of an unknown-tool probe are just as attacker-controlled as
+        // the tool name itself -- varying them must not be able to manufacture a
+        // fresh, individually-unthrottled counter the way varying the name alone
+        // was already shown not to (see ToolOnlyRateLimitKeyResolverTest).
+        $first = RateLimitContext::forUnknownTool('bogus', ['nonce' => 'one'], []);
+        $second = RateLimitContext::forUnknownTool('bogus', ['nonce' => 'two'], []);
+
+        self::assertSame($first->argumentsHash(), $second->argumentsHash());
+    }
 }
