@@ -179,6 +179,30 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallStillConsumesTheRateLimitWhenTheToolReturnsAResultDirectly(): void
+    {
+        // The rate limit is still enforced correctly on this path (the store is
+        // consumed) even though the tool's own Result is returned exactly as built,
+        // without the rate-limit _meta merged in -- the same pre-existing tradeoff
+        // ProvideMeta already makes for a directly-returned Result elsewhere in
+        // this codebase (e.g. ResourcesProcedure::read()). This is the accepted,
+        // documented limitation, not a gap to close.
+        $toolResult = new InputRequestsResult([], 'opaque-state');
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new ResultReturningToolFixture($toolResult));
+
+        $result = $procedure->call('search');
+
+        self::assertSame($toolResult, $result);
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallWrapsAValidationExceptionAsAnInvalidParamsError(): void
     {
         $this->repository->method('get')->willReturn(new ValidationThrowingToolFixture());

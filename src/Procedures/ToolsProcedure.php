@@ -119,6 +119,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponses, $requestState, $_meta);
             $content = is_callable($tool) ? $tool(...$arguments) : $tool;
             if ($content instanceof Result) {
+                // Returned exactly as the tool built it, deliberately without merging
+                // $meta (which may by now carry rate-limit bookkeeping from
+                // enforceRateLimit() above, consumed correctly regardless) into it:
+                // a tool/container that returns its own Result already takes full
+                // control of the response shape, the same way it already bypasses
+                // ProvideMeta's merge via this exact pattern elsewhere in this
+                // codebase (e.g. ResourcesProcedure::read()). The rate limit is still
+                // enforced correctly either way; only the informational _meta
+                // surfacing of the remaining allowance is unavailable on this path.
                 return $content;
             }
             $preparedContent = $this->prepareContent($content);
