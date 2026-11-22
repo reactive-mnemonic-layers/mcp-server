@@ -8,6 +8,7 @@ use Alcedo\Rml\JsonRpc\ProceduresCollection;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
+use Alcedo\Rml\McpServer\Procedures\CompletionProcedure;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
@@ -39,6 +40,7 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
      * @param ResourcesProcedure|null $resourceProcedure The resources procedure group, if any.
      * @param ContainerInterface $provider A container used to resolve the underlying services.
      * @param SubscriptionsProcedure|null $subscriptionsProcedure The subscriptions procedure group, if any.
+     * @param CompletionProcedure|null $completionProcedure The completion procedure group, if any.
      */
     public function __construct(
         private readonly ?ServerProcedure $serverProcedure,
@@ -46,7 +48,8 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
         private readonly ?PromptsProcedure $promptsProcedure,
         private readonly ?ResourcesProcedure $resourceProcedure,
         ContainerInterface $provider,
-        private readonly ?SubscriptionsProcedure $subscriptionsProcedure = null
+        private readonly ?SubscriptionsProcedure $subscriptionsProcedure = null,
+        private readonly ?CompletionProcedure $completionProcedure = null
     ) {
         parent::__construct($provider, []);
     }
@@ -71,6 +74,7 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
             $this->loadProcedureMap($this->promptsProcedure);
             $this->loadProcedureMap($this->resourceProcedure);
             $this->loadProcedureMap($this->subscriptionsProcedure);
+            $this->loadProcedureMap($this->completionProcedure);
         }
     }
 

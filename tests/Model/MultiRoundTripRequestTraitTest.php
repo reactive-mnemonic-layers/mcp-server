@@ -16,16 +16,16 @@ class MultiRoundTripRequestTraitTest extends TestCase
 
     public function testGetInputResponseDefaultsToAnEmptyArray(): void
     {
-        self::assertSame([], $this->subject()->getInputResponse());
+        self::assertSame([], $this->subject()->getInputResponses());
     }
 
-    public function testSetInputResponseIsReturnedByGetInputResponse(): void
+    public function testSetInputResponsesIsReturnedByGetInputResponses(): void
     {
         $subject = $this->subject();
 
-        $subject->setInputResponse(['github_login' => ['action' => 'accept']]);
+        $subject->setInputResponses(['github_login' => ['action' => 'accept']]);
 
-        self::assertSame(['github_login' => ['action' => 'accept']], $subject->getInputResponse());
+        self::assertSame(['github_login' => ['action' => 'accept']], $subject->getInputResponses());
     }
 
     public function testSetRequestStateIsReturnedByGetRequestState(): void

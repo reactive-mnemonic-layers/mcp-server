@@ -18,12 +18,12 @@ trait MultiRoundTripRequestTrait
         $this->requestState = $requestState;
     }
 
-    public function getInputResponse(): array
+    public function getInputResponses(): array
     {
         return $this->inputResponses;
     }
 
-    public function setInputResponse(array $inputResponses): void
+    public function setInputResponses(array $inputResponses): void
     {
         $this->inputResponses = $inputResponses;
     }

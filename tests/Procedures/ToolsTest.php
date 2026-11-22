@@ -294,7 +294,7 @@ class ToolsTest extends TestCase
         $result = $this->procedure->call(
             'search',
             requestState: 'resume-token',
-            inputResponse: ['answer' => 'yes']
+            inputResponses: ['answer' => 'yes']
         );
 
         self::assertEquals([
@@ -468,6 +468,6 @@ class MultiRoundTripToolFixture implements \Alcedo\Rml\McpServer\Contract\MultiR
 
     public function __invoke(): string
     {
-        return $this->getRequestState() . '|' . json_encode($this->getInputResponse());
+        return $this->getRequestState() . '|' . json_encode($this->getInputResponses());
     }
 }

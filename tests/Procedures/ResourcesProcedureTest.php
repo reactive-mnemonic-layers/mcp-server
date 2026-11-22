@@ -3,11 +3,16 @@
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
+use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
 use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
+use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Resource\ListResourceResult;
 use Alcedo\Rml\McpServer\Result\Resource\ListResourceTemplatesResult;
 use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
@@ -151,5 +156,79 @@ class ResourcesProcedureTest extends TestCase
 
         self::assertSame('resources', $procedure->name());
         self::assertSame([], $procedure->capabilities());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadWiresInputResponsesRequestStateAndMetaIntoAMultiRoundTripContainer(): void
+    {
+        $container = new MultiRoundTripResourcesContainerFixture();
+        $container->contents = [new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain')];
+
+        $procedure = new ResourcesProcedure($container);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        $result = $procedure->read(
+            'file:///notes.txt',
+            requestState: 'resume-token',
+            inputResponses: ['answer' => 'yes'],
+            _meta: ['io.modelcontextprotocol/protocolVersion' => '2026-07-28']
+        );
+
+        self::assertInstanceOf(ReadResourceResult::class, $result);
+        self::assertSame('resume-token', $container->getRequestState());
+        self::assertSame(['answer' => 'yes'], $container->getInputResponses());
+        self::assertSame(['io.modelcontextprotocol/protocolVersion' => '2026-07-28'], $container->receivedMeta);
+        self::assertSame('contributed-meta-value', $result->jsonSerialize()['_meta']['contributed']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadReturnsAResultFromTheContainerAsIs(): void
+    {
+        $pausedResult = new InputRequestsResult(['elicit' => ['method' => 'elicitation/create', 'params' => []]], 'request-state');
+        $this->resourcesContainer->expects(self::once())
+            ->method('read')
+            ->with('file:///notes.txt')
+            ->willReturn($pausedResult);
+
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        $result = $procedure->read('file:///notes.txt');
+
+        self::assertSame($pausedResult, $result);
+    }
+}
+
+class MultiRoundTripResourcesContainerFixture implements ResourcesContainer, MultiRoundTripRequest, RequireMeta, ProvideMeta
+{
+    use MultiRoundTripRequestTrait;
+
+    public array $contents = [];
+
+    public array $receivedMeta = [];
+
+    public function list(string $cursor = ''): array
+    {
+        return [];
+    }
+
+    public function read(string $uri): array
+    {
+        return $this->contents;
+    }
+
+    public function listTemplates(string $cursor = ''): array
+    {
+        return [];
+    }
+
+    public function setMeta(array $meta): void
+    {
+        $this->receivedMeta = $meta;
+    }
+
+    public function getMeta(): array
+    {
+        return ['contributed' => 'contributed-meta-value'];
     }
 }

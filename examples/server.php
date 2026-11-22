@@ -7,13 +7,17 @@ use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\Model\Icon;
+use Alcedo\Rml\McpServer\Model\PromptReference;
+use Alcedo\Rml\McpServer\Model\ResourceTemplateReference;
 use Alcedo\Rml\McpServer\Model\Server as ServerModel;
 use Alcedo\Rml\McpServer\Notification\InMemoryNotificationEmitter;
+use Alcedo\Rml\McpServer\Procedures\CompletionProcedure;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Procedures\SubscriptionsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
+use Alcedo\Rml\McpServer\Repository\CompletionProvider as CompletionProviderInterface;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer as PromptsContainerInterface;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer as ResourcesContainerInterface;
 use Alcedo\Rml\McpServer\Repository\ServerRepository as ServerRepositoryInterface;
@@ -216,18 +220,45 @@ class ResourcesContainer implements ResourcesContainerInterface
     }
 }
 
+class CompletionsContainer implements CompletionProviderInterface
+{
+    public function complete(
+        PromptReference|ResourceTemplateReference $ref,
+        string $argumentName,
+        string $argumentValue,
+        array $contextArguments = []
+    ): array {
+        $candidates = match (true) {
+            $ref instanceof PromptReference && $ref->name === 'summarize' && $argumentName === 'text' => [
+                'This is the content of the example resource.',
+            ],
+            $ref instanceof ResourceTemplateReference => ['example'],
+            default => [],
+        };
+
+        $values = array_values(array_filter(
+            $candidates,
+            static fn (string $candidate): bool => str_starts_with($candidate, $argumentValue)
+        ));
+
+        return ['values' => $values, 'total' => count($values), 'hasMore' => false];
+    }
+}
+
 $serverProcedure = new ServerProcedure();
 $toolsProcedure = new ToolsProcedure(new ToolsContainer);
 $promptsProcedure = new PromptsProcedure(new PromptsContainer);
 $resourcesProcedure = new ResourcesProcedure(new ResourcesContainer);
 $subscriptionsProcedure = new SubscriptionsProcedure(new InMemoryNotificationEmitter());
+$completionProcedure = new CompletionProcedure(new CompletionsContainer);
 
 $container = new class (
     $serverProcedure,
     $toolsProcedure,
     $promptsProcedure,
     $resourcesProcedure,
-    $subscriptionsProcedure
+    $subscriptionsProcedure,
+    $completionProcedure
 ) implements ContainerInterface
 {
     private array $procedures;
@@ -237,7 +268,8 @@ $container = new class (
         ToolsProcedure $toolsProcedure,
         PromptsProcedure $promptsProcedure,
         ResourcesProcedure $resourcesProcedure,
-        SubscriptionsProcedure $subscriptionsProcedure
+        SubscriptionsProcedure $subscriptionsProcedure,
+        CompletionProcedure $completionProcedure
     ) {
         $this->procedures = [
             ServerProcedure::class => $serverProcedure,
@@ -245,6 +277,7 @@ $container = new class (
             PromptsProcedure::class => $promptsProcedure,
             ResourcesProcedure::class => $resourcesProcedure,
             SubscriptionsProcedure::class => $subscriptionsProcedure,
+            CompletionProcedure::class => $completionProcedure,
         ];
     }
 
@@ -269,7 +302,8 @@ $mpcProceduresCollection = new McpProtocol(
     $promptsProcedure,
     $resourcesProcedure,
     $container,
-    $subscriptionsProcedure
+    $subscriptionsProcedure,
+    $completionProcedure
 );
 
 $rpcServer = new Alcedo\Rml\McpServer\McpServer($mpcProceduresCollection, new RequestFactory());

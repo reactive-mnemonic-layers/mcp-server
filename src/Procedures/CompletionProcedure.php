@@ -1,0 +1,124 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Procedures;
+
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Contract\McpPrimitive;
+use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\PromptReference;
+use Alcedo\Rml\McpServer\Model\ResourceTemplateReference;
+use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Repository\CompletionProvider;
+use Alcedo\Rml\McpServer\Result\CompleteResult;
+
+/**
+ * MCP procedure group exposing the "completion/complete" JSON-RPC method,
+ * used by clients to request autocompletion suggestions for a prompt or
+ * resource template argument, as defined by the MCP specification.
+ */
+final class CompletionProcedure implements McpProcedure, McpPrimitive
+{
+    /**
+     * Constructor method.
+     *
+     * @param CompletionProvider $completionProvider The repository used to resolve completions.
+     */
+    public function __construct(private readonly CompletionProvider $completionProvider)
+    {
+        // ...
+    }
+
+    /**
+     * Resolves autocompletion suggestions for a prompt or resource template argument.
+     *
+     * @param array $ref The wire representation of the reference being completed,
+     *                    discriminated by its "type" ("ref/prompt" or "ref/resource").
+     * @param array $argument The argument being completed, with "name" and "value" keys.
+     * @param array $context Additional context, with an optional "arguments" map of
+     *                        previously-resolved argument values.
+     * @param array $_meta The request's `_meta` bag.
+     *
+     * @return CompleteResult
+     *
+     * @throws ErrorException
+     */
+    public function complete(array $ref, array $argument, array $context = [], array $_meta = []): CompleteResult
+    {
+        try {
+            $reference = $this->resolveReference($ref);
+            $completion = $this->completionProvider->complete(
+                $reference,
+                (string) ($argument['name'] ?? ''),
+                (string) ($argument['value'] ?? ''),
+                $context['arguments'] ?? []
+            );
+
+            return new CompleteResult(
+                'complete',
+                array_values($completion['values'] ?? []),
+                $completion['total'] ?? null,
+                $completion['hasMore'] ?? null
+            );
+        } catch (ValidationException $exception) {
+            throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
+                'ref' => $ref,
+                'argument' => $argument,
+                'validation_message' => $exception->getMessage(),
+            ]);
+        }
+    }
+
+    /**
+     * Resolves the wire representation of a "completion/complete" request's `ref`
+     * parameter into its corresponding reference type, by its "type" discriminator.
+     *
+     * @param array $ref The decoded `ref` parameter.
+     *
+     * @return PromptReference|ResourceTemplateReference
+     *
+     * @throws ValidationException If the "type" discriminator is missing or unrecognized.
+     */
+    private function resolveReference(array $ref): PromptReference|ResourceTemplateReference
+    {
+        return match ($ref['type'] ?? null) {
+            'ref/prompt' => PromptReference::fromArray($ref),
+            'ref/resource' => ResourceTemplateReference::fromArray($ref),
+            default => throw new ValidationException(sprintf(
+                'Unrecognized completion reference type "%s"',
+                (string) ($ref['type'] ?? '')
+            )),
+        };
+    }
+
+    /**
+     * @param Server $server The server the procedures are being registered for.
+     *
+     * @return array
+     */
+    public function getProceduresMap(Server $server): array
+    {
+        return [
+            'completion/complete' => [static::class, 'complete'],
+        ];
+    }
+
+    /**
+     * @return string The primitive name under which the capabilities are advertised.
+     */
+    public function name(): string
+    {
+        return 'completions';
+    }
+
+    /**
+     * @return array The capability flags advertised for the completions primitive. Always
+     *               empty: the MCP specification declares "completions" as a flag-less
+     *               capability object.
+     */
+    public function capabilities(): array
+    {
+        return [];
+    }
+}

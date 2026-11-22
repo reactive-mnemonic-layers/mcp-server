@@ -5,11 +5,13 @@ namespace Alcedo\Rml\McpServer\Tests;
 use Alcedo\Rml\McpServer\Contract\NotificationEmitter;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Procedures\CompletionProcedure;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
 use Alcedo\Rml\McpServer\Procedures\SubscriptionsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
+use Alcedo\Rml\McpServer\Repository\CompletionProvider;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
@@ -152,6 +154,30 @@ class McpProceduresCollectionTest extends TestCase
         $procedures->init($server);
 
         $this->assertTrue($procedures->has('subscriptions/listen'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testInitRegistersTheCompletionProcedureWhenGiven(): void
+    {
+        $completionProcedure = new CompletionProcedure($this->createMock(CompletionProvider::class));
+        $services = [ServerProcedure::class => $this->serverProcedure];
+        $provider = $this->createMock(ContainerInterface::class);
+        $provider->method('has')->willReturnCallback(static fn (string $id): bool => array_key_exists($id, $services));
+        $provider->method('get')->willReturnCallback(static fn (string $id) => $services[$id]);
+        $procedures = new McpProtocol(
+            $this->serverProcedure,
+            null,
+            null,
+            null,
+            $provider,
+            completionProcedure: $completionProcedure
+        );
+        $server = new Server('test-server', '1.0.0');
+
+        $procedures->init($server);
+
+        $this->assertTrue($procedures->has('completion/complete'));
+        $this->assertSame(['completions' => []], $server->capabilities());
     }
 
     #[AllowMockObjectsWithoutExpectations]

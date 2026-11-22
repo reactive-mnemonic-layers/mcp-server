@@ -16,7 +16,7 @@ interface MultiRoundTripRequest
      *
      * @return void
      */
-    public function setInputResponse(array $inputResponses): void;
+    public function setInputResponses(array $inputResponses): void;
 
     /**
      * Provides the opaque request state carried across round trips so the
