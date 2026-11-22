@@ -129,6 +129,21 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 $this->enforceRateLimit(null, true, $name, $arguments, $_meta, $meta);
 
                 throw $exception;
+            } catch (\Throwable $exception) {
+                // A non-conforming ToolsContainer implementation (PHP interfaces are not
+                // enforced at runtime) can let anything else escape here too -- e.g. a
+                // bare TypeError/ArgumentCountError from a naive reflection-based
+                // container that does `new $class(...$args)` without wrapping
+                // construction failures in a PSR-11 exception at all. Unlike the
+                // ContainerExceptionInterface case above, such a container gives no
+                // guarantee that $name was actually recognized as registered before the
+                // failure (it may have simply tried to instantiate whatever string it was
+                // given), so this is treated the same, conservative way as a genuinely
+                // unverified name: this is still a cheap way to spam the server if left
+                // uncounted, but $name itself cannot be trusted to key by.
+                $this->enforceRateLimit(null, false, $name, $arguments, $_meta, $meta);
+
+                throw $exception;
             }
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponses, $requestState, $_meta);
@@ -302,7 +317,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // signaling a specific condition itself) -- propagate it as-is rather
             // than masking its code/data behind a generic INTERNAL_ERROR below.
             throw $exception;
-        } catch (Exception $exception) {
+        } catch (\Throwable $exception) {
+            // \Throwable, not just Exception: a misbehaving store/tool implementation
+            // could just as easily raise a bare \Error (e.g. a TypeError from a type
+            // contract violation) as an Exception, and this is still a server-side
+            // problem either way, not something about this call's arguments.
             throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
                 'message' => $exception->getMessage(),

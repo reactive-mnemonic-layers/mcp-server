@@ -505,6 +505,31 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallWrapsABareErrorFromRateLimitEnforcementAsAnInternalErrorWithTheToolName(): void
+    {
+        // RateLimitGuard::check() (here, via a SelfRateLimited tool) can raise a
+        // bare \Error just as easily as an Exception; enforceRateLimit()'s own
+        // catch must cover both so the INTERNAL_ERROR it builds keeps the "tool"
+        // data key, rather than letting it escape to call()'s own, differently-shaped
+        // "catch (Error)" handler two frames up.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new SelfRateLimitedBareErrorThrowingToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame('search', $exception->toError()->data()['tool']);
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallCountsANonexistentToolNameAgainstTheServerDefault(): void
     {
         // A tool name that does not exist has no tool-specific config to resolve,
@@ -597,6 +622,53 @@ class ToolsTest extends TestCase
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException $exception) {
             self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallStillRateLimitsWhenANonConformingContainerLeaksABareError(): void
+    {
+        // PHP interfaces are not enforced at runtime: a naive reflection-based
+        // container that does `new $class(...$args)` without wrapping construction
+        // failures in a PSR-11 exception can let a bare TypeError/ArgumentCountError
+        // escape instead. Such a container gives no guarantee $name was recognized
+        // as registered before the failure, so this must be treated the same,
+        // conservative way as a genuinely unverified name (toolExists: false) --
+        // still counted against the server default, never skipped outright.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallPropagatesTheOriginalErrorWhenANonConformingContainerLeaksOneAndTheRateLimitAllows(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
         }
         self::assertSame(1, $store->consumeCalls);
     }
@@ -696,6 +768,19 @@ class SelfRateLimitedErrorThrowingToolFixture implements SelfRateLimited
     public function checkRateLimit(RateLimitContext $context): RateLimitStatus
     {
         throw new ErrorException('custom self-rate-limit error', ErrorCodes::METHOD_NOT_FOUND->value);
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class SelfRateLimitedBareErrorThrowingToolFixture implements SelfRateLimited
+{
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        throw new TypeError('store misconfigured');
     }
 
     public function __invoke(): string
