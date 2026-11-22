@@ -36,4 +36,22 @@ class RateLimitContextTest extends TestCase
         self::assertNotSame($first->argumentsHash, $third->argumentsHash);
         self::assertSame(hash('sha256', json_encode(['q' => 'hello'])), $first->argumentsHash);
     }
+
+    public function testForCallSubstitutesInvalidUtf8RatherThanCollapsingTheHash(): void
+    {
+        $invalidUtf8 = RateLimitContext::forCall('search', ['q' => "\xC3\x28"], []);
+        $empty = RateLimitContext::forCall('search', [], []);
+
+        self::assertNotSame(hash('sha256', ''), $invalidUtf8->argumentsHash);
+        self::assertNotSame($empty->argumentsHash, $invalidUtf8->argumentsHash);
+    }
+
+    public function testForCallFallsBackToSerializeWhenJsonEncodingFailsEntirely(): void
+    {
+        $withNan = RateLimitContext::forCall('search', ['x' => NAN], []);
+        $withInf = RateLimitContext::forCall('search', ['x' => INF], []);
+
+        self::assertSame(hash('sha256', serialize(['x' => NAN])), $withNan->argumentsHash);
+        self::assertNotSame($withNan->argumentsHash, $withInf->argumentsHash);
+    }
 }

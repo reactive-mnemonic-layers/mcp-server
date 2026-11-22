@@ -44,6 +44,24 @@ final readonly class RateLimitContext
      */
     public static function forCall(string $toolName, array $arguments, array $meta): self
     {
-        return new self($toolName, $arguments, $meta, hash('sha256', json_encode($arguments) ?: ''));
+        return new self($toolName, $arguments, $meta, hash('sha256', self::encodeArguments($arguments)));
+    }
+
+    /**
+     * Encodes $arguments for hashing, tolerating invalid UTF-8 (substituting the
+     * invalid bytes rather than failing outright) and falling back to
+     * {@see serialize()} on any other encoding failure, so that two different,
+     * not-cleanly-JSON-encodable argument sets never collapse into the same hash
+     * the way a bare `json_encode($arguments) ?: ''` would.
+     *
+     * @param array $arguments The arguments to encode.
+     *
+     * @return string
+     */
+    private static function encodeArguments(array $arguments): string
+    {
+        $encoded = json_encode($arguments, JSON_INVALID_UTF8_SUBSTITUTE);
+
+        return $encoded !== false ? $encoded : serialize($arguments);
     }
 }

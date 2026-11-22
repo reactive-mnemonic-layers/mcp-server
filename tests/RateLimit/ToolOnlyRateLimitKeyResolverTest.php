@@ -2,19 +2,19 @@
 
 namespace Alcedo\Rml\McpServer\Tests\RateLimit;
 
-use Alcedo\Rml\McpServer\RateLimit\DefaultRateLimitKeyResolver;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitContext;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitScope;
+use Alcedo\Rml\McpServer\RateLimit\ToolOnlyRateLimitKeyResolver;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-class DefaultRateLimitKeyResolverTest extends TestCase
+class ToolOnlyRateLimitKeyResolverTest extends TestCase
 {
-    private DefaultRateLimitKeyResolver $resolver;
+    private ToolOnlyRateLimitKeyResolver $resolver;
 
     protected function setUp(): void
     {
-        $this->resolver = new DefaultRateLimitKeyResolver();
+        $this->resolver = new ToolOnlyRateLimitKeyResolver();
     }
 
     public function testResolveReturnsAConstantKeyForGlobalScope(): void

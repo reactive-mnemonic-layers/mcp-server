@@ -9,7 +9,7 @@ use Alcedo\Rml\McpServer\RateLimit\RateLimitScope;
  * Turns a {@see RateLimitContext} and a {@see RateLimitScope} into the
  * storage key a {@see RateLimiterStore} counts against.
  *
- * This package ships {@see \Alcedo\Rml\McpServer\RateLimit\DefaultRateLimitKeyResolver},
+ * This package ships {@see \Alcedo\Rml\McpServer\RateLimit\ToolOnlyRateLimitKeyResolver},
  * a tool-only fallback, since it has no notion of caller identity. An
  * application that needs {@see RateLimitScope::PER_CLIENT}, `PER_TOOL_CLIENT`,
  * or `PER_IDENTITY` to actually distinguish callers must provide its own

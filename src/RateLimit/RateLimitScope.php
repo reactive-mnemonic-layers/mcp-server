@@ -10,7 +10,7 @@ namespace Alcedo\Rml\McpServer\RateLimit;
  * `PER_CLIENT`, `PER_TOOL_CLIENT`, and `PER_IDENTITY` all require the
  * application's own key resolver to distinguish callers: this package has
  * no notion of caller identity (see {@see RateLimitContext}), so its
- * shipped {@see DefaultRateLimitKeyResolver} collapses every scope down to
+ * shipped {@see ToolOnlyRateLimitKeyResolver} collapses every scope down to
  * a tool-only key.
  */
 enum RateLimitScope: string

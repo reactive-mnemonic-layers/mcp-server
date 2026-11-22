@@ -18,7 +18,7 @@ use Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver;
  * the server) must provide its own {@see RateLimitKeyResolver}, sourcing
  * identity from wherever it is authenticated.
  */
-final class DefaultRateLimitKeyResolver implements RateLimitKeyResolver
+final class ToolOnlyRateLimitKeyResolver implements RateLimitKeyResolver
 {
     /**
      * @param RateLimitContext $context The call being keyed.

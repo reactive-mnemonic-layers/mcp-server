@@ -79,9 +79,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * Executes a tool. When a {@see RateLimitGuard} is configured, only the initial
-     * call of a multi-round-trip exchange (i.e. $requestState is empty) is counted
-     * against the limit — a continuation resuming a paused call is not a second hit.
+     * Executes a tool. When a {@see RateLimitGuard} is configured, every call is counted
+     * against the limit, including a multi-round-trip continuation: the client-supplied
+     * $requestState is unauthenticated input (this package has no way to verify it
+     * corresponds to a real, previously-paused call for this tool), so exempting a
+     * non-empty $requestState from the check would let any caller bypass the limit at
+     * will simply by sending a made-up one.
      *
      * @param string $name The tool name to execute.
      * @param array $arguments Arguments for the tool execution.
@@ -103,7 +106,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         $meta = $this->getServer()->meta();
         try {
             $tool = $this->toolsContainer->get($name);
-            if ($this->rateLimitGuard !== null && $requestState === '') {
+            if ($this->rateLimitGuard !== null) {
                 $this->enforceRateLimit($tool, $name, $arguments, $_meta, $meta);
             }
             $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponses, $requestState, $_meta);
@@ -199,6 +202,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * {@see RateLimitGuard}, throwing when denied, and otherwise merging the remaining
      * allowance into $meta so a successful result can surface it.
      *
+     * A {@see ValidationException} while resolving the effective config (e.g. a
+     * misconfigured `#[RateLimit]` attribute with a non-positive limit) is a
+     * server-side configuration bug, not a problem with this call's arguments, so it
+     * is reported as `INTERNAL_ERROR` here rather than reaching the generic
+     * `ValidationException` catch in {@see self::call()}, which would otherwise
+     * misreport it to the client as `INVALID_PARAMS`.
+     *
      * @param mixed $tool The tool resolved from the container (an object or a [$object, $method] pair).
      * @param string $name The tool name being called.
      * @param array $arguments The arguments the tool is being called with.
@@ -207,15 +217,23 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *
      * @return void
      *
-     * @throws ErrorException If the call is denied by the effective rate limit.
+     * @throws ErrorException If the call is denied by the effective rate limit, or its
+     *                          configuration could not be resolved.
      */
     private function enforceRateLimit(mixed $tool, string $name, array $arguments, array $_meta, array &$meta): void
     {
-        $status = $this->rateLimitGuard->check(
-            $this->resolvePrimitiveObject($tool),
-            RateLimitContext::forCall($name, $arguments, $_meta),
-            $this->getServer()->defaultRateLimit()
-        );
+        try {
+            $status = $this->rateLimitGuard->check(
+                $this->resolvePrimitiveObject($tool),
+                RateLimitContext::forCall($name, $arguments, $_meta),
+                $this->getServer()->defaultRateLimit()
+            );
+        } catch (ValidationException $exception) {
+            throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
+                'tool' => $name,
+                'validation_message' => $exception->getMessage(),
+            ]);
+        }
         if ($status === null) {
             return;
         }
