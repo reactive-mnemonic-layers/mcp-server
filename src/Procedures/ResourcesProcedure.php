@@ -6,11 +6,10 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
-use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
-use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
@@ -28,6 +27,7 @@ use Alcedo\Rml\McpServer\Result\Result;
 class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
+    use MultiRoundTripWiringTrait;
 
     /**
      * Constructor method.
@@ -95,13 +95,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
     ): Result {
         $meta = $this->getServer()->meta();
         try {
-            if ($this->resourcesContainer instanceof MultiRoundTripRequest) {
-                $this->resourcesContainer->setInputResponses($inputResponses);
-                $this->resourcesContainer->setRequestState($requestState);
-            }
-            if ($this->resourcesContainer instanceof RequireMeta) {
-                $this->resourcesContainer->setMeta($_meta);
-            }
+            $this->wireMultiRoundTripRequest($this->resourcesContainer, $inputResponses, $requestState, $_meta);
 
             $contents = $this->resourcesContainer->read($uri);
             if ($contents instanceof Result) {

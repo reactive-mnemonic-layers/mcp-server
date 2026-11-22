@@ -21,6 +21,12 @@ use Alcedo\Rml\McpServer\Result\CompleteResult;
 final class CompletionProcedure implements McpProcedure, McpPrimitive
 {
     /**
+     * The maximum number of completion values the MCP specification allows a
+     * "completion/complete" result to carry; see {@see \Alcedo\Rml\McpServer\Result\CompleteResult}.
+     */
+    private const int MAX_VALUES = 100;
+
+    /**
      * Constructor method.
      *
      * @param CompletionProvider $completionProvider The repository used to resolve completions.
@@ -55,12 +61,14 @@ final class CompletionProcedure implements McpProcedure, McpPrimitive
                 $context['arguments'] ?? []
             );
 
-            return new CompleteResult(
-                'complete',
-                array_values($completion['values'] ?? []),
-                $completion['total'] ?? null,
-                $completion['hasMore'] ?? null
-            );
+            $values = array_values($completion['values'] ?? []);
+            $hasMore = $completion['hasMore'] ?? null;
+            if (count($values) > self::MAX_VALUES) {
+                $values = array_slice($values, 0, self::MAX_VALUES);
+                $hasMore = true;
+            }
+
+            return new CompleteResult('complete', $values, $completion['total'] ?? null, $hasMore);
         } catch (ValidationException $exception) {
             throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
                 'ref' => $ref,

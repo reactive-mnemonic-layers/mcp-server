@@ -7,13 +7,12 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
-use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
-use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
+use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
 use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
@@ -35,6 +34,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
     use ResolvesPrimitiveObjectTrait;
+    use MultiRoundTripWiringTrait;
 
     /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
@@ -222,16 +222,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         $theTool = $this->resolvePrimitiveObject($tool);
         if ($theTool) {
             $isMetaProvider = $theTool instanceof ProvideMeta;
-            if ($theTool instanceof MultiRoundTripRequest) {
-                $theTool->setInputResponses($inputResponses);
-                $theTool->setRequestState($requestState);
-            }
+            $this->wireMultiRoundTripRequest($theTool, $inputResponses, $requestState, $_meta);
 
             $isSchemaAware = $theTool instanceof SchemaAwareClass;
-
-            if ($theTool instanceof RequireMeta) {
-                $theTool->setMeta($_meta);
-            }
         }
         if ($theTool && $isSchemaAware) {
             $inputSchema = call_user_func([get_class($theTool), 'getInputSchema']);

@@ -4,6 +4,7 @@ namespace Alcedo\Rml\McpServer\Tests\Model;
 
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\ElicitRequest;
+use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use PHPUnit\Framework\TestCase;
 
 class ElicitRequestTest extends TestCase
@@ -26,6 +27,7 @@ class ElicitRequestTest extends TestCase
     public function testFormRejectsANonObjectSchema(): void
     {
         $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Elicitation requested schema must be a JSON Schema object');
 
         ElicitRequest::form('Please confirm', ['type' => 'string']);
     }
@@ -50,5 +52,34 @@ class ElicitRequestTest extends TestCase
         $this->expectExceptionMessageIs('Elicitation request url must not be empty');
 
         ElicitRequest::url('Please authorize', '   ');
+    }
+
+    public function testNestsCorrectlyInsideAnInputRequestsResult(): void
+    {
+        // The intended integration point: a MultiRoundTripRequest tool, prompt, or
+        // resources container pauses execution by returning an InputRequestsResult
+        // (instead of its usual value) whose "inputRequests" map carries one or more
+        // ElicitRequest instances, keyed by whatever name the caller chooses to
+        // correlate the client's eventual response.
+        $schema = ['type' => 'object', 'properties' => ['confirmed' => ['type' => 'boolean']]];
+        $result = new InputRequestsResult(
+            ['confirmation' => ElicitRequest::form('Please confirm', $schema)],
+            'request-state'
+        );
+
+        self::assertSame([
+            'resultType' => 'input_required',
+            'inputRequests' => [
+                'confirmation' => [
+                    'method' => 'elicitation/create',
+                    'params' => [
+                        'mode' => 'form',
+                        'message' => 'Please confirm',
+                        'requestedSchema' => $schema,
+                    ],
+                ],
+            ],
+            'requestState' => 'request-state',
+        ], json_decode(json_encode($result), true));
     }
 }

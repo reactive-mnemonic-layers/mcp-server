@@ -88,6 +88,22 @@ class CompletionProcedureTest extends TestCase
         self::assertSame(['/home'], $result->jsonSerialize()['completion']['values']);
     }
 
+    public function testCompleteTruncatesAProviderResultExceedingOneHundredValuesAndFlagsHasMore(): void
+    {
+        $this->completionProvider->expects(self::once())
+            ->method('complete')
+            ->willReturn(['values' => array_fill(0, 150, 'value'), 'hasMore' => false]);
+
+        $result = $this->procedure->complete(
+            ['type' => 'ref/prompt', 'name' => 'summarize'],
+            ['name' => 'style', 'value' => '']
+        );
+
+        $completion = $result->jsonSerialize()['completion'];
+        self::assertCount(100, $completion['values']);
+        self::assertTrue($completion['hasMore']);
+    }
+
     public function testCompleteDefaultsMissingProviderKeysToEmptyValues(): void
     {
         $this->completionProvider->expects(self::once())->method('complete')->willReturn([]);

@@ -41,7 +41,7 @@ final readonly class ElicitRequest implements \JsonSerializable
      */
     public static function form(string $message, array $requestedSchema): self
     {
-        (new SchemaValidator())->validate($requestedSchema);
+        (new SchemaValidator())->validate($requestedSchema, 'Elicitation requested schema');
 
         return new self([
             'mode' => 'form',

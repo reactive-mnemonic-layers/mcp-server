@@ -16,15 +16,18 @@ class SchemaValidator implements Validator
      * Validates that a given, non-empty schema is a JSON Schema object.
      *
      * @param array $value The schema to validate.
+     * @param string $label What the schema describes, used in the exception message (e.g.
+     *                      "Tool schema", "Elicitation requested schema") so callers validating
+     *                      several different kinds of schemas can tell the errors apart.
      *
      * @return void
      *
      * @throws ValidationException If the schema is not a JSON Schema object.
      */
-    public function validate(mixed $value): void
+    public function validate(mixed $value, string $label = 'Tool schema'): void
     {
         if (!is_array($value) || ($value !== [] && ($value['type'] ?? null) !== 'object')) {
-            throw new ValidationException('Tool schema must be a JSON Schema object');
+            throw new ValidationException($label . ' must be a JSON Schema object');
         }
     }
 
