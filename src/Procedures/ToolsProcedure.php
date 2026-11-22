@@ -111,15 +111,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // A nonexistent tool name has no tool-specific config to resolve, but
                 // still counts against a configured server default, so probing for
                 // tool names cannot be used to bypass it entirely.
-                if ($this->rateLimitGuard !== null) {
-                    $this->enforceRateLimit(null, $name, $arguments, $_meta, $meta);
-                }
+                $this->enforceRateLimit(null, false, $name, $arguments, $_meta, $meta);
 
                 throw $exception;
             }
-            if ($this->rateLimitGuard !== null) {
-                $this->enforceRateLimit($tool, $name, $arguments, $_meta, $meta);
-            }
+            $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponses, $requestState, $_meta);
             $content = is_callable($tool) ? $tool(...$arguments) : $tool;
             if ($content instanceof Result) {
@@ -235,9 +231,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * it as a soft `isError: true` tool result carrying the raw exception message
      * (its catch-all `Exception` branch) instead of a proper protocol error.
      *
+     * A no-op when no {@see RateLimitGuard} is configured, so every call site can
+     * call this unconditionally rather than repeating the null check itself.
+     *
      * @param mixed $tool The tool resolved from the container (an object or a [$object, $method]
      *                     pair), or null when the call names a tool that does not exist (only the
      *                     server default, if any, can still apply).
+     * @param bool $toolExists Whether $name resolved to a real, registered tool. Threaded into
+     *                          the built {@see RateLimitContext} via {@see RateLimitContext::forUnknownTool()}
+     *                          when false, since a key resolver must know not to key or scope by
+     *                          $name in that case (see that method's docblock).
      * @param string $name The tool name being called.
      * @param array $arguments The arguments the tool is being called with.
      * @param array $_meta The request's `_meta` bag.
@@ -248,12 +251,26 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @throws ErrorException If the call is denied by the effective rate limit, or its
      *                          configuration could not be resolved.
      */
-    private function enforceRateLimit(mixed $tool, string $name, array $arguments, array $_meta, array &$meta): void
-    {
+    private function enforceRateLimit(
+        mixed $tool,
+        bool $toolExists,
+        string $name,
+        array $arguments,
+        array $_meta,
+        array &$meta
+    ): void {
+        if ($this->rateLimitGuard === null) {
+            return;
+        }
+
+        $context = $toolExists
+            ? RateLimitContext::forCall($name, $arguments, $_meta)
+            : RateLimitContext::forUnknownTool($name, $arguments, $_meta);
+
         try {
             $status = $this->rateLimitGuard->check(
                 $this->resolvePrimitiveObject($tool),
-                RateLimitContext::forCall($name, $arguments, $_meta),
+                $context,
                 $this->getServer()->defaultRateLimit()
             );
         } catch (ErrorException $exception) {

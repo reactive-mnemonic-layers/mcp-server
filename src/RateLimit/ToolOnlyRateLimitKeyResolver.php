@@ -21,7 +21,12 @@ use Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver;
 final class ToolOnlyRateLimitKeyResolver implements RateLimitKeyResolver
 {
     /**
-     * @param RateLimitContext $context The call being keyed.
+     * @param RateLimitContext $context The call being keyed. When {@see
+     *                                   RateLimitContext::$toolExists} is false,
+     *                                   `$context->toolName` is unverified,
+     *                                   attacker-controlled input and is never used
+     *                                   here to build the key — see {@see
+     *                                   RateLimitContext::forUnknownTool()} for why.
      * @param RateLimitScope $scope What the resulting key should be shared across; ignored
      *                              beyond distinguishing {@see RateLimitScope::GLOBAL} from
      *                              every tool-scoped value, since this resolver cannot tell
@@ -31,6 +36,10 @@ final class ToolOnlyRateLimitKeyResolver implements RateLimitKeyResolver
      */
     public function resolve(RateLimitContext $context, RateLimitScope $scope): string
     {
+        if (!$context->toolExists) {
+            return 'unknown-tool';
+        }
+
         if ($scope === RateLimitScope::GLOBAL) {
             return 'global';
         }

@@ -15,6 +15,14 @@ use Alcedo\Rml\McpServer\RateLimit\RateLimitScope;
  * or `PER_IDENTITY` to actually distinguish callers must provide its own
  * implementation, sourcing identity from wherever it is authenticated
  * (a session, an API token, the request).
+ *
+ * An implementation MUST NOT key or scope by `$context->toolName` when {@see
+ * RateLimitContext::$toolExists} is false — see {@see RateLimitContext::forUnknownTool()}.
+ * That name is unverified, attacker-controlled input for a tool that does not
+ * exist; keying by it would let an attacker manufacture an unlimited number of
+ * fresh, individually-unthrottled counters simply by varying the name on every
+ * probe, defeating the one protection a server default is meant to provide
+ * against exactly that kind of probing.
  */
 interface RateLimitKeyResolver
 {

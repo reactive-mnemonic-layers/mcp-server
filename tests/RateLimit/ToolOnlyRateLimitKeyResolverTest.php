@@ -52,4 +52,27 @@ class ToolOnlyRateLimitKeyResolverTest extends TestCase
             $this->resolver->resolve($summarize, RateLimitScope::PER_TOOL)
         );
     }
+
+    #[DataProvider('toolScopedProvider')]
+    public function testResolveNeverKeysByAnUnverifiedToolNameRegardlessOfScope(RateLimitScope $scope): void
+    {
+        // Two distinct, attacker-chosen, made-up tool names must collapse to the
+        // SAME key when the tool does not exist -- varying the name must not be
+        // able to manufacture a fresh, individually-unthrottled counter.
+        $first = RateLimitContext::forUnknownTool('totally-made-up-name-one', [], []);
+        $second = RateLimitContext::forUnknownTool('totally-made-up-name-two', [], []);
+
+        self::assertSame('unknown-tool', $this->resolver->resolve($first, $scope));
+        self::assertSame(
+            $this->resolver->resolve($first, $scope),
+            $this->resolver->resolve($second, $scope)
+        );
+    }
+
+    public function testResolveNeverKeysByAnUnverifiedToolNameEvenForGlobalScope(): void
+    {
+        $context = RateLimitContext::forUnknownTool('bogus', [], []);
+
+        self::assertSame('unknown-tool', $this->resolver->resolve($context, RateLimitScope::GLOBAL));
+    }
 }
