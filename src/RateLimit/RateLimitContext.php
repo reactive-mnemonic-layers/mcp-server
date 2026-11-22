@@ -15,20 +15,25 @@ namespace Alcedo\Rml\McpServer\RateLimit;
 final readonly class RateLimitContext
 {
     /**
+     * @var string Lazily computed and memoized by {@see self::argumentsHash()};
+     *             left uninitialized until then so a call whose resolved
+     *             configuration never consults it (e.g. the shipped {@see
+     *             ToolOnlyRateLimitKeyResolver}, or a call that resolves to no
+     *             configuration at all) never pays for hashing the arguments.
+     */
+    private string $argumentsHash;
+
+    /**
      * Constructor method; use {@see self::forCall()} instead.
      *
      * @param string $toolName The name of the tool being called.
      * @param array $arguments The arguments the tool is being called with.
      * @param array $meta The request's `_meta` bag.
-     * @param string $argumentsHash A hash of $arguments, for a key resolver or store that
-     *                              wants to distinguish counters per distinct argument set
-     *                              without carrying the arguments themselves as a key.
      */
     public function __construct(
         public string $toolName,
         public array $arguments,
-        public array $meta,
-        public string $argumentsHash
+        public array $meta
     ) {
         // ...
     }
@@ -44,16 +49,30 @@ final readonly class RateLimitContext
      */
     public static function forCall(string $toolName, array $arguments, array $meta): self
     {
-        return new self($toolName, $arguments, $meta, hash('sha256', self::encodeArguments($arguments)));
+        return new self($toolName, $arguments, $meta);
     }
 
     /**
-     * Encodes $arguments for hashing, tolerating invalid UTF-8 (substituting the
-     * invalid bytes rather than failing outright) and falling back to
-     * {@see serialize()} on any other encoding failure, so that two different,
+     * A hash of {@see self::$arguments}, for a key resolver or store that wants to
+     * distinguish counters per distinct argument set without carrying the
+     * arguments themselves as a key. Tolerates invalid UTF-8 (substituting the
+     * invalid bytes rather than failing outright) and falls back to {@see
+     * serialize()} on any other encoding failure, so that two different,
      * not-cleanly-JSON-encodable argument sets never collapse into the same hash
      * the way a bare `json_encode($arguments) ?: ''` would.
      *
+     * @return string
+     */
+    public function argumentsHash(): string
+    {
+        if (!isset($this->argumentsHash)) {
+            $this->argumentsHash = hash('sha256', self::encodeArguments($this->arguments));
+        }
+
+        return $this->argumentsHash;
+    }
+
+    /**
      * @param array $arguments The arguments to encode.
      *
      * @return string

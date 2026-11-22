@@ -95,18 +95,30 @@ final readonly class RateLimitGuard
     }
 
     /**
+     * Walks from the tool's own class up through its parents, since {@see
+     * \ReflectionClass::getAttributes()} only returns attributes declared directly
+     * on the class it is reflecting, not ones inherited from a parent — a
+     * {@see RateLimit} attribute on a base tool class would otherwise be invisible
+     * for every subclass that does not redeclare it.
+     *
      * @param object $toolObject The tool instance to read the attribute from.
      *
-     * @return RateLimitConfig|null The attribute's config, or null when the tool's class
-     *                              carries no {@see RateLimit} attribute.
+     * @return RateLimitConfig|null The attribute's config, or null when neither the
+     *                              tool's class nor any of its parents carries a
+     *                              {@see RateLimit} attribute.
      */
     private function readAttributeConfig(object $toolObject): ?RateLimitConfig
     {
-        $attributes = (new \ReflectionClass($toolObject))->getAttributes(RateLimit::class);
-        if ($attributes === []) {
-            return null;
-        }
+        $reflection = new \ReflectionClass($toolObject);
+        do {
+            $attributes = $reflection->getAttributes(RateLimit::class);
+            if ($attributes !== []) {
+                return $attributes[0]->newInstance()->config;
+            }
 
-        return $attributes[0]->newInstance()->config;
+            $reflection = $reflection->getParentClass();
+        } while ($reflection !== false);
+
+        return null;
     }
 }

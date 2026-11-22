@@ -131,6 +131,25 @@ class RateLimitGuardTest extends TestCase
 
         self::assertSame($status, $result);
     }
+
+    public function testCheckReadsARateLimitAttributeDeclaredOnAParentClass(): void
+    {
+        // ReflectionClass::getAttributes() only returns attributes declared
+        // directly on the reflected class, not inherited ones — readAttributeConfig()
+        // must walk up the parent chain itself.
+        $tool = new AttributedBaseToolSubclassFixture();
+        $status = new RateLimitStatus(true, 4, 5);
+
+        $this->keyResolver->expects(self::once())->method('resolve')->willReturn('tool:search');
+        $this->store->expects(self::once())
+            ->method('consume')
+            ->with('tool:search', self::callback(fn (RateLimitConfig $config): bool => $config->limit === 5))
+            ->willReturn($status);
+
+        $result = $this->guard->check($tool, $this->context);
+
+        self::assertSame($status, $result);
+    }
 }
 
 class SelfRateLimitedToolFixture implements SelfRateLimited
@@ -159,5 +178,14 @@ class ProvideRateLimitToolFixture implements ProvideRateLimit
 }
 
 class PlainToolFixture
+{
+}
+
+#[RateLimitAttribute(5, 60)]
+class AttributedBaseToolFixture
+{
+}
+
+class AttributedBaseToolSubclassFixture extends AttributedBaseToolFixture
 {
 }

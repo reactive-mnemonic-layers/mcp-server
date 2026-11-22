@@ -372,7 +372,7 @@ class ToolsTest extends TestCase
             'remaining' => 4,
             'limit' => 5,
             'resetAt' => 1_700_000_000,
-        ], $result->jsonSerialize()['_meta']['rateLimit']);
+        ], $result->jsonSerialize()['_meta']['com.alcedo-rml/rateLimit']);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -405,7 +405,7 @@ class ToolsTest extends TestCase
 
         $result = $this->procedure->call('search', ['q' => 'hello']);
 
-        self::assertArrayNotHasKey('rateLimit', $result->jsonSerialize()['_meta']);
+        self::assertArrayNotHasKey('com.alcedo-rml/rateLimit', $result->jsonSerialize()['_meta']);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -422,7 +422,7 @@ class ToolsTest extends TestCase
         $result = $procedure->call('search', ['q' => 'hello']);
 
         self::assertSame(0, $store->consumeCalls);
-        self::assertArrayNotHasKey('rateLimit', $result->jsonSerialize()['_meta']);
+        self::assertArrayNotHasKey('com.alcedo-rml/rateLimit', $result->jsonSerialize()['_meta']);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -458,7 +458,7 @@ class ToolsTest extends TestCase
 
         $result = $procedure->call('search');
 
-        self::assertSame(10, $result->jsonSerialize()['_meta']['rateLimit']['limit']);
+        self::assertSame(10, $result->jsonSerialize()['_meta']['com.alcedo-rml/rateLimit']['limit']);
         self::assertSame(1, $store->consumeCalls);
     }
 }

@@ -56,6 +56,23 @@ class RateLimitConfigTest extends TestCase
         self::assertSame($expectedSeconds, $config->intervalSeconds);
     }
 
+    public function testConstructorAcceptsANumericStringIntervalAsSeconds(): void
+    {
+        // A config built from an external source (an env var, a JSON/YAML config
+        // file, a database row) commonly carries every scalar as a string.
+        $config = new RateLimitConfig(1, '60');
+
+        self::assertSame(60, $config->intervalSeconds);
+    }
+
+    public function testConstructorRejectsANonPositiveNumericStringInterval(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a positive number of seconds');
+
+        new RateLimitConfig(1, '0');
+    }
+
     public function testConstructorRejectsALimitBelowOne(): void
     {
         $this->expectException(ValidationException::class);

@@ -200,7 +200,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     /**
      * Resolves and enforces the effective rate limit for this call via the configured
      * {@see RateLimitGuard}, throwing when denied, and otherwise merging the remaining
-     * allowance into $meta so a successful result can surface it.
+     * allowance into $meta so a successful result can surface it, under the
+     * non-reserved `com.alcedo-rml/rateLimit` key (the same convention
+     * {@see \Alcedo\Rml\McpServer\Result\SubscriptionsListenResult} uses) rather than
+     * a bare `rateLimit`, so it cannot collide with a `_meta` entry a {@see ProvideMeta}
+     * tool contributes under that name itself.
      *
      * A {@see ValidationException} while resolving the effective config (e.g. a
      * misconfigured `#[RateLimit]` attribute with a non-positive limit) is a
@@ -252,7 +256,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             );
         }
 
-        $meta['rateLimit'] = [
+        $meta['com.alcedo-rml/rateLimit'] = [
             'remaining' => $status->remaining,
             'limit' => $status->limit,
             'resetAt' => $status->resetAt,

@@ -55,6 +55,10 @@ final readonly class RateLimitConfig implements \JsonSerializable
     }
 
     /**
+     * A numeric string (e.g. "60") is accepted the same as the equivalent int, since
+     * a config built from an external source (an env var, a JSON/YAML config file, a
+     * database row) commonly carries every scalar as a string.
+     *
      * @param int|string $interval The window's length to normalize.
      *
      * @return int The window's length in seconds.
@@ -64,12 +68,13 @@ final readonly class RateLimitConfig implements \JsonSerializable
      */
     private static function normalizeInterval(int|string $interval): int
     {
-        if (is_int($interval)) {
-            if ($interval < 1) {
+        if (is_int($interval) || ctype_digit($interval)) {
+            $seconds = (int) $interval;
+            if ($seconds < 1) {
                 throw new ValidationException('Rate limit interval must be a positive number of seconds');
             }
 
-            return $interval;
+            return $seconds;
         }
 
         return match ($interval) {
