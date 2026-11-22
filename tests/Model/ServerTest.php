@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Tests\Model;
 
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitConfig;
 use PHPUnit\Framework\TestCase;
 
 class ServerTest extends TestCase
@@ -90,5 +91,28 @@ class ServerTest extends TestCase
         $server->addCapability('tools', ['listChanged' => true]);
 
         self::assertSame(['tools' => ['listChanged' => true]], $server->capabilities());
+    }
+
+    public function testDefaultRateLimitDefaultsToNull(): void
+    {
+        $server = new Server('test-server', '1.0.0');
+
+        self::assertNull($server->defaultRateLimit());
+    }
+
+    public function testDefaultRateLimitReturnsTheGivenConfig(): void
+    {
+        $rateLimit = new RateLimitConfig(10, 60);
+        $server = new Server('test-server', '1.0.0', defaultRateLimit: $rateLimit);
+
+        self::assertSame($rateLimit, $server->defaultRateLimit());
+    }
+
+    public function testDefaultRateLimitIsNeverPartOfTheWireRepresentation(): void
+    {
+        $server = new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(10, 60));
+
+        self::assertArrayNotHasKey('defaultRateLimit', $server->jsonSerialize());
+        self::assertArrayNotHasKey('rateLimit', $server->jsonSerialize());
     }
 }

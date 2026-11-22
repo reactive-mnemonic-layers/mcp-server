@@ -25,4 +25,11 @@ enum McpErrorCodes: int
      * by the server.
      */
     case UNSUPPORTED_PROTOCOL = -32022;
+
+    /**
+     * A "tools/call" invocation was denied by a {@see
+     * \Alcedo\Rml\McpServer\RateLimit\RateLimitGuard} because the effective
+     * rate limit for the call has been exceeded.
+     */
+    case RATE_LIMITED = -32029;
 }

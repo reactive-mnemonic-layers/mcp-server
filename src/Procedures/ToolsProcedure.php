@@ -10,12 +10,15 @@ use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
 use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitContext;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitGuard;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Result\Result;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
@@ -43,9 +46,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
     /**
      * @param ToolsContainer $toolsContainer The repository used to look up tools.
+     * @param RateLimitGuard|null $rateLimitGuard Enforces a rate limit on "tools/call", by
+     *                                              the precedence {@see RateLimitGuard::check()}
+     *                                              documents. Null (the default) disables rate
+     *                                              limiting entirely, with zero overhead.
      */
-    public function __construct(private readonly ToolsContainer $toolsContainer)
-    {
+    public function __construct(
+        private readonly ToolsContainer $toolsContainer,
+        private readonly ?RateLimitGuard $rateLimitGuard = null
+    ) {
         $this->schemaValidator = new SchemaValidator();
     }
 
@@ -70,7 +79,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * Executes a tool
+     * Executes a tool. When a {@see RateLimitGuard} is configured, only the initial
+     * call of a multi-round-trip exchange (i.e. $requestState is empty) is counted
+     * against the limit — a continuation resuming a paused call is not a second hit.
      *
      * @param string $name The tool name to execute.
      * @param array $arguments Arguments for the tool execution.
@@ -92,6 +103,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         $meta = $this->getServer()->meta();
         try {
             $tool = $this->toolsContainer->get($name);
+            if ($this->rateLimitGuard !== null && $requestState === '') {
+                $this->enforceRateLimit($tool, $name, $arguments, $_meta, $meta);
+            }
             $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponses, $requestState, $_meta);
             $content = is_callable($tool) ? $tool(...$arguments) : $tool;
             if ($content instanceof Result) {
@@ -102,6 +116,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->postToolExecution($tool, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
 
             return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
+        } catch (ErrorException $exception) {
+            throw $exception;
         } catch (ValidationException $exception) {
             throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
                 'tool' => $name,
@@ -176,6 +192,53 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         $parts[1]++;
 
         return base64_encode(implode('|', $parts));
+    }
+
+    /**
+     * Resolves and enforces the effective rate limit for this call via the configured
+     * {@see RateLimitGuard}, throwing when denied, and otherwise merging the remaining
+     * allowance into $meta so a successful result can surface it.
+     *
+     * @param mixed $tool The tool resolved from the container (an object or a [$object, $method] pair).
+     * @param string $name The tool name being called.
+     * @param array $arguments The arguments the tool is being called with.
+     * @param array $_meta The request's `_meta` bag.
+     * @param array $meta The result's `_meta` bag, updated in place on an allowed call.
+     *
+     * @return void
+     *
+     * @throws ErrorException If the call is denied by the effective rate limit.
+     */
+    private function enforceRateLimit(mixed $tool, string $name, array $arguments, array $_meta, array &$meta): void
+    {
+        $status = $this->rateLimitGuard->check(
+            $this->resolvePrimitiveObject($tool),
+            RateLimitContext::forCall($name, $arguments, $_meta),
+            $this->getServer()->defaultRateLimit()
+        );
+        if ($status === null) {
+            return;
+        }
+
+        if (!$status->allowed) {
+            throw new ErrorException(
+                sprintf('Rate limit exceeded for tool "%s"', $name),
+                McpErrorCodes::RATE_LIMITED->value,
+                null,
+                [
+                    'tool' => $name,
+                    'limit' => $status->limit,
+                    'retryAfterSeconds' => $status->retryAfterSeconds,
+                    'resetAt' => $status->resetAt,
+                ]
+            );
+        }
+
+        $meta['rateLimit'] = [
+            'remaining' => $status->remaining,
+            'limit' => $status->limit,
+            'resetAt' => $status->resetAt,
+        ];
     }
 
     /**

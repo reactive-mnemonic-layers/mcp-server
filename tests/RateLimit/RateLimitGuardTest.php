@@ -1,0 +1,163 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Tests\RateLimit;
+
+use Alcedo\Rml\McpServer\Attribute\RateLimit as RateLimitAttribute;
+use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
+use Alcedo\Rml\McpServer\Contract\RateLimiterStore;
+use Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver;
+use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitConfig;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitContext;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitGuard;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitScope;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitStatus;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+
+class RateLimitGuardTest extends TestCase
+{
+    private RateLimiterStore&MockObject $store;
+
+    private RateLimitKeyResolver&MockObject $keyResolver;
+
+    private RateLimitGuard $guard;
+
+    private RateLimitContext $context;
+
+    protected function setUp(): void
+    {
+        $this->store = $this->createMock(RateLimiterStore::class);
+        $this->keyResolver = $this->createMock(RateLimitKeyResolver::class);
+        $this->guard = new RateLimitGuard($this->store, $this->keyResolver);
+        $this->context = RateLimitContext::forCall('search', [], []);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCheckShortCircuitsForASelfRateLimitedTool(): void
+    {
+        $status = new RateLimitStatus(true, 1, 2);
+        $tool = new SelfRateLimitedToolFixture($status);
+
+        $result = $this->guard->check($tool, $this->context);
+
+        self::assertSame($status, $result);
+    }
+
+    public function testCheckUsesAProvideRateLimitToolsConfig(): void
+    {
+        $config = new RateLimitConfig(5, 60, scope: RateLimitScope::PER_TOOL);
+        $tool = new ProvideRateLimitToolFixture($config);
+        $status = new RateLimitStatus(true, 4, 5);
+
+        $this->keyResolver->expects(self::once())
+            ->method('resolve')
+            ->with($this->context, RateLimitScope::PER_TOOL)
+            ->willReturn('tool:search');
+        $this->store->expects(self::once())
+            ->method('consume')
+            ->with('tool:search', $config)
+            ->willReturn($status);
+
+        $result = $this->guard->check($tool, $this->context);
+
+        self::assertSame($status, $result);
+    }
+
+    public function testCheckFallsBackToTheAttributeWhenProvideRateLimitReturnsNull(): void
+    {
+        $tool = new ProvideRateLimitToolFixture(null);
+        $status = new RateLimitStatus(true, 4, 5);
+
+        $this->keyResolver->expects(self::once())->method('resolve')->willReturn('tool:search');
+        $this->store->expects(self::once())
+            ->method('consume')
+            ->with(
+                'tool:search',
+                self::callback(fn (RateLimitConfig $config): bool => $config->limit === 10)
+            )
+            ->willReturn($status);
+
+        $result = $this->guard->check($tool, $this->context);
+
+        self::assertSame($status, $result);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCheckReturnsNullWhenToolHasNoProvideRateLimitOrAttributeAndNoServerDefault(): void
+    {
+        $tool = new PlainToolFixture();
+
+        $result = $this->guard->check($tool, $this->context);
+
+        self::assertNull($result);
+    }
+
+    public function testCheckFallsBackToTheServerDefaultWhenTheToolDeclaresNothing(): void
+    {
+        $tool = new PlainToolFixture();
+        $serverDefault = new RateLimitConfig(20, 'hour', scope: RateLimitScope::GLOBAL);
+        $status = new RateLimitStatus(true, 19, 20);
+
+        $this->keyResolver->expects(self::once())
+            ->method('resolve')
+            ->with($this->context, RateLimitScope::GLOBAL)
+            ->willReturn('global');
+        $this->store->expects(self::once())
+            ->method('consume')
+            ->with('global', $serverDefault)
+            ->willReturn($status);
+
+        $result = $this->guard->check($tool, $this->context, $serverDefault);
+
+        self::assertSame($status, $result);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCheckReturnsNullWhenTheToolObjectIsNullAndNoServerDefault(): void
+    {
+        self::assertNull($this->guard->check(null, $this->context));
+    }
+
+    public function testCheckUsesTheServerDefaultWhenTheToolObjectIsNull(): void
+    {
+        $serverDefault = new RateLimitConfig(1, 60);
+        $status = new RateLimitStatus(false, 0, 1, 30, 1_700_000_000);
+        $this->keyResolver->expects(self::once())->method('resolve')->willReturn('tool:search');
+        $this->store->expects(self::once())->method('consume')->willReturn($status);
+
+        $result = $this->guard->check(null, $this->context, $serverDefault);
+
+        self::assertSame($status, $result);
+    }
+}
+
+class SelfRateLimitedToolFixture implements SelfRateLimited
+{
+    public function __construct(private RateLimitStatus $status)
+    {
+    }
+
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        return $this->status;
+    }
+}
+
+#[RateLimitAttribute(10, 60)]
+class ProvideRateLimitToolFixture implements ProvideRateLimit
+{
+    public function __construct(private ?RateLimitConfig $config)
+    {
+    }
+
+    public function getRateLimit(RateLimitContext $context): ?RateLimitConfig
+    {
+        return $this->config;
+    }
+}
+
+class PlainToolFixture
+{
+}

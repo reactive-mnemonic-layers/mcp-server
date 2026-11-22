@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Model;
 
 use Alcedo\Rml\McpServer\Contract\Model;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitConfig;
 use Alcedo\Rml\McpServer\Utility\CacheTrait;
 use JsonSerializable;
 
@@ -25,6 +26,13 @@ class Server implements Model, JsonSerializable
      * @param string $cacheScope The scope the cached response applies to, e.g. "public" or "private".
      * @param string[] $supportedVersions The MCP protocol versions supported by the server.
      * @param array $capabilities The MCP capabilities advertised by the server.
+     * @param RateLimitConfig|null $defaultRateLimit The rate limit applied to a "tools/call"
+     *                                                 invocation whose tool declares none of its
+     *                                                 own, via {@see \Alcedo\Rml\McpServer\RateLimit\RateLimitGuard}.
+     *                                                 Never part of the server's wire
+     *                                                 representation (see {@see self::jsonSerialize()}):
+     *                                                 it is server-side enforcement
+     *                                                 configuration, not an MCP protocol field.
      */
     public function __construct(
         private readonly string $name,
@@ -34,6 +42,7 @@ class Server implements Model, JsonSerializable
         string $cacheScope = 'public',
         private array $supportedVersions = [],
         private array $capabilities = [],
+        private readonly ?RateLimitConfig $defaultRateLimit = null,
     ) {
         $this->initCache($ttlMs, $cacheScope);
     }
@@ -101,6 +110,17 @@ class Server implements Model, JsonSerializable
     public function capabilities(): array
     {
         return $this->capabilities;
+    }
+
+    /**
+     * @return RateLimitConfig|null The rate limit applied to a "tools/call" invocation
+     *                              whose tool declares none of its own, or null when no
+     *                              server-wide default is configured (rate limiting then
+     *                              applies only where a tool declares its own limit).
+     */
+    public function defaultRateLimit(): ?RateLimitConfig
+    {
+        return $this->defaultRateLimit;
     }
 
     /**

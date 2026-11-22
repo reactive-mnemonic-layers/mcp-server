@@ -6,9 +6,11 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\MetaAwareTrait;
@@ -16,6 +18,11 @@ use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
 use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
+use Alcedo\Rml\McpServer\RateLimit\DefaultRateLimitKeyResolver;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitConfig;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitContext;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitGuard;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitStatus;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
@@ -318,6 +325,115 @@ class ToolsTest extends TestCase
             self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
         }
     }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallThrowsARateLimitedErrorWhenTheGuardDeniesTheCall(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(
+            new RateLimitStatus(false, 0, 5, 30, 1_700_000_000)
+        );
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new DefaultRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        try {
+            $procedure->call('search', ['q' => 'hello']);
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+            self::assertSame([
+                'tool' => 'search',
+                'limit' => 5,
+                'retryAfterSeconds' => 30,
+                'resetAt' => 1_700_000_000,
+            ], $exception->toError()->data());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallMergesRateLimitInfoIntoAnAllowedResults(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5, resetAt: 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new DefaultRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        $result = $procedure->call('search', ['q' => 'hello']);
+
+        self::assertSame([
+            'remaining' => 4,
+            'limit' => 5,
+            'resetAt' => 1_700_000_000,
+        ], $result->jsonSerialize()['_meta']['rateLimit']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallSkipsTheRateLimitCheckForAMultiRoundTripContinuation(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 5));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new DefaultRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new MultiRoundTripToolFixture());
+
+        $result = $procedure->call('search', requestState: 'resume-token');
+
+        self::assertSame(0, $store->consumeCalls);
+        self::assertArrayNotHasKey('rateLimit', $result->jsonSerialize()['_meta']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotTouchRateLimitingWhenNoGuardIsConfigured(): void
+    {
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        $result = $this->procedure->call('search', ['q' => 'hello']);
+
+        self::assertArrayNotHasKey('rateLimit', $result->jsonSerialize()['_meta']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallProceedsUnlimitedWhenTheGuardResolvesNoConfigAtAll(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new DefaultRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        $result = $procedure->call('search', ['q' => 'hello']);
+
+        self::assertSame(0, $store->consumeCalls);
+        self::assertArrayNotHasKey('rateLimit', $result->jsonSerialize()['_meta']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallUsesAToolDeclaredRateLimitOverTheServerDefault(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 9, 10));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new DefaultRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willReturn(new RateLimitProvidingToolFixture());
+
+        $result = $procedure->call('search');
+
+        self::assertSame(10, $result->jsonSerialize()['_meta']['rateLimit']['limit']);
+        self::assertSame(1, $store->consumeCalls);
+    }
 }
 
 class ScalarReturningToolFixture
@@ -469,5 +585,39 @@ class MultiRoundTripToolFixture implements \Alcedo\Rml\McpServer\Contract\MultiR
     public function __invoke(): string
     {
         return $this->getRequestState() . '|' . json_encode($this->getInputResponses());
+    }
+}
+
+class RecordingRateLimiterStoreFixture implements \Alcedo\Rml\McpServer\Contract\RateLimiterStore
+{
+    public int $consumeCalls = 0;
+
+    public function __construct(private RateLimitStatus $status)
+    {
+    }
+
+    public function consume(string $key, RateLimitConfig $config, int $tokens = 1): RateLimitStatus
+    {
+        $this->consumeCalls++;
+
+        return $this->status;
+    }
+
+    public function peek(string $key, RateLimitConfig $config): RateLimitStatus
+    {
+        return $this->status;
+    }
+}
+
+class RateLimitProvidingToolFixture implements ProvideRateLimit
+{
+    public function getRateLimit(RateLimitContext $context): ?RateLimitConfig
+    {
+        return new RateLimitConfig(10, 60);
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
     }
 }
