@@ -72,24 +72,13 @@ class SubscriptionFilterTest extends TestCase
         self::assertFalse($filter->subscribesToResource('file:///other.txt'));
     }
 
-    public function testIntersectKeepsOnlyWhatBothFiltersAgreeOn(): void
+    public function testFromArrayTreatsATruthyNonBooleanStringAsFalse(): void
     {
-        $requested = new SubscriptionFilter(
-            toolsListChanged: true,
-            promptsListChanged: true,
-            resourceSubscriptions: ['file:///a.txt', 'file:///b.txt']
-        );
-        $supported = new SubscriptionFilter(
-            toolsListChanged: true,
-            resourcesListChanged: true,
-            resourceSubscriptions: ['file:///b.txt']
-        );
+        // A loosely-typed client could send "false" as a JSON string (e.g. a stringified
+        // form field) intending to opt out. PHP's (bool) cast would turn that non-empty
+        // string into true; fromArray() must only treat the literal boolean true as opting in.
+        $filter = SubscriptionFilter::fromArray(['toolsListChanged' => 'false']);
 
-        $result = $requested->intersect($supported);
-
-        self::assertTrue($result->toolsListChanged);
-        self::assertFalse($result->promptsListChanged);
-        self::assertFalse($result->resourcesListChanged);
-        self::assertSame(['file:///b.txt'], $result->resourceSubscriptions);
+        self::assertFalse($filter->toolsListChanged);
     }
 }

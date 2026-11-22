@@ -39,29 +39,10 @@ final readonly class SubscriptionFilter implements \JsonSerializable
     public static function fromArray(array $data): self
     {
         return new self(
-            (bool) ($data['toolsListChanged'] ?? false),
-            (bool) ($data['promptsListChanged'] ?? false),
-            (bool) ($data['resourcesListChanged'] ?? false),
+            ($data['toolsListChanged'] ?? false) === true,
+            ($data['promptsListChanged'] ?? false) === true,
+            ($data['resourcesListChanged'] ?? false) === true,
             $data['resourceSubscriptions'] ?? []
-        );
-    }
-
-    /**
-     * Intersects this filter with another one, keeping only the notification types both
-     * agree on. Used to compute the subset of a client's requested notifications a server
-     * actually supports (see {@see \Alcedo\Rml\McpServer\Model\Notification::subscriptionsAcknowledged()}).
-     *
-     * @param self $supported The notification types the server supports.
-     *
-     * @return self
-     */
-    public function intersect(self $supported): self
-    {
-        return new self(
-            $this->toolsListChanged && $supported->toolsListChanged,
-            $this->promptsListChanged && $supported->promptsListChanged,
-            $this->resourcesListChanged && $supported->resourcesListChanged,
-            array_values(array_intersect($this->resourceSubscriptions, $supported->resourceSubscriptions))
         );
     }
 
