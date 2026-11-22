@@ -9,5 +9,11 @@ require_once 'server.php';
 /** @var McpServer $rpcServer */
 
 $repository = new ServerRepository();
+
+// A stdio server stays alive for the lifetime of the client connection,
+// dispatching one newline-delimited JSON-RPC message per call. serve() loops
+// calling handle() until the transport signals end-of-file - the client
+// closing stdin - which is the clean, expected way for a stdio server to
+// stop (see the MCP specification's stdio transport shutdown rules).
 $rpcServer->withTransport(new StdioTransport(STDIN, STDOUT))
-    ->handle($repository->getDefault());
+    ->serve($repository->getDefault());

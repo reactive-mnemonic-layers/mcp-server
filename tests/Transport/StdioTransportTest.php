@@ -2,13 +2,15 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Transport;
 
-use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
+use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Transport\StdioTransport;
+use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -84,12 +86,37 @@ class StdioTransportTest extends TestCase
         $this->transport->read();
     }
 
-    public function testReadEmptyInput(): void
+    public function testReadThrowsEndOfInputExceptionOnEmptyInput(): void
     {
-        fwrite($this->input, '');
-        $this->logger->expects($this->never())->method('log');
-        $this->expectException(InputReadFailedException::class);
-        $this->expectExceptionMessageIs('Input is empty');
+        $this->logger->expects($this->once())
+            ->method('log')
+            ->with(LogLevel::DEBUG, 'Input stream reached end-of-file');
+
+        $this->expectException(EndOfInputException::class);
+        $this->expectExceptionMessageIs('Input stream reached end-of-file');
+        $this->transport->read();
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadSkipsBlankLinesBeforeAMessage(): void
+    {
+        $jsonRequest = new Request('test_method', ['a' => 1], 'req-id');
+        fwrite($this->input, "\n\n" . json_encode($jsonRequest) . "\n");
+        rewind($this->input);
+
+        $request = $this->transport->read();
+
+        $this->assertInstanceOf(Request::class, $request);
+        $this->assertSame('req-id', $request->id());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadThrowsEndOfInputExceptionWhenOnlyBlankLinesRemain(): void
+    {
+        fwrite($this->input, "\n\n   \n");
+        rewind($this->input);
+
+        $this->expectException(EndOfInputException::class);
         $this->transport->read();
     }
 
@@ -101,39 +128,93 @@ class StdioTransportTest extends TestCase
             ->method('log')
             ->with(LogLevel::ERROR, 'Invalid JSON: Syntax error');
         $this->expectException(InputReadFailedException::class);
-        $this->expectExceptionMessageIs('Input is empty');
+        $this->expectExceptionMessageIs('Invalid JSON: Syntax error');
         $this->transport->read();
     }
 
+    #[AllowMockObjectsWithoutExpectations]
     public function testReadValidInputRequest(): void
     {
         $jsonRequest = new Request('test_method', ['a' => 1, 'b' => 2], 'req-id');
         $inputString = json_encode($jsonRequest);
         fwrite($this->input, $inputString);
         rewind($this->input);
-        $this->logger->expects($this->once())
-            ->method('log')
-            ->with(LogLevel::DEBUG, 'Bytes read from input: ' . strlen($inputString)+2);
+        $loggedMessages = [];
+        $this->logger->method('log')->willReturnCallback(
+            function (string $level, string $message) use (&$loggedMessages): void {
+                $loggedMessages[] = $message;
+            }
+        );
+
         $request = $this->transport->read();
+
         $this->assertInstanceOf(Request::class, $request);
         $this->assertJsonStringEqualsJsonString($inputString, json_encode($request));
+        $this->assertContains('Bytes read from input: ' . strlen($inputString), $loggedMessages);
     }
 
-    public function testReadValidInputBatchRequest(): void
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadReturnsOneMessagePerCallForMultipleLines(): void
     {
-        $jsonRequest = [
-            new Request('test_method', ['a' => 1, 'b' => 2], 'req-id'),
-            new Request('test_method_2', ['a' => 1, 'b' => 2], 'req-id-2'),
-        ];
-        $inputString = implode(PHP_EOL, array_map('json_encode', $jsonRequest));
-        fwrite($this->input, $inputString);
+        $first = new Request('first_method', [], 'req-1');
+        $second = new Request('second_method', [], 'req-2');
+        fwrite($this->input, json_encode($first) . "\n" . json_encode($second) . "\n");
         rewind($this->input);
+
+        $firstRead = $this->transport->read();
+        $secondRead = $this->transport->read();
+
+        $this->assertSame('req-1', $firstRead->id());
+        $this->assertSame('req-2', $secondRead->id());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadThenEndOfInputAfterTheLastLine(): void
+    {
+        $request = new Request('test_method', [], 'req-1');
+        fwrite($this->input, json_encode($request) . "\n");
+        rewind($this->input);
+
+        $this->transport->read();
+
+        $this->expectException(EndOfInputException::class);
+        $this->transport->read();
+    }
+
+    public function testReadRejectsABatchRequest(): void
+    {
+        $batch = [
+            ['jsonrpc' => '2.0', 'method' => 'first', 'id' => 1],
+            ['jsonrpc' => '2.0', 'method' => 'second', 'id' => 2],
+        ];
+        fwrite($this->input, json_encode($batch));
+        rewind($this->input);
+
         $this->logger->expects($this->once())
             ->method('log')
-            ->with(LogLevel::DEBUG, 'Bytes read from input: ' . strlen($inputString)+2);
-        $request = $this->transport->read();
-        $this->assertInstanceOf(BatchRequest::class, $request);
-        $this->assertJsonStringEqualsJsonString(json_encode($jsonRequest), json_encode($request));
+            ->with(LogLevel::ERROR, 'Batch request rejected: the stdio transport carries one message per line');
+
+        try {
+            $this->transport->read();
+            self::fail('Expected BatchRequestNotSupportedException was not thrown.');
+        } catch (BatchRequestNotSupportedException $exception) {
+            self::assertStringContainsString('its own line', $exception->getMessage());
+        }
+    }
+
+    public function testReadWithUpstreamErrorResponse(): void
+    {
+        fwrite($this->input, json_encode(['id' => 'test-id']) . "\n");
+        rewind($this->input);
+
+        $message = 'Error occurred when reading the request: Invalid Request';
+        $this->logger->expects($this->once())
+            ->method('log')
+            ->with(LogLevel::ERROR, $message);
+
+        $this->expectException(InputReadFailedException::class);
+        $this->expectExceptionMessageIs($message);
+        $this->transport->read();
     }
 
     public function testWriteInvalidOutputStream(): void
@@ -178,13 +259,27 @@ class StdioTransportTest extends TestCase
     {
         $response = new Response(result: 'asd', id: 'test-id');
         $json = json_encode($response);
-        $length = strlen($json);
+        $length = strlen($json) + 1; // + the trailing "\n"
 
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::DEBUG, sprintf('Successfully write %d bytes', $length));
         $bytes = $this->transport->write($response);
         $this->assertEquals($length, $bytes);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testWriteAppendsANewlineSoSequentialResponsesStayDelimited(): void
+    {
+        $this->transport->write(new Response(result: 'first', id: 1));
+        $this->transport->write(new Response(result: 'second', id: 2));
+
+        rewind($this->output);
+        $lines = explode("\n", trim(stream_get_contents($this->output), "\n"));
+
+        $this->assertCount(2, $lines);
+        $this->assertSame(1, json_decode($lines[0], true)['id']);
+        $this->assertSame(2, json_decode($lines[1], true)['id']);
     }
 
     protected function tearDown(): void

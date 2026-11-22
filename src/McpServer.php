@@ -12,6 +12,7 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\JsonRpc\Server as RpcServer;
 use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -127,6 +128,36 @@ class McpServer
         }
 
         return $rpcResponse;
+    }
+
+    /**
+     * Runs {@see self::handle()} in a loop for the lifetime of a persistent-connection
+     * transport (e.g. {@see \Alcedo\Rml\McpServer\Transport\StdioTransport}), stopping
+     * cleanly once {@see EndOfInputException} signals there is no more input — the
+     * expected way such a transport's stream ends, not a failure. Any other exception
+     * (e.g. the output stream itself failing, which means every subsequent write would
+     * fail the same way) is deliberately left to propagate out of this method, ending
+     * the loop rather than retrying forever against a channel that cannot recover.
+     *
+     * Not meaningful for a one-shot transport (e.g. {@see
+     * \Alcedo\Rml\McpServer\Transport\HttpTransport}, where a single HTTP request is
+     * the entire lifetime of the exchange): call {@see self::handle()} directly there.
+     *
+     * @param Server $server The server to handle every request for.
+     *
+     * @return void
+     *
+     * @throws \RuntimeException If no transport has been set.
+     */
+    public function serve(Server $server): void
+    {
+        while (true) {
+            try {
+                $this->handle($server);
+            } catch (EndOfInputException) {
+                return;
+            }
+        }
     }
 
     /**

@@ -7,7 +7,9 @@ use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
+use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedHttpMethodException;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\McpServer;
@@ -256,5 +258,35 @@ class McpServerTest extends TestCase
 
         $this->assertTrue($response->isError());
         $this->assertSame($exception->getMessage(), $response->error()->data()['message']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testServeCallsHandleRepeatedlyUntilEndOfInput(): void
+    {
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $this->transport->method('read')->willReturnOnConsecutiveCalls(
+            $this->discoverRequest(),
+            $this->discoverRequest(),
+            self::throwException(new EndOfInputException('end of input'))
+        );
+        $this->transport->expects($this->exactly(2))->method('write');
+
+        $this->mcpServer->serve($server);
+
+        $this->addToAssertionCount(1);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testServePropagatesAnExceptionHandleDoesNotCatch(): void
+    {
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $this->transport->method('read')->willReturn($this->discoverRequest());
+        $this->transport->method('write')->willThrowException(
+            new OutputWriteFailedException('output stream is broken')
+        );
+
+        $this->expectException(OutputWriteFailedException::class);
+
+        $this->mcpServer->serve($server);
     }
 }
