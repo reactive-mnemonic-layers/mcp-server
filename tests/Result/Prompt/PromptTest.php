@@ -163,18 +163,18 @@ class PromptTest extends TestCase
     {
         $prompt = new Prompt('summarize');
 
-        self::assertSame([], $prompt->getInputResponse());
+        self::assertSame([], $prompt->getInputResponses());
     }
 
-    public function testSetInputResponseIsReturnedByGetInputResponse(): void
+    public function testSetInputResponsesIsReturnedByGetInputResponses(): void
     {
         $prompt = new Prompt('summarize');
 
-        $prompt->setInputResponse(['github_login' => ['action' => 'accept', 'content' => ['name' => 'octocat']]]);
+        $prompt->setInputResponses(['github_login' => ['action' => 'accept', 'content' => ['name' => 'octocat']]]);
 
         self::assertSame(
             ['github_login' => ['action' => 'accept', 'content' => ['name' => 'octocat']]],
-            $prompt->getInputResponse()
+            $prompt->getInputResponses()
         );
     }
 

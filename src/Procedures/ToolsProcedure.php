@@ -7,13 +7,12 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
-use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
-use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
+use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
 use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
@@ -35,6 +34,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
     use ResolvesPrimitiveObjectTrait;
+    use MultiRoundTripWiringTrait;
 
     /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
@@ -75,7 +75,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param string $name The tool name to execute.
      * @param array $arguments Arguments for the tool execution.
      * @param string $requestState Request state if multi-round-trip request is used
-     * @param array $inputResponse The additional input for multi-round-trip
+     * @param array $inputResponses The client's answers to a previous round of input requests
      * @param array $_meta Meta data
      *
      * @return Result
@@ -86,13 +86,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         string $name,
         array $arguments = [],
         string $requestState = '',
-        array $inputResponse = [],
+        array $inputResponses = [],
         array $_meta = []
     ): Result {
         $meta = $this->getServer()->meta();
         try {
             $tool = $this->toolsContainer->get($name);
-            $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponse, $requestState, $_meta);
+            $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponses, $requestState, $_meta);
             $content = is_callable($tool) ? $tool(...$arguments) : $tool;
             if ($content instanceof Result) {
                 return $content;
@@ -202,7 +202,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *
      * @param mixed $tool The tool resolved from the container (an object or a [$object, $method] pair).
      * @param array $arguments The arguments the tool will be called with.
-     * @param array $inputResponse The client's answers to a previous round of input requests.
+     * @param array $inputResponses The client's answers to a previous round of input requests.
      * @param string $requestState The opaque state token carried across round trips.
      * @param array $_meta The request's `_meta` bag.
      *
@@ -213,7 +213,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     private function preToolExecution(
         mixed $tool,
         array $arguments,
-        array $inputResponse,
+        array $inputResponses,
         string $requestState,
         array $_meta
     ): array {
@@ -222,16 +222,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         $theTool = $this->resolvePrimitiveObject($tool);
         if ($theTool) {
             $isMetaProvider = $theTool instanceof ProvideMeta;
-            if ($theTool instanceof MultiRoundTripRequest) {
-                $theTool->setInputResponse($inputResponse);
-                $theTool->setRequestState($requestState);
-            }
+            $this->wireMultiRoundTripRequest($theTool, $inputResponses, $requestState, $_meta);
 
             $isSchemaAware = $theTool instanceof SchemaAwareClass;
-
-            if ($theTool instanceof RequireMeta) {
-                $theTool->setMeta($_meta);
-            }
         }
         if ($theTool && $isSchemaAware) {
             $inputSchema = call_user_func([get_class($theTool), 'getInputSchema']);

@@ -59,7 +59,7 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param string $name The prompt name to resolve.
      * @param array $arguments Arguments used to build the prompt's messages.
      * @param string $requestState Request state if a multi-round-trip request is used.
-     * @param array $inputResponse The additional input for multi-round-trip.
+     * @param array $inputResponses The client's answers to a previous round of input requests.
      * @param array $_meta The request's `_meta` bag.
      *
      * @return Result
@@ -70,14 +70,14 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
         string $name,
         array $arguments = [],
         string $requestState = '',
-        array $inputResponse = [],
+        array $inputResponses = [],
         array $_meta = []
     ): Result {
         $meta = $this->getServer()->meta();
         try {
             /** @var Prompt $prompt */
             $prompt = $this->promptsContainer->get($name);
-            $prompt->setInputResponse($inputResponse);
+            $prompt->setInputResponses($inputResponses);
             $prompt->setRequestState($requestState);
             $prompt->setMeta($_meta);
 

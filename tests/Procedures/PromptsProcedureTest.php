@@ -128,7 +128,7 @@ class PromptsProcedureTest extends TestCase
 
         $procedure->get('summarize', [], 'previous-state', ['answer' => 'yes']);
 
-        self::assertSame(['answer' => 'yes'], $prompt->getInputResponse());
+        self::assertSame(['answer' => 'yes'], $prompt->getInputResponses());
         self::assertSame('previous-state', $prompt->getRequestState());
     }
 

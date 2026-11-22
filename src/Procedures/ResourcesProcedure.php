@@ -6,8 +6,10 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
@@ -25,6 +27,7 @@ use Alcedo\Rml\McpServer\Result\Result;
 class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
+    use MultiRoundTripWiringTrait;
 
     /**
      * Constructor method.
@@ -71,20 +74,37 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * Reads the contents of a resource identified by its uri.
+     * Reads the contents of a resource identified by its uri, wiring the request
+     * state, input responses, and `_meta` into the resources container when it
+     * takes part in an MCP multi-round-trip exchange.
      *
      * @param string $uri The uri of the resource to read.
+     * @param string $requestState Request state if a multi-round-trip request is used.
+     * @param array $inputResponses The client's answers to a previous round of input requests.
      * @param array $_meta The request's `_meta` bag.
      *
      * @return Result
      *
      * @throws ErrorException
      */
-    public function read(string $uri, array $_meta = []): Result
-    {
+    public function read(
+        string $uri,
+        string $requestState = '',
+        array $inputResponses = [],
+        array $_meta = []
+    ): Result {
         $meta = $this->getServer()->meta();
         try {
+            $this->wireMultiRoundTripRequest($this->resourcesContainer, $inputResponses, $requestState, $_meta);
+
             $contents = $this->resourcesContainer->read($uri);
+            if ($contents instanceof Result) {
+                return $contents;
+            }
+
+            if ($this->resourcesContainer instanceof ProvideMeta) {
+                $meta += $this->resourcesContainer->getMeta();
+            }
 
             return new ReadResourceResult('complete', $contents, $meta);
         } catch (ValidationException $exception) {
