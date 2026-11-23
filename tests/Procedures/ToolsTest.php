@@ -29,6 +29,7 @@ use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Result\Tool\Tool;
+use Closure;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -831,6 +832,32 @@ class ToolsTest extends TestCase
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willReturn(new RateLimitProvidingToolFixture());
+
+        $result = $procedure->call('search');
+
+        self::assertSame(10, $result->jsonSerialize()['_meta']['com.alcedo-rml/rateLimit']['limit']);
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallUsesAToolDeclaredRateLimitWhenTheContainerResolvesItAsABoundClosure(): void
+    {
+        // Closure::fromCallable([$toolInstance, 'method']) -- a common DI pattern a
+        // ToolsContainer::get() implementation might use -- IS an object, so before
+        // ResolvesPrimitiveObjectTrait unwrapped a Closure to its bound instance, this
+        // would have silently discarded RateLimitProvidingToolFixture's own
+        // ProvideRateLimit declaration (RateLimitGuard would have checked "Closure"
+        // instead), falling back to the server default (1/60) instead of this tool's
+        // own (10/60) -- the exact same assertions as the test above, just reached via
+        // a Closure instead of a plain object.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 9, 10));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $tool = new RateLimitProvidingToolFixture();
+        $this->repository->method('get')->willReturn(Closure::fromCallable([$tool, '__invoke']));
 
         $result = $procedure->call('search');
 

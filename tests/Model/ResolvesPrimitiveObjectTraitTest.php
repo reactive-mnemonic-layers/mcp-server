@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Tests\Model;
 
 use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
+use Closure;
 use PHPUnit\Framework\TestCase;
 use stdClass;
 
@@ -47,5 +48,39 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
     public function testReturnsNullForAScalar(): void
     {
         self::assertNull($this->subject()->resolve('not-an-object'));
+    }
+
+    public function testReturnsTheBoundInstanceOfAClosureInsteadOfTheClosureItself(): void
+    {
+        // A Closure::fromCallable([$object, 'method']) pair -- a common DI pattern a
+        // ToolsContainer::get() implementation might return -- IS an object, so the
+        // generic is_object() branch would otherwise return the closure itself
+        // rather than $object, making RateLimitGuard::check() (the one caller this
+        // matters most for) check "Closure" for SelfRateLimited/ProvideRateLimit/
+        // #[RateLimit] instead of the tool's own class, silently discarding its
+        // declared rate limit.
+        $object = new ClosureBindableFixture();
+        $closure = Closure::fromCallable([$object, 'method']);
+
+        self::assertSame($object, $this->subject()->resolve($closure));
+    }
+
+    public function testReturnsNullForAClosureWithNoBoundInstance(): void
+    {
+        // A static closure (or one wrapping a plain function/static method) has no
+        // $this to unwrap -- correctly treated the same as "no resolvable object",
+        // since there is no instance to check SelfRateLimited/ProvideRateLimit
+        // against or to read a class attribute from either way.
+        $closure = static fn (): string => 'no bound instance';
+
+        self::assertNull($this->subject()->resolve($closure));
+    }
+}
+
+class ClosureBindableFixture
+{
+    public function method(): string
+    {
+        return 'ok';
     }
 }
