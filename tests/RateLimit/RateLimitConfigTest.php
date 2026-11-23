@@ -152,4 +152,34 @@ class RateLimitConfigTest extends TestCase
 
         new RateLimitConfig(1, '99999999999999999999');
     }
+
+    public function testConstructorAcceptsAWholeNumberFloatIntervalAsSeconds(): void
+    {
+        // A config built from a JSON/YAML number literal (e.g. `interval: 90.0`)
+        // commonly carries a whole-number interval as a float rather than an int.
+        $config = new RateLimitConfig(1, 90.0);
+
+        self::assertSame(90, $config->intervalSeconds);
+    }
+
+    public function testConstructorRejectsAFractionalFloatIntervalInsteadOfSilentlyTruncatingIt(): void
+    {
+        // Before the fix, the constructor's `int|string $interval` parameter type
+        // made PHP itself silently coerce a fractional float like 90.5 down to the
+        // int 90 (emitting only a deprecation notice, not an exception) before this
+        // validation logic ever ran -- bypassing the "must be a whole number of
+        // seconds" check entirely and granting a shorter window than configured.
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a whole number of seconds');
+
+        new RateLimitConfig(1, 90.5);
+    }
+
+    public function testConstructorRejectsANonPositiveFloatInterval(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a positive number of seconds');
+
+        new RateLimitConfig(1, 0.0);
+    }
 }

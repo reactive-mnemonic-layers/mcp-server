@@ -148,7 +148,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                         $toolExists = false;
                     }
 
-                    $this->enforceRateLimit(null, $toolExists, $name, $arguments, $_meta, $meta);
+                    $this->enforceRateLimit(null, $toolExists, $name, $arguments, $_meta, $meta, $exception);
                 }
 
                 throw $exception;
@@ -319,6 +319,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param array $arguments The arguments the tool is being called with.
      * @param array $_meta The request's `_meta` bag.
      * @param array $meta The result's `_meta` bag, updated in place on an allowed call.
+     * @param \Throwable|null $previous The resolution failure that left this call with no
+     *                                   constructed $tool to check (null when $tool was resolved
+     *                                   normally), chained onto a RATE_LIMITED denial thrown here
+     *                                   so that diagnostic context is not silently dropped merely
+     *                                   because the rate limit, rather than the original resolution
+     *                                   failure, happened to be what the client is told about.
      *
      * @return void
      *
@@ -331,7 +337,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         string $name,
         array $arguments,
         array $_meta,
-        array &$meta
+        array &$meta,
+        ?\Throwable $previous = null
     ): void {
         if ($this->rateLimitGuard === null) {
             return;
@@ -370,7 +377,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             throw new ErrorException(
                 sprintf('Rate limit exceeded for tool "%s"', $name),
                 McpErrorCodes::RATE_LIMITED->value,
-                null,
+                $previous,
                 [
                     'tool' => $name,
                     'limit' => $status->limit,

@@ -25,8 +25,12 @@ final readonly class RateLimitConfig
      * Constructor method.
      *
      * @param int $limit The number of calls allowed per window; must be at least 1.
-     * @param int|string $interval The window's length: a positive number of seconds, or one
-     *                              of "minute", "hour", "day".
+     * @param int|float|string $interval The window's length: a positive number of seconds
+     *                              (a whole-number float, e.g. `90.0`, is accepted the same
+     *                              as the equivalent int; a fractional one, e.g. `90.5`, is
+     *                              rejected -- see {@see self::normalizeInterval()} for why
+     *                              `float` is accepted here at all, rather than only `int|string`),
+     *                              or one of "minute", "hour", "day".
      * @param RateLimitPolicy $policy The counting strategy the store should apply.
      * @param int|null $burst An optional allowance above $limit for a short burst, meaningful
      *                        only to a {@see RateLimitPolicy::TOKEN_BUCKET} store; must be at
@@ -39,7 +43,7 @@ final readonly class RateLimitConfig
      */
     public function __construct(
         public int $limit,
-        int|string $interval,
+        int|float|string $interval,
         public RateLimitPolicy $policy = RateLimitPolicy::FIXED_WINDOW,
         public ?int $burst = null,
         public RateLimitScope $scope = RateLimitScope::PER_TOOL_CLIENT
@@ -57,16 +61,23 @@ final readonly class RateLimitConfig
     /**
      * A numeric string (e.g. "60") is accepted the same as the equivalent int, since
      * a config built from an external source (an env var, a JSON/YAML config file, a
-     * database row) commonly carries every scalar as a string.
+     * database row) commonly carries every scalar as a string. A float (e.g. from a
+     * JSON/YAML number literal) is accepted the same way -- but only when it is a
+     * whole number: PHP's own `int|string` parameter-type coercion would otherwise
+     * silently truncate a fractional float (e.g. `90.5` becomes `90`, with only a
+     * deprecation notice, not an exception) before this method ever saw it, so the
+     * parameter type here (and on the constructor) is widened to `int|float|string`
+     * specifically so a fractional float reaches is_numeric()/filter_var() below
+     * and is rejected, rather than being silently rounded away by the engine.
      *
-     * @param int|string $interval The window's length to normalize.
+     * @param int|float|string $interval The window's length to normalize.
      *
      * @return int The window's length in seconds.
      *
      * @throws ValidationException If $interval is neither a positive number of seconds nor
      *                              a recognized named window.
      */
-    private static function normalizeInterval(int|string $interval): int
+    private static function normalizeInterval(int|float|string $interval): int
     {
         // is_numeric() is the gate deciding "this looks like a number, not a named
         // window" -- true for a signed int, a decimal ("60.5"), whitespace-padded

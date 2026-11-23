@@ -32,7 +32,9 @@ final readonly class RateLimit
      * Constructor method.
      *
      * @param int $limit The number of calls allowed per window; must be at least 1.
-     * @param int|string $interval The window's length: a positive number of seconds, or
+     * @param int|float|string $interval The window's length: a positive number of seconds
+     *                              (a whole-number float, e.g. `90.0`, is accepted the same
+     *                              as the equivalent int; a fractional one is rejected), or
      *                              one of "minute", "hour", "day".
      * @param RateLimitPolicy $policy The counting strategy the store should apply.
      * @param int|null $burst An optional allowance above $limit for a short burst.
@@ -40,7 +42,7 @@ final readonly class RateLimit
      */
     public function __construct(
         int $limit,
-        int|string $interval,
+        int|float|string $interval,
         RateLimitPolicy $policy = RateLimitPolicy::FIXED_WINDOW,
         ?int $burst = null,
         RateLimitScope $scope = RateLimitScope::PER_TOOL_CLIENT
