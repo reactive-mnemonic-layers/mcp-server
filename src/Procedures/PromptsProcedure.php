@@ -89,7 +89,7 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // Build the messages with the provided arguments
             $prompt->buildPromptMessages($arguments);
 
-            $meta += $this->withoutReservedMetaKeys($prompt->getMeta());
+            $this->mergeProvidedMeta($meta, $prompt->getMeta());
 
             return new GetPromptResult('complete', $prompt->messages, $prompt->description, $meta);
         } catch (ValidationException $exception) {

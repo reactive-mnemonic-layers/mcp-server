@@ -16,18 +16,22 @@ use Alcedo\Rml\McpServer\RateLimit\RateLimitScope;
  * implementation, sourcing identity from wherever it is authenticated
  * (a session, an API token, the request).
  *
- * An implementation MUST NOT key or scope by `$context->toolName` OR
- * `$context->arguments` when {@see RateLimitContext::$toolExists} is false —
- * see {@see RateLimitContext::forUnknownTool()}. Both are unverified,
- * attacker-controlled input for a tool that does not exist; keying by either
- * would let an attacker manufacture an unlimited number of fresh,
- * individually-unthrottled counters simply by varying the name, or the
- * arguments, on every probe, defeating the one protection a server default is
+ * An implementation MUST NOT key or scope by `$context->toolName`,
+ * `$context->arguments`, OR `$context->meta` when {@see RateLimitContext::$toolExists}
+ * is false — see {@see RateLimitContext::forUnknownTool()}. All three are
+ * unverified, attacker-controlled input for a tool that does not exist (yes,
+ * `$context->meta` too: it is the request's raw `_meta` bag, exactly as
+ * client-supplied as the tool name and arguments it travels alongside);
+ * keying by any of them would let an attacker manufacture an unlimited
+ * number of fresh, individually-unthrottled counters simply by varying that
+ * one field on every probe, defeating the one protection a server default is
  * meant to provide against exactly that kind of probing.
  * {@see RateLimitContext::argumentsHash()} already protects itself against
  * this (it ignores the actual arguments and returns a fixed value whenever
  * `$toolExists` is false); an implementation that reads `$context->arguments`
- * directly instead must apply the same restriction itself.
+ * or `$context->meta` directly instead must apply the same restriction itself
+ * — neither property can protect itself the way the `argumentsHash()` method
+ * can, since both are plain, readable fields.
  */
 interface RateLimitKeyResolver
 {

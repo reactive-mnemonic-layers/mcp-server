@@ -99,6 +99,26 @@ class RateLimitContextTest extends TestCase
         self::assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $hash);
     }
 
+    public function testArgumentsHashTerminatesQuicklyForABranchingStructureEvenWithinTheDepthBound(): void
+    {
+        // A depth bound alone does not bound total work: this branching structure
+        // never exceeds a shallow depth, but doubles in node count every level
+        // (built cheaply via PHP's own copy-on-write, but logically a tree with
+        // millions of leaves well before the depth bound would ever trigger).
+        // fingerprint()'s separate node-count bound must still terminate promptly.
+        $branching = ['callback' => static fn (): int => 1];
+        for ($i = 0; $i < 30; $i++) {
+            $branching = [$branching, $branching];
+        }
+
+        $start = microtime(true);
+        $hash = RateLimitContext::forCall('search', $branching, [])->argumentsHash();
+        $elapsed = microtime(true) - $start;
+
+        self::assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $hash);
+        self::assertLessThan(5.0, $elapsed);
+    }
+
     public function testArgumentsHashIgnoresTheActualArgumentsForAnUnknownTool(): void
     {
         // The arguments of an unknown-tool probe are just as attacker-controlled as

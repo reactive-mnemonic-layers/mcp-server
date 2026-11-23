@@ -13,16 +13,19 @@ namespace Alcedo\Rml\McpServer\RateLimit;
  * its own request-scoped service), not from this context.
  *
  * When {@see self::$toolExists} is false, every one of {@see self::$toolName},
- * {@see self::$arguments}, and {@see self::argumentsHash()} is unverified,
- * attacker-controlled input for a tool that does not exist — not just the
- * name. A {@see \Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver} MUST NOT
- * key or scope by any of them in that case; varying any one of them on every
- * probe would manufacture a fresh, individually-unthrottled counter exactly
- * as varying the name alone would. {@see self::argumentsHash()} already
- * enforces this for itself (collapsing to a fixed value whenever `$toolExists`
- * is false); the raw {@see self::$arguments} array carries no equivalent
- * protection, since it is a public property a resolver could still read and
- * hash itself instead of going through {@see self::argumentsHash()}.
+ * {@see self::$arguments}, {@see self::$meta}, and {@see self::argumentsHash()}
+ * is unverified, attacker-controlled input for a tool that does not exist —
+ * not just the name. `$meta` is the request's raw `_meta` bag, exactly as
+ * client-supplied as the name and arguments it travels alongside, so it is
+ * no safer to key by. A {@see \Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver}
+ * MUST NOT key or scope by any of them in that case; varying any one of them
+ * on every probe would manufacture a fresh, individually-unthrottled counter
+ * exactly as varying the name alone would. {@see self::argumentsHash()}
+ * already enforces this for itself (collapsing to a fixed value whenever
+ * `$toolExists` is false); the raw {@see self::$arguments} and {@see
+ * self::$meta} arrays carry no equivalent protection, since both are public
+ * properties a resolver could still read directly instead of going through
+ * {@see self::argumentsHash()}.
  */
 final readonly class RateLimitContext
 {
@@ -76,11 +79,12 @@ final readonly class RateLimitContext
      * Builds the context for a "tools/call" naming a tool that does not exist —
      * {@see \Alcedo\Rml\McpServer\Procedures\ToolsProcedure} still consults a
      * configured rate limit for it (so probing with bogus tool names cannot bypass
-     * one entirely), but $toolName here is unverified, attacker-controlled input,
-     * not a real tool's identity. A {@see \Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver}
-     * MUST NOT key or scope by $toolName when {@see self::$toolExists} is false —
-     * doing so would let an attacker manufacture an unlimited number of fresh,
-     * individually-unthrottled counters simply by varying the name on every probe.
+     * one entirely), but $toolName, $arguments, AND $meta here are all unverified,
+     * attacker-controlled input, not a real tool's identity. A {@see
+     * \Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver} MUST NOT key or scope by
+     * any of them when {@see self::$toolExists} is false — doing so would let an
+     * attacker manufacture an unlimited number of fresh, individually-unthrottled
+     * counters simply by varying that one field on every probe.
      *
      * @param string $toolName The (unverified) tool name the call named.
      * @param array $arguments The arguments the call carried.
@@ -160,25 +164,54 @@ final readonly class RateLimitContext
     private const int FINGERPRINT_MAX_DEPTH = 32;
 
     /**
+     * The most array nodes {@see self::fingerprint()} will visit in total before
+     * giving up, regardless of depth. A depth bound alone is not enough: a
+     * branching (not just linear) structure — e.g. `$a = []; for (...) { $a =
+     * [$a, $a]; }`, built cheaply via PHP's own copy-on-write, but logically a
+     * tree with up to 2^31 leaves after 31 levels — would otherwise still
+     * require visiting every node to build the result string, even while
+     * {@see self::FINGERPRINT_MAX_DEPTH} is never exceeded. {@see
+     * self::$arguments} coming from an actual decoded JSON-RPC request can
+     * never reach this shape (JSON has no way to express shared/cyclic
+     * structure the way PHP's own array assignment can), but {@see self::forCall()}
+     * is a public factory any caller can pass arbitrary arguments to.
+     */
+    private const int FINGERPRINT_MAX_NODES = 10_000;
+
+    /**
      * A best-effort, collision-tolerant (but never-throwing, and always-terminating
-     * — see {@see self::FINGERPRINT_MAX_DEPTH}) textual fingerprint of an arbitrary
-     * value, used only once {@see serialize()} has already failed.
+     * in bounded total work — see {@see self::FINGERPRINT_MAX_DEPTH} and {@see
+     * self::FINGERPRINT_MAX_NODES}) textual fingerprint of an arbitrary value,
+     * used only once {@see serialize()} has already failed.
      *
-     * @param mixed $value The value to fingerprint.
-     * @param int $depth The current recursion depth; callers always omit this.
+     * @param array $arguments The arguments to fingerprint.
      *
      * @return string
      */
-    private static function fingerprint(mixed $value, int $depth = 0): string
+    private static function fingerprint(array $arguments): string
+    {
+        $visited = 0;
+
+        return self::fingerprintRecursive($arguments, 0, $visited);
+    }
+
+    /**
+     * @param mixed $value The value to fingerprint.
+     * @param int $depth The current recursion depth.
+     * @param int $visited The total array nodes visited so far, updated in place.
+     *
+     * @return string
+     */
+    private static function fingerprintRecursive(mixed $value, int $depth, int &$visited): string
     {
         if (is_array($value)) {
-            if ($depth >= self::FINGERPRINT_MAX_DEPTH) {
-                return 'max-depth-exceeded';
+            if ($depth >= self::FINGERPRINT_MAX_DEPTH || ++$visited > self::FINGERPRINT_MAX_NODES) {
+                return 'fingerprint-limit-exceeded';
             }
 
             $parts = [];
             foreach ($value as $key => $item) {
-                $parts[] = $key . ':' . self::fingerprint($item, $depth + 1);
+                $parts[] = $key . ':' . self::fingerprintRecursive($item, $depth + 1, $visited);
             }
 
             return implode(',', $parts);

@@ -457,7 +457,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         }
 
         if ($theTool && $toolInfo['isMetaProvider']) {
-            $meta += $this->withoutReservedMetaKeys($theTool->getMeta());
+            $this->mergeProvidedMeta($meta, $theTool->getMeta());
         }
     }
 }

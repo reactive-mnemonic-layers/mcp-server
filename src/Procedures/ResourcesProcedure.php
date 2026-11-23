@@ -113,7 +113,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
 
             if ($this->resourcesContainer instanceof ProvideMeta) {
-                $meta += $this->withoutReservedMetaKeys($this->resourcesContainer->getMeta());
+                $this->mergeProvidedMeta($meta, $this->resourcesContainer->getMeta());
             }
 
             return new ReadResourceResult('complete', $contents, $meta);
