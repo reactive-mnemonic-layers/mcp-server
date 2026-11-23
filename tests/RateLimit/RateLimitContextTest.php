@@ -136,6 +136,28 @@ class RateLimitContextTest extends TestCase
         self::assertLessThan(5.0, $elapsed);
     }
 
+    public function testFingerprintStopsIteratingAWideFlatArrayOnceItsNodeBudgetIsExhausted(): void
+    {
+        // The node-count bound alone does not stop the enclosing foreach in the
+        // array branch of fingerprintRecursive() from still iterating over every
+        // remaining top-level key once the budget is exhausted -- each individual
+        // recursive call becomes a cheap O(1) budget-exceeded return, but the loop
+        // itself kept going, so total work still scaled with the array's width, not
+        // the fixed budget. Invoking the private fingerprint() method directly (the
+        // same reflection-based approach RateLimitGuardTest already uses for its
+        // own private/static internals) and counting the comma-separated segments
+        // in its raw output proves the loop now stops at the budget: with the fix,
+        // the segment count is bounded near FINGERPRINT_MAX_NODES regardless of how
+        // far beyond it the array actually extends.
+        $limit = (new \ReflectionClassConstant(RateLimitContext::class, 'FINGERPRINT_MAX_NODES'))->getValue();
+        $wide = array_fill(0, $limit + 5_000, 'leaf');
+
+        $fingerprint = (new \ReflectionMethod(RateLimitContext::class, 'fingerprint'))->invoke(null, $wide);
+        $segmentCount = substr_count($fingerprint, ',') + 1;
+
+        self::assertLessThanOrEqual($limit, $segmentCount);
+    }
+
     public function testArgumentsHashIgnoresTheActualArgumentsForAnUnknownTool(): void
     {
         // The arguments of an unknown-tool probe are just as attacker-controlled as

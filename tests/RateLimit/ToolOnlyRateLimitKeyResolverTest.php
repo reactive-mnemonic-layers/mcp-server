@@ -69,10 +69,34 @@ class ToolOnlyRateLimitKeyResolverTest extends TestCase
         );
     }
 
-    public function testResolveNeverKeysByAnUnverifiedToolNameEvenForGlobalScope(): void
+    public function testResolveSharesTheSameGlobalBucketForAnUnknownToolProbe(): void
     {
-        $context = RateLimitContext::forUnknownTool('bogus', [], []);
+        // A GLOBAL scope's whole point is one shared counter for everything -- a
+        // probe against a nonexistent tool must count against that SAME 'global'
+        // bucket real calls do, not a separate 'unknown-tool' one off to the side
+        // (which an earlier version of this method returned here instead, letting
+        // an attacker who had exhausted the real global budget keep going under a
+        // second, independent one). This is not the same as keying BY the
+        // unverified name (see the two tests below, still proving that): a fixed
+        // 'global' string does not vary with the probe's name either.
+        $unknownTool = RateLimitContext::forUnknownTool('bogus', [], []);
+        $realTool = RateLimitContext::forCall('search', [], []);
 
-        self::assertSame('unknown-tool', $this->resolver->resolve($context, RateLimitScope::GLOBAL));
+        self::assertSame('global', $this->resolver->resolve($unknownTool, RateLimitScope::GLOBAL));
+        self::assertSame(
+            $this->resolver->resolve($realTool, RateLimitScope::GLOBAL),
+            $this->resolver->resolve($unknownTool, RateLimitScope::GLOBAL)
+        );
+    }
+
+    public function testResolveNeverKeysByAnUnverifiedToolNameForGlobalScopeEither(): void
+    {
+        $first = RateLimitContext::forUnknownTool('totally-made-up-name-one', [], []);
+        $second = RateLimitContext::forUnknownTool('totally-made-up-name-two', [], []);
+
+        self::assertSame(
+            $this->resolver->resolve($first, RateLimitScope::GLOBAL),
+            $this->resolver->resolve($second, RateLimitScope::GLOBAL)
+        );
     }
 }

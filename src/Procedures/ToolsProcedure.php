@@ -180,12 +180,20 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
         } catch (ErrorException $exception) {
             // Already a well-formed protocol error -- not just the rate-limit denial
-            // or INTERNAL_ERROR this method's own code can throw, but also one a tool
-            // callable itself throws directly to signal a specific JSON-RPC error.
-            // Rethrown as-is rather than falling into the catch-all Exception branch
-            // below, which would otherwise mask its code/data behind a soft
-            // isError: true tool result instead of propagating it as the real
-            // protocol error it already is.
+            // or INTERNAL_ERROR this method's own code can throw, but also one thrown
+            // directly by a tool callable, OR by $this->toolsContainer->get($name)
+            // itself (deliberately NOT narrowed to only the former): a container
+            // implementation that wants precise control over the JSON-RPC error a
+            // resolution failure surfaces (e.g. a specific code/message for "tool
+            // disabled" rather than a generic METHOD_NOT_FOUND) has exactly the same
+            // reason to throw this package's own ErrorException directly as a tool
+            // callable does, and is honored the same way. Rethrown as-is rather than
+            // falling into the catch-all Exception branch below, which would
+            // otherwise mask its code/data behind a soft isError: true tool result,
+            // or the ContainerExceptionInterface branch, which would otherwise
+            // overwrite its deliberately-chosen code/data with a generic
+            // METHOD_NOT_FOUND one -- either would defeat the whole point of a
+            // container choosing to throw this specific type.
             throw $exception;
         } catch (ValidationException $exception) {
             // A rate-limited call that then fails here (e.g. schema validation, after

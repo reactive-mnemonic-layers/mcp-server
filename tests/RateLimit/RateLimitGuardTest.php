@@ -7,6 +7,7 @@ use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\RateLimiterStore;
 use Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver;
 use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitConfig;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitContext;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitGuard;
@@ -152,6 +153,33 @@ class RateLimitGuardTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testReadAttributeConfigCachesAndRethrowsAMisconfiguredAttributesException(): void
+    {
+        // Before the fix, the cache-write line was never reached on this path (the
+        // exception propagates out of readAttributeConfig() first), so the
+        // memoization this cache exists for never applied to a misconfigured
+        // attribute -- every single call to the tool re-ran reflection and
+        // re-attempted attribute instantiation. Asserting the SAME exception
+        // instance comes back both times is what proves the second call did not
+        // redo that work: a fresh attempt would construct a brand new exception.
+        $tool = new MisconfiguredAttributeToolFixture();
+
+        try {
+            $this->guard->check($tool, $this->context);
+            self::fail('Expected ValidationException was not thrown.');
+        } catch (ValidationException $first) {
+        }
+
+        try {
+            $this->guard->check($tool, $this->context);
+            self::fail('Expected ValidationException was not thrown.');
+        } catch (ValidationException $second) {
+        }
+
+        self::assertSame($first, $second);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testReadAttributeConfigCacheResetsOnceItReachesItsLimit(): void
     {
         $cacheProperty = new \ReflectionProperty(RateLimitGuard::class, 'attributeConfigCache');
@@ -211,5 +239,10 @@ class AttributedBaseToolFixture
 }
 
 class AttributedBaseToolSubclassFixture extends AttributedBaseToolFixture
+{
+}
+
+#[RateLimitAttribute(0, 60)]
+class MisconfiguredAttributeToolFixture
 {
 }

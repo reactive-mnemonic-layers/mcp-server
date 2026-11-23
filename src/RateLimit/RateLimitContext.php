@@ -224,6 +224,19 @@ final readonly class RateLimitContext
 
             $parts = [];
             foreach ($value as $key => $item) {
+                // Breaks the loop itself, not just the recursive call about to be
+                // made: each individual fingerprintRecursive() call already turns
+                // into an O(1) budget-exceeded return once $visited passes the
+                // limit, but a wide, flat, non-nested array (never recursing deep
+                // enough to trip FINGERPRINT_MAX_DEPTH, and never visiting a value
+                // that pushes $visited over the limit from WITHIN a recursive call)
+                // would otherwise keep this enclosing loop iterating once per
+                // remaining top-level key regardless -- total work scaling with the
+                // array's width, not the fixed budget this bound exists to enforce.
+                if ($visited > self::FINGERPRINT_MAX_NODES) {
+                    break;
+                }
+
                 $parts[] = $key . ':' . self::fingerprintRecursive($item, $depth + 1, $visited);
             }
 

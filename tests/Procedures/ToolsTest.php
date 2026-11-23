@@ -271,6 +271,30 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallPropagatesAnErrorExceptionThrownDuringResolutionItselfVerbatim(): void
+    {
+        // Deliberately not narrowed to only a tool callable throwing ErrorException
+        // (the test above): a container that wants precise control over the
+        // JSON-RPC error a resolution failure surfaces -- a specific code/data for
+        // "tool disabled," say, rather than a generic METHOD_NOT_FOUND -- has
+        // exactly the same reason to throw this package's own ErrorException
+        // directly from get() itself, and it must be honored the same way, not
+        // overwritten by the ContainerExceptionInterface branch's own METHOD_NOT_FOUND.
+        $this->repository->method('get')->willThrowException(
+            new ErrorException('tool disabled', ErrorCodes::INVALID_PARAMS->value, data: ['reason' => 'maintenance'])
+        );
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+            self::assertSame('tool disabled', $exception->getMessage());
+            self::assertSame(['reason' => 'maintenance'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallValidatesArgumentsAgainstTheToolsInputSchema(): void
     {
         $this->repository->method('get')->willReturn(new SchemaAwareToolFixture());

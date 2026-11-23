@@ -7,6 +7,7 @@ use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\RateLimiterStore;
 use Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver;
 use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 
 /**
  * Resolves and enforces the effective rate limit for a "tools/call"
@@ -33,14 +34,19 @@ final class RateLimitGuard
     private const int ATTRIBUTE_CONFIG_CACHE_LIMIT = 1000;
 
     /**
-     * @var array<class-string, RateLimitConfig|null> Memoizes {@see self::readAttributeConfig()}
-     *      per tool class, since a {@see RateLimit} attribute's config is invariant for a given
-     *      class — re-reflecting and re-instantiating it on every single call to the same tool
-     *      class would otherwise redo identical work on every "tools/call" invocation. Bounded
-     *      by {@see self::ATTRIBUTE_CONFIG_CACHE_LIMIT}. Not `readonly`: a static property
-     *      cannot be, even inside an otherwise-immutable class — the {@see self::$store} and
-     *      {@see self::$keyResolver} dependencies below are marked individually instead of via
-     *      a class-level `readonly` modifier for that reason.
+     * @var array<class-string, RateLimitConfig|ValidationException|null> Memoizes {@see
+     *      self::readAttributeConfig()} per tool class, since a {@see RateLimit} attribute's
+     *      config (or, for a misconfigured one, the {@see ValidationException} instantiating
+     *      it throws) is invariant for a given class — re-reflecting and re-instantiating it
+     *      on every single call to the same tool class would otherwise redo identical work on
+     *      every "tools/call" invocation, including every call to a tool whose attribute is
+     *      misconfigured (e.g. `#[RateLimit(0, 60)]`): that is precisely the bad-deploy
+     *      scenario where call volume is likely to spike, so the failure is cached and
+     *      rethrown too, not just a successful resolution. Bounded by {@see
+     *      self::ATTRIBUTE_CONFIG_CACHE_LIMIT}. Not `readonly`: a static property cannot be,
+     *      even inside an otherwise-immutable class — the {@see self::$store} and {@see
+     *      self::$keyResolver} dependencies below are marked individually instead of via a
+     *      class-level `readonly` modifier for that reason.
      */
     private static array $attributeConfigCache = [];
 
@@ -129,30 +135,59 @@ final class RateLimitGuard
      * @return RateLimitConfig|null The attribute's config, or null when neither the
      *                              tool's class nor any of its parents carries a
      *                              {@see RateLimit} attribute.
+     *
+     * @throws ValidationException If a {@see RateLimit} attribute found on the class or one
+     *                              of its parents is itself misconfigured (e.g. a non-positive
+     *                              $limit) — cached and rethrown on every subsequent call to
+     *                              the same tool class, the same as a successful resolution is.
      */
     private function readAttributeConfig(object $toolObject): ?RateLimitConfig
     {
         $class = get_class($toolObject);
         if (array_key_exists($class, self::$attributeConfigCache)) {
-            return self::$attributeConfigCache[$class];
-        }
-
-        $config = null;
-        $reflection = new \ReflectionClass($toolObject);
-        do {
-            $attributes = $reflection->getAttributes(RateLimit::class);
-            if ($attributes !== []) {
-                $config = $attributes[0]->newInstance()->config;
-                break;
+            $cached = self::$attributeConfigCache[$class];
+            if ($cached instanceof ValidationException) {
+                throw $cached;
             }
 
-            $reflection = $reflection->getParentClass();
-        } while ($reflection !== false);
+            return $cached;
+        }
 
+        try {
+            $config = null;
+            $reflection = new \ReflectionClass($toolObject);
+            do {
+                $attributes = $reflection->getAttributes(RateLimit::class);
+                if ($attributes !== []) {
+                    $config = $attributes[0]->newInstance()->config;
+                    break;
+                }
+
+                $reflection = $reflection->getParentClass();
+            } while ($reflection !== false);
+        } catch (ValidationException $exception) {
+            self::cacheAttributeConfig($class, $exception);
+
+            throw $exception;
+        }
+
+        self::cacheAttributeConfig($class, $config);
+
+        return $config;
+    }
+
+    /**
+     * @param class-string $class The tool class the resolved value applies to.
+     * @param RateLimitConfig|ValidationException|null $value The value to memoize for it.
+     *
+     * @return void
+     */
+    private static function cacheAttributeConfig(string $class, RateLimitConfig|ValidationException|null $value): void
+    {
         if (count(self::$attributeConfigCache) >= self::ATTRIBUTE_CONFIG_CACHE_LIMIT) {
             self::$attributeConfigCache = [];
         }
 
-        return self::$attributeConfigCache[$class] = $config;
+        self::$attributeConfigCache[$class] = $value;
     }
 }

@@ -8,6 +8,7 @@ use Alcedo\Rml\McpServer\Contract\MetaAwareClass;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Icon;
+use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Validator\IconsValidator;
 use Alcedo\Rml\McpServer\Validator\NameValidator;
@@ -34,6 +35,9 @@ use JsonSerializable;
 #[Attribute(Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
 final class McpTool implements JsonSerializable
 {
+    use ReservedMetaTrait;
+
+
     /**
      * Constructor method.
      *
@@ -167,14 +171,25 @@ final class McpTool implements JsonSerializable
     }
 
     /**
+     * Strips the `com.alcedo-rml/` reserved `_meta` namespace (see {@see ReservedMetaTrait})
+     * from the class's own contribution before it is ever stored on this descriptor --
+     * the same protection every other `_meta`-exposing path in this package applies
+     * (a tool's "tools/call" result, a prompt's "prompts/get" result, a resources
+     * container's "resources/read" result) -- so a tool cannot forge an entry under a
+     * key this package owns the meaning of (e.g. `com.alcedo-rml/rateLimit`) merely by
+     * having it show up in its own static {@see MetaAwareClass::getMeta()} instead of
+     * at call time.
+     *
      * @param class-string $class The tool's implementation class.
      *
      * @return array The class's {@see MetaAwareClass::getMeta()} when implemented, or an
-     *               empty array otherwise.
+     *               empty array otherwise, with the reserved namespace stripped.
      */
     private static function resolveMeta(string $class): array
     {
-        return is_subclass_of($class, MetaAwareClass::class) ? $class::getMeta() : [];
+        return is_subclass_of($class, MetaAwareClass::class)
+            ? self::withoutReservedMetaKeys($class::getMeta())
+            : [];
     }
 
     /**

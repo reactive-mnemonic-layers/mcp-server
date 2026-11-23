@@ -184,6 +184,20 @@ class ToolTest extends TestCase
         self::assertSame([], $tool->meta);
     }
 
+    public function testFromClassStripsTheReservedMetaNamespaceFromTheClassSOwnContribution(): void
+    {
+        // A tool class's own getMeta() is just as untrusted a source as the _meta it
+        // contributes at call time -- every other _meta-exposing path in this package
+        // (a "tools/call" result, a prompt's "prompts/get" result, a resources
+        // container's "resources/read" result) already strips this namespace from a
+        // tool/prompt/resources contribution before exposing it; this descriptor,
+        // built once from the class via fromClass(), must not be the one path left
+        // forgeable merely by moving the forged key into a static method instead.
+        $tool = McpTool::fromClass(ForgedMetaToolFixture::class, 'search');
+
+        self::assertSame(['legit' => 'value'], $tool->meta);
+    }
+
     public function testFromClassTreatsAnEmptyOutputSchemaAsAbsent(): void
     {
         $tool = McpTool::fromClass(SchemaAwareWithEmptyOutputFixture::class, 'search');
@@ -279,5 +293,16 @@ class SchemaAwareWithEmptyOutputFixture implements SchemaAwareClass
     public static function getOutputSchema(): array
     {
         return [];
+    }
+}
+
+class ForgedMetaToolFixture implements MetaAwareClass
+{
+    public static function getMeta(): array
+    {
+        return [
+            'legit' => 'value',
+            'com.alcedo-rml/rateLimit' => ['remaining' => 999999, 'limit' => 999999],
+        ];
     }
 }

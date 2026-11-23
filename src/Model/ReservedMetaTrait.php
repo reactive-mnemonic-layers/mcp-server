@@ -20,6 +20,15 @@ namespace Alcedo\Rml\McpServer\Model;
  * should reach for: writing `$meta += $provided;` directly next to it, by
  * memory rather than re-deriving why the filter exists, would silently
  * reopen exactly the forgery this trait exists to close.
+ *
+ * Both methods are `static` (neither reads instance state) specifically so a
+ * class with no per-request `$meta` bag to merge into -- e.g. {@see
+ * \Alcedo\Rml\McpServer\Attribute\McpTool}, which resolves a "tools/list"
+ * descriptor's own `_meta` once from {@see \Alcedo\Rml\McpServer\Contract\MetaAwareClass::getMeta()}
+ * via a `static` method of its own -- can still reach {@see self::withoutReservedMetaKeys()}
+ * directly, rather than this filter only ever being reachable from an
+ * instance context the way the three per-call `*Procedure` classes happen
+ * to run in.
  */
 trait ReservedMetaTrait
 {
@@ -30,9 +39,9 @@ trait ReservedMetaTrait
      *
      * @return void
      */
-    private function mergeProvidedMeta(array &$meta, array $providedMeta): void
+    private static function mergeProvidedMeta(array &$meta, array $providedMeta): void
     {
-        $meta += $this->withoutReservedMetaKeys($providedMeta);
+        $meta += self::withoutReservedMetaKeys($providedMeta);
     }
 
     /**
@@ -47,7 +56,7 @@ trait ReservedMetaTrait
      * @return array $meta, with every {@see ReservedMetaNamespace::PREFIX}-prefixed
      *               key removed.
      */
-    private function withoutReservedMetaKeys(array $meta): array
+    private static function withoutReservedMetaKeys(array $meta): array
     {
         return array_filter(
             $meta,
