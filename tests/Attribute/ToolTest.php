@@ -82,6 +82,21 @@ class ToolTest extends TestCase
         new McpTool('search', icons: ['not-an-icon']);
     }
 
+    public function testConstructorStripsTheReservedMetaNamespaceRegardlessOfHowItIsBuilt(): void
+    {
+        // fromClass() (see the test below) is not the only way a descriptor reaches
+        // this constructor: a ToolsContainer implementation building one directly,
+        // from its own source (a DB row, a config file -- not a MetaAwareClass), is
+        // just as untrusted a source of _meta as a tool class's own getMeta() is, and
+        // had no protection at all before this constructor filtered unconditionally.
+        $tool = new McpTool('search', meta: [
+            'legit' => 'value',
+            'com.alcedo-rml/rateLimit' => ['remaining' => 999999, 'limit' => 999999],
+        ]);
+
+        self::assertSame(['legit' => 'value'], $tool->meta);
+    }
+
     public function testToArray(): void
     {
         $tool = new McpTool('search', 'Search', 'Searches things', method: 'search');

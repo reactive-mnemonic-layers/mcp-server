@@ -159,29 +159,40 @@ final class RateLimitGuard
             return $cached;
         }
 
-        try {
-            $config = null;
-            $reflection = new \ReflectionClass($toolObject);
-            do {
-                $attributes = $reflection->getAttributes(RateLimit::class);
-                if ($attributes !== []) {
+        // The try/catch below wraps ONLY $attributes[0]->newInstance() -- not the whole
+        // reflection walk (ReflectionClass construction, getAttributes(), the parent-class
+        // loop) -- deliberately: that walk's own calls are not expected to fail for an
+        // already-instantiated $toolObject's own class, so a transient failure there (e.g.
+        // an autoloader hiccup) would otherwise get permanently memoized into
+        // $attributeConfigCache as if it were a genuine, reproducible attribute
+        // misconfiguration, and rethrown on every later call for the life of the cache
+        // entry -- rather than surfacing once, uncached, the way a one-off transient
+        // failure should.
+        $config = null;
+        $reflection = new \ReflectionClass($toolObject);
+        do {
+            $attributes = $reflection->getAttributes(RateLimit::class);
+            if ($attributes !== []) {
+                try {
                     $config = $attributes[0]->newInstance()->config;
-                    break;
+                } catch (\Throwable $exception) {
+                    // \Throwable, not just ValidationException: a misconfigured
+                    // $limit/$burst/$interval fails RateLimitConfig's own constructor with a
+                    // ValidationException, but a misconfigured $policy/$scope (a non-enum
+                    // value) fails newInstance()'s own type-checking with a bare TypeError
+                    // instead -- both are the identical bad-deploy, call-volume-spike
+                    // scenario this cache exists to protect against, so neither shape of
+                    // misconfiguration is left permanently uncached.
+                    self::cacheAttributeConfig($class, $exception);
+
+                    throw $exception;
                 }
 
-                $reflection = $reflection->getParentClass();
-            } while ($reflection !== false);
-        } catch (\Throwable $exception) {
-            // \Throwable, not just ValidationException: a misconfigured $limit/$burst/
-            // $interval fails RateLimitConfig's own constructor with a ValidationException,
-            // but a misconfigured $policy/$scope (a non-enum value) fails newInstance()'s
-            // own type-checking with a bare TypeError instead -- both are the identical
-            // bad-deploy, call-volume-spike scenario this cache exists to protect against,
-            // so neither shape of misconfiguration is left permanently uncached.
-            self::cacheAttributeConfig($class, $exception);
+                break;
+            }
 
-            throw $exception;
-        }
+            $reflection = $reflection->getParentClass();
+        } while ($reflection !== false);
 
         self::cacheAttributeConfig($class, $config);
 

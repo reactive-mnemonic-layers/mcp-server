@@ -38,6 +38,12 @@ final class McpTool implements JsonSerializable
     use ReservedMetaTrait;
 
     /**
+     * @var array The tool's own `_meta` bag, with the `com.alcedo-rml/` reserved
+     *             namespace already stripped -- see the constructor's own docblock.
+     */
+    public readonly array $meta;
+
+    /**
      * Constructor method.
      *
      * @param string $name The tool's programmatic identifier, exposed to the model.
@@ -50,7 +56,17 @@ final class McpTool implements JsonSerializable
      *                                 tool's structured output.
      * @param ToolAnnotations|null $annotations Optional additional hints describing the tool's behavior.
      * @param Icon[] $icons Icons representing the tool.
-     * @param array $meta The tool's own `_meta` bag, included in the serialized output when non-empty.
+     * @param array $meta The tool's own `_meta` bag, included in the serialized output when
+     *                     non-empty. The `com.alcedo-rml/` reserved namespace (see {@see
+     *                     ReservedMetaTrait}) is stripped here, once, regardless of how this
+     *                     descriptor was built -- both directly (this constructor) and via
+     *                     {@see self::fromClass()} (which otherwise has no other chance to
+     *                     protect a descriptor assembled some other way, e.g. by a {@see
+     *                     \Alcedo\Rml\McpServer\Repository\ToolsContainer} implementation
+     *                     that calls this constructor directly with meta from its own source,
+     *                     not from a {@see MetaAwareClass}) -- so a tool cannot forge an entry
+     *                     under a key this package owns the meaning of (e.g.
+     *                     `com.alcedo-rml/rateLimit`) through either path.
      *
      * @throws ValidationException If the name is invalid, the input schema is not a JSON Schema
      *                                  object, or an icon is not an Icon instance.
@@ -64,11 +80,12 @@ final class McpTool implements JsonSerializable
         public readonly ?array $outputSchema = null,
         public readonly ?ToolAnnotations $annotations = null,
         public readonly array $icons = [],
-        public readonly array $meta = []
+        array $meta = []
     ) {
         (new NameValidator())->validate($this->name, 'tool name');
         (new SchemaValidator())->validate($this->inputSchema);
         (new IconsValidator())->validate($this->icons);
+        $this->meta = self::withoutReservedMetaKeys($meta);
     }
 
     /**
@@ -170,25 +187,19 @@ final class McpTool implements JsonSerializable
     }
 
     /**
-     * Strips the `com.alcedo-rml/` reserved `_meta` namespace (see {@see ReservedMetaTrait})
-     * from the class's own contribution before it is ever stored on this descriptor --
-     * the same protection every other `_meta`-exposing path in this package applies
-     * (a tool's "tools/call" result, a prompt's "prompts/get" result, a resources
-     * container's "resources/read" result) -- so a tool cannot forge an entry under a
-     * key this package owns the meaning of (e.g. `com.alcedo-rml/rateLimit`) merely by
-     * having it show up in its own static {@see MetaAwareClass::getMeta()} instead of
-     * at call time.
+     * The constructor itself strips the `com.alcedo-rml/` reserved namespace from
+     * whatever `$meta` it is given (see its own docblock), so this method does not
+     * need to -- and deliberately does not duplicate that filtering here, to avoid
+     * the two copies drifting (e.g. if the namespace match ever needed to change).
      *
      * @param class-string $class The tool's implementation class.
      *
      * @return array The class's {@see MetaAwareClass::getMeta()} when implemented, or an
-     *               empty array otherwise, with the reserved namespace stripped.
+     *               empty array otherwise.
      */
     private static function resolveMeta(string $class): array
     {
-        return is_subclass_of($class, MetaAwareClass::class)
-            ? self::withoutReservedMetaKeys($class::getMeta())
-            : [];
+        return is_subclass_of($class, MetaAwareClass::class) ? $class::getMeta() : [];
     }
 
     /**
