@@ -44,13 +44,14 @@ trait ReservedMetaTrait
      * @param array $meta The tool/prompt/resources container's own contributed
      *                     `_meta` entries.
      *
-     * @return array $meta, with every `com.alcedo-rml/`-prefixed key removed.
+     * @return array $meta, with every {@see ReservedMetaNamespace::PREFIX}-prefixed
+     *               key removed.
      */
     private function withoutReservedMetaKeys(array $meta): array
     {
         return array_filter(
             $meta,
-            static fn (int|string $key): bool => !(is_string($key) && stripos($key, 'com.alcedo-rml/') === 0),
+            static fn (int|string $key): bool => !(is_string($key) && stripos($key, ReservedMetaNamespace::PREFIX) === 0),
             ARRAY_FILTER_USE_KEY
         );
     }

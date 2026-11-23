@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Result;
 
 use Alcedo\Rml\McpServer\Model\Notification;
+use Alcedo\Rml\McpServer\Model\ReservedMetaNamespace;
 
 /**
  * The result returned by the server for a "subscriptions/listen" request,
@@ -44,7 +45,7 @@ readonly class SubscriptionsListenResult extends Result
     ) {
         $meta['io.modelcontextprotocol/subscriptionId'] = $subscriptionId;
         if ($pendingNotifications !== []) {
-            $meta['com.alcedo-rml/pendingNotifications'] = $pendingNotifications;
+            $meta[ReservedMetaNamespace::PREFIX . 'pendingNotifications'] = $pendingNotifications;
         }
 
         parent::__construct($resultType, $meta);

@@ -14,6 +14,7 @@ use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
+use Alcedo\Rml\McpServer\Model\ReservedMetaNamespace;
 use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -187,6 +188,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // protocol error it already is.
             throw $exception;
         } catch (ValidationException $exception) {
+            // A rate-limited call that then fails here (e.g. schema validation, after
+            // a token was already consumed) does not surface the remaining allowance
+            // enforceRateLimit() may have already written into $meta -- a known,
+            // pre-existing asymmetry (an error response's `data` bag has never carried
+            // a successful result's `_meta` here, with or without rate limiting) and
+            // not something worth a new, bespoke data shape to close for this one
+            // narrow, informational case; the client learns its current allowance from
+            // any successful call, or from a RATE_LIMITED denial's own data once it is
+            // actually exhausted.
             throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
                 'tool' => $name,
                 'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
@@ -368,7 +378,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             );
         }
 
-        $meta['com.alcedo-rml/rateLimit'] = [
+        $meta[ReservedMetaNamespace::PREFIX . 'rateLimit'] = [
             'remaining' => $status->remaining,
             'limit' => $status->limit,
             'resetAt' => $status->resetAt,
