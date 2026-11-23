@@ -375,4 +375,24 @@ class RateLimitConfigTest extends TestCase
 
         self::assertSame(5, $config->limit);
     }
+
+    public function testConstructorAcceptsATrailingDotDecimalStringIntervalWithNoFractionalDigits(): void
+    {
+        // "90." has no digits after its decimal point at all -- not just an
+        // all-zero fraction like "90.0" -- but is just as unambiguously the whole
+        // number 90: is_numeric("90.") is true, and rtrim('', '0') is '' the same
+        // way rtrim('0', '0') is, so this was already accepted; this test and the
+        // docblock update alongside it just make that explicit instead of leaving
+        // it as an untested, undocumented side effect of the empty-fraction case.
+        $config = new RateLimitConfig(1, '90.');
+
+        self::assertSame(90, $config->intervalSeconds);
+    }
+
+    public function testConstructorAcceptsATrailingDotDecimalStringLimitWithNoFractionalDigits(): void
+    {
+        $config = new RateLimitConfig('5.', 60);
+
+        self::assertSame(5, $config->limit);
+    }
 }

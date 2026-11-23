@@ -279,10 +279,12 @@ final readonly class RateLimitConfig
      * out-of-range value to PHP_INT_MAX -- but it rejects any string containing a decimal
      * point outright, regardless of what follows it, and rejects any leading zero
      * outright too, so both are handled ahead of it here: a decimal string's fractional
-     * part is checked and, when it really is all zeros (e.g. "90.0"), stripped, and a
-     * plain (no decimal point, no exponent) digit string's leading zeros (e.g. "060")
-     * are stripped -- in both cases leaving the result to still go through the same
-     * `filter_var()` call, so its existing out-of-range protection is never bypassed. A
+     * part is checked and, when it really is all zeros (e.g. "90.0") -- including no
+     * fractional digits at all (e.g. "90.", equally unambiguous as a whole number) --
+     * stripped, and a plain (no decimal point, no exponent) digit string's leading
+     * zeros (e.g. "060") are stripped -- in both cases leaving the result to still go
+     * through the same `filter_var()` call, so its existing out-of-range protection is
+     * never bypassed. A
      * string using scientific notation (e.g. "9e1") is left alone and handed to
      * `filter_var()` as-is (rejected, since `FILTER_VALIDATE_INT` has never accepted
      * that notation) -- this method only closes the specific gaps raised against it, not

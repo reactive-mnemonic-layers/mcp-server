@@ -37,7 +37,6 @@ final class McpTool implements JsonSerializable
 {
     use ReservedMetaTrait;
 
-
     /**
      * Constructor method.
      *
