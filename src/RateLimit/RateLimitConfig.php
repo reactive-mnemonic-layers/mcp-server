@@ -94,6 +94,16 @@ final readonly class RateLimitConfig
      * FILTER_VALIDATE_INT)`, which has no float-input mode of its own, so this method
      * checks the range explicitly instead.
      *
+     * The upper bound is checked with `>=`, not `>`, against `(float) PHP_INT_MAX`
+     * specifically because that cast itself already rounds UP past the true, odd
+     * (non-power-of-two) `PHP_INT_MAX`, to exactly `2**63` -- so a `$value` of exactly
+     * `(float) PHP_INT_MAX` is not actually representable as `PHP_INT_MAX` at all, and
+     * `(int) $value` on it wraps around to `PHP_INT_MIN` (confirmed empirically: `(int)
+     * (float) PHP_INT_MAX === PHP_INT_MIN`) -- i.e. a bare `>` here would let through
+     * the exact nonsense-wraparound case this method exists to reject. The lower bound
+     * needs no equivalent adjustment: `PHP_INT_MIN` is a power of two, so `(float)
+     * PHP_INT_MIN` is exact, and casting it back to `int` is safe.
+     *
      * @param int|float $value The value to normalize.
      * @param string $label The value's name, used to build the exception message.
      *
@@ -108,7 +118,7 @@ final readonly class RateLimitConfig
             return $value;
         }
 
-        if (!is_finite($value) || $value !== floor($value) || $value < (float) PHP_INT_MIN || $value > (float) PHP_INT_MAX) {
+        if (!is_finite($value) || $value !== floor($value) || $value < (float) PHP_INT_MIN || $value >= (float) PHP_INT_MAX) {
             throw new ValidationException(sprintf('%s must be a whole number', $label));
         }
 
@@ -177,16 +187,20 @@ final readonly class RateLimitConfig
      * truncating a decimal or clamping an out-of-range value to PHP_INT_MAX -- but it
      * has no float-input mode of its own and rejects any string containing a decimal
      * point outright, regardless of what follows it, so both are handled ahead of it
-     * here: a float is range- and whole-number-checked directly (the same way
-     * {@see self::normalizeWholeNumber()} does for $limit/$burst), and a decimal
-     * string's fractional part is checked and, when it really is all zeros (e.g.
-     * "90.0"), stripped -- leaving the integral part to still go through the same
-     * `filter_var()` call, so its existing out-of-range protection is never bypassed.
-     * A string using scientific notation (e.g. "9e1") is left alone and handed to
-     * `filter_var()` as-is, matching this method's pre-existing behavior for it
-     * (rejected, since `FILTER_VALIDATE_INT` has never accepted that notation) --
-     * this method only closes the specific "equivalent whole-number decimal form"
-     * gap raised against it, not every notation `is_numeric()` happens to accept.
+     * here: a float is delegated to {@see self::normalizeWholeNumber()} -- the exact
+     * same range- and whole-number-check $limit/$burst already go through, rather
+     * than a second, independent copy of it that could drift out of sync with a
+     * future fix to that check (as happened once already: an earlier version of this
+     * method's own, separate float check shared normalizeWholeNumber()'s now-fixed
+     * off-by-one at the `PHP_INT_MAX` boundary) -- and a decimal string's fractional
+     * part is checked and, when it really is all zeros (e.g. "90.0"), stripped --
+     * leaving the integral part to still go through the same `filter_var()` call, so
+     * its existing out-of-range protection is never bypassed. A string using
+     * scientific notation (e.g. "9e1") is left alone and handed to `filter_var()`
+     * as-is, matching this method's pre-existing behavior for it (rejected, since
+     * `FILTER_VALIDATE_INT` has never accepted that notation) -- this method only
+     * closes the specific "equivalent whole-number decimal form" gap raised against
+     * it, not every notation `is_numeric()` happens to accept.
      *
      * @param int|float|string $interval A value already confirmed by the caller to be
      *                                    either an int or `is_numeric()`.
@@ -200,12 +214,16 @@ final readonly class RateLimitConfig
         }
 
         if (is_float($interval)) {
-            if (!is_finite($interval) || $interval !== floor($interval)
-                || $interval < (float) PHP_INT_MIN || $interval > (float) PHP_INT_MAX) {
+            try {
+                return self::normalizeWholeNumber($interval, 'Rate limit interval');
+            } catch (ValidationException) {
+                // Reported as "must be a whole number of seconds" by the caller
+                // instead -- this method only ever signals "not a whole number" via
+                // its `false` return, never its own ValidationException, so the
+                // caller's single error message for that case stays the source of
+                // truth regardless of which branch here produced the rejection.
                 return false;
             }
-
-            return (int) $interval;
         }
 
         $trimmed = trim($interval);

@@ -251,4 +251,26 @@ class RateLimitConfigTest extends TestCase
 
         new RateLimitConfig(NAN, 60);
     }
+
+    public function testConstructorRejectsAFloatLimitExactlyAtTheIntBoundaryInsteadOfSilentlyWrappingItToIntMin(): void
+    {
+        // (float) PHP_INT_MAX itself rounds UP to exactly 2**63 (PHP_INT_MAX is odd,
+        // so not exactly representable as a float) -- so a $limit of exactly that
+        // value is not actually PHP_INT_MAX, and casting it to int wraps around to
+        // PHP_INT_MIN instead (confirmed empirically: (int)(float)PHP_INT_MAX ===
+        // PHP_INT_MIN). A boundary check using `>` instead of `>=` against
+        // (float) PHP_INT_MAX would let exactly this value through uncaught.
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit must be a whole number');
+
+        new RateLimitConfig((float) PHP_INT_MAX, 60);
+    }
+
+    public function testConstructorRejectsAFloatIntervalExactlyAtTheIntBoundaryInsteadOfSilentlyWrappingItToIntMin(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a whole number of seconds');
+
+        new RateLimitConfig(1, (float) PHP_INT_MAX);
+    }
 }
