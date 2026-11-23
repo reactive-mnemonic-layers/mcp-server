@@ -11,6 +11,7 @@ use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Model\MetaAwareTrait;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
 use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
+use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use JsonSerializable;
 
 /**
@@ -27,6 +28,7 @@ class Prompt implements JsonSerializable, MultiRoundTripRequest, ProvideMeta, Re
     use MultiRoundTripRequestTrait;
     use MetaAwareTrait;
     use RequestMetaAwareTrait;
+    use ReservedMetaTrait;
 
     /**
      * Constructor method.
@@ -39,6 +41,13 @@ class Prompt implements JsonSerializable, MultiRoundTripRequest, ProvideMeta, Re
      * @param array $meta The prompt's own `_meta` bag: included in the serialized output when
      *                     non-empty, and contributed to a "prompts/get" result via {@see self::getMeta()}.
      *                     Kept separate from the request's `_meta`, received via {@see self::setMeta()}.
+     *                     The `com.alcedo-rml/` reserved namespace (see {@see ReservedMetaTrait}) is
+     *                     stripped here, once, before it is ever stored -- so neither consumer of
+     *                     this value (this class's own {@see self::jsonSerialize()}, feeding
+     *                     "prompts/list," and {@see self::getMeta()}, feeding "prompts/get" via
+     *                     {@see \Alcedo\Rml\McpServer\Procedures\PromptsProcedure}'s own, separate
+     *                     filtering) can expose a forged entry under a key this package owns the
+     *                     meaning of, the way "prompts/list" alone previously could.
      * @param array $additionalProperties
      * @param PromptMessage[] $messages
      *
@@ -58,7 +67,7 @@ class Prompt implements JsonSerializable, MultiRoundTripRequest, ProvideMeta, Re
         $this->validateName($this->name);
         $this->validateArguments($this->arguments);
         $this->validateIcons($this->icons);
-        $this->meta = $meta;
+        $this->meta = self::withoutReservedMetaKeys($meta);
     }
 
     /**

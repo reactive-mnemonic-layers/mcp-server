@@ -450,7 +450,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
             $isSchemaAware = $theTool instanceof SchemaAwareClass;
         }
-        if ($theTool && $isSchemaAware) {
+        if ($isSchemaAware) {
+            // $theTool && is redundant here (not just defensive): $isSchemaAware
+            // is initialized false above and only ever set otherwise inside the
+            // `if ($theTool)` block a few lines up, so it being true already
+            // guarantees $theTool was truthy.
             $inputSchema = call_user_func([get_class($theTool), 'getInputSchema']);
             $this->schemaValidator->validateSchema($arguments, $inputSchema);
         }
@@ -478,12 +482,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     private function postToolExecution(mixed $tool, mixed $content, array $toolInfo, array &$meta): void
     {
         $theTool = $this->resolvePrimitiveObject($tool);
-        if ($theTool && $toolInfo['isSchemaAware']) {
+        // $theTool && is redundant on both branches below (not just defensive):
+        // resolvePrimitiveObject() is a pure function of $tool, which is unchanged
+        // since preToolExecution() computed $toolInfo from the very same value --
+        // either flag being true there already guarantees $theTool is truthy here.
+        if ($toolInfo['isSchemaAware']) {
             $outputSchema = call_user_func([get_class($theTool), 'getOutputSchema']);
             $this->schemaValidator->validateSchema($content, $outputSchema);
         }
 
-        if ($theTool && $toolInfo['isMetaProvider']) {
+        if ($toolInfo['isMetaProvider']) {
             $this->mergeProvidedMeta($meta, $theTool->getMeta());
         }
     }

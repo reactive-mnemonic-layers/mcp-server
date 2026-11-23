@@ -34,11 +34,14 @@ final readonly class RateLimitConfig
     /**
      * Constructor method.
      *
-     * @param int|float $limit The number of calls allowed per window: a whole-number float
-     *                          (e.g. `5.0`) is accepted the same as the equivalent int; a
-     *                          fractional one (e.g. `5.9`) is rejected -- see
-     *                          {@see self::normalizeWholeNumber()} for why `float` is accepted
-     *                          here at all, rather than only `int`. Must be at least 1.
+     * @param int|float|string $limit The number of calls allowed per window: a whole-number
+     *                          float or numeric string (e.g. `5.0` or `"5"`) is accepted the
+     *                          same as the equivalent int, since a config built from an
+     *                          external source (an env var, a JSON/YAML config file, a
+     *                          database row) commonly carries this the same way it carries
+     *                          $interval; a fractional or otherwise non-whole-number value
+     *                          (e.g. `5.9`, `"5a"`) is rejected -- see {@see
+     *                          self::normalizeWholeNumber()}. Must be at least 1.
      * @param int|float|string $interval The window's length: a positive number of seconds
      *                              (a whole-number float, e.g. `90.0`, or an equivalent
      *                              numeric string, e.g. `"90"` or `"90.0"`, is accepted the
@@ -47,10 +50,10 @@ final readonly class RateLimitConfig
      *                              for why `float` is accepted here at all, rather than only
      *                              `int|string`), or one of "minute", "hour", "day".
      * @param RateLimitPolicy $policy The counting strategy the store should apply.
-     * @param int|float|null $burst An optional allowance above $limit for a short burst,
-     *                        meaningful only to a {@see RateLimitPolicy::TOKEN_BUCKET} store;
-     *                        the same whole-number-float leniency as $limit applies. Must be
-     *                        at least 1 when given.
+     * @param int|float|string|null $burst An optional allowance above $limit for a short
+     *                        burst, meaningful only to a {@see RateLimitPolicy::TOKEN_BUCKET}
+     *                        store; the same whole-number-float-or-numeric-string leniency as
+     *                        $limit applies. Must be at least 1 when given.
      * @param RateLimitScope $scope What callers a single counter is shared across.
      *
      * @throws ValidationException If $limit or $burst is not a positive whole number, or
@@ -58,36 +61,32 @@ final readonly class RateLimitConfig
      *                              recognized named window.
      */
     public function __construct(
-        int|float $limit,
+        int|float|string $limit,
         int|float|string $interval,
         public RateLimitPolicy $policy = RateLimitPolicy::FIXED_WINDOW,
-        int|float|null $burst = null,
+        int|float|string|null $burst = null,
         public RateLimitScope $scope = RateLimitScope::PER_TOOL_CLIENT
     ) {
-        $this->limit = self::normalizeWholeNumber($limit, 'Rate limit');
-        if ($this->limit < 1) {
-            throw new ValidationException('Rate limit must be at least 1');
-        }
-
-        $this->burst = $burst !== null ? self::normalizeWholeNumber($burst, 'Rate limit burst') : null;
-        if ($this->burst !== null && $this->burst < 1) {
-            throw new ValidationException('Rate limit burst must be at least 1');
-        }
+        $this->limit = self::normalizePositiveWholeNumber($limit, 'Rate limit');
+        $this->burst = $burst !== null ? self::normalizePositiveWholeNumber($burst, 'Rate limit burst') : null;
 
         $this->intervalSeconds = self::normalizeInterval($interval);
     }
 
     /**
-     * Normalizes a whole-number float (e.g. `5.0`) down to the equivalent int, the same
-     * leniency {@see self::normalizeInterval()} already grants $interval -- a config built
-     * from a JSON/YAML number literal commonly carries even a small, deliberately-whole
-     * count like a call limit as a float. A plain `int|float` parameter type (as on $limit
-     * and $burst above) would otherwise let PHP's own weak-typing coercion silently
-     * truncate a genuinely fractional float (e.g. `5.9` becomes `5`, with only a
-     * deprecation notice, not an exception) before this method ever saw it -- the exact
-     * bug this method exists to close, by being the thing that type is widened to reach.
+     * Normalizes a whole-number float (e.g. `5.0`) or numeric string (e.g. `"5"`) down to
+     * the equivalent int, the same leniency {@see self::normalizeInterval()} already grants
+     * $interval -- a config built from an external source (an env var, a JSON/YAML config
+     * file, a database row) commonly carries even a small, deliberately-whole count like a
+     * call limit as a float or a string just as often as it carries $interval that way. A
+     * plain `int` parameter type would otherwise either let PHP's own weak-typing coercion
+     * silently truncate a genuinely fractional float (e.g. `5.9` becomes `5`, with only a
+     * deprecation notice, not an exception) before this method ever saw it, or -- for a
+     * non-numeric string (e.g. `"5a"`), which weak-typing cannot coerce at all -- let a raw,
+     * uncaught `TypeError` escape instead of this class's own `ValidationException`, the way
+     * every other malformed-input path in this file reports one.
      *
-     * A bare `(int)` cast is deliberately avoided for the bounds check: cast directly, an
+     * A bare `(int)` cast is deliberately avoided for the float bounds check: cast directly, an
      * out-of-range float (e.g. `1.0e20`) silently produces a nonsense, wrapped-around int
      * rather than failing -- the same hazard {@see self::normalizeInterval()} already
      * guards against for an out-of-range numeric string via `filter_var(...,
@@ -102,20 +101,31 @@ final readonly class RateLimitConfig
      * (float) PHP_INT_MAX === PHP_INT_MIN`) -- i.e. a bare `>` here would let through
      * the exact nonsense-wraparound case this method exists to reject. The lower bound
      * needs no equivalent adjustment: `PHP_INT_MIN` is a power of two, so `(float)
-     * PHP_INT_MIN` is exact, and casting it back to `int` is safe.
+     * PHP_INT_MIN` is exact, and casting it back to `int` is safe. A numeric string goes
+     * through {@see self::parseWholeNumberString()} instead, which already applies the
+     * equivalent out-of-range protection for a string via `filter_var()`.
      *
-     * @param int|float $value The value to normalize.
+     * @param int|float|string $value The value to normalize.
      * @param string $label The value's name, used to build the exception message.
      *
      * @return int The normalized whole number.
      *
-     * @throws ValidationException If $value is a float that is not a whole number, or is
-     *                              outside the range an int can represent.
+     * @throws ValidationException If $value is not a whole number, or is outside the range
+     *                              an int can represent.
      */
-    private static function normalizeWholeNumber(int|float $value, string $label): int
+    private static function normalizeWholeNumber(int|float|string $value, string $label): int
     {
         if (is_int($value)) {
             return $value;
+        }
+
+        if (is_string($value)) {
+            $parsed = self::parseWholeNumberString($value);
+            if ($parsed === false) {
+                throw new ValidationException(sprintf('%s must be a whole number', $label));
+            }
+
+            return $parsed;
         }
 
         if (!is_finite($value) || $value !== floor($value) || $value < (float) PHP_INT_MIN || $value >= (float) PHP_INT_MAX) {
@@ -123,6 +133,32 @@ final readonly class RateLimitConfig
         }
 
         return (int) $value;
+    }
+
+    /**
+     * {@see self::normalizeWholeNumber()}, plus the "at least 1" check $limit and
+     * $burst each need -- extracted since the two were previously an identical,
+     * independently-repeated two-line "normalize, then throw if below the minimum"
+     * block differing only in $label, which a future change to either part (the
+     * whole-number check, or the minimum itself) would otherwise have to apply
+     * twice and could let drift out of sync.
+     *
+     * @param int|float|string $value The value to normalize.
+     * @param string $label The value's name, used to build the exception message.
+     *
+     * @return int The normalized whole number, guaranteed to be at least 1.
+     *
+     * @throws ValidationException If $value is not a whole number, is outside the
+     *                              range an int can represent, or is below 1.
+     */
+    private static function normalizePositiveWholeNumber(int|float|string $value, string $label): int
+    {
+        $normalized = self::normalizeWholeNumber($value, $label);
+        if ($normalized < 1) {
+            throw new ValidationException(sprintf('%s must be at least 1', $label));
+        }
+
+        return $normalized;
     }
 
     /**
@@ -228,7 +264,40 @@ final readonly class RateLimitConfig
             }
         }
 
-        $trimmed = trim($interval);
+        return self::parseWholeNumberString($interval);
+    }
+
+    /**
+     * Parses a numeric string down to a whole number, or false when it is not one --
+     * the single, shared leaf-level string parser behind both {@see self::parseWholeSeconds()}
+     * (for $interval) and {@see self::normalizeWholeNumber()} (for $limit/$burst), so a
+     * future fix to how a string is parsed (as already happened twice: the all-zero
+     * decimal fraction case, then the leading-zero case) only ever needs applying once.
+     *
+     * `filter_var(..., FILTER_VALIDATE_INT)` is the actual parse: unlike a bare `(int)`
+     * cast, it returns false rather than silently truncating a decimal or clamping an
+     * out-of-range value to PHP_INT_MAX -- but it rejects any string containing a decimal
+     * point outright, regardless of what follows it, and rejects any leading zero
+     * outright too, so both are handled ahead of it here: a decimal string's fractional
+     * part is checked and, when it really is all zeros (e.g. "90.0"), stripped, and a
+     * plain (no decimal point, no exponent) digit string's leading zeros (e.g. "060")
+     * are stripped -- in both cases leaving the result to still go through the same
+     * `filter_var()` call, so its existing out-of-range protection is never bypassed. A
+     * string using scientific notation (e.g. "9e1") is left alone and handed to
+     * `filter_var()` as-is (rejected, since `FILTER_VALIDATE_INT` has never accepted
+     * that notation) -- this method only closes the specific gaps raised against it, not
+     * every notation `is_numeric()` happens to accept.
+     *
+     * @param string $value A numeric string to parse (the caller confirms `is_numeric()`
+     *                       first where that matters -- see {@see self::normalizeInterval()} --
+     *                       but this method rejects a non-numeric string just as safely
+     *                       on its own, via `filter_var()`'s own strictness).
+     *
+     * @return int|false The whole number, or false when $value is not one.
+     */
+    private static function parseWholeNumberString(string $value): int|false
+    {
+        $trimmed = trim($value);
         if (str_contains($trimmed, '.') && !str_contains($trimmed, 'e') && !str_contains($trimmed, 'E')) {
             [$integral, $fraction] = array_pad(explode('.', $trimmed, 2), 2, '');
             if (rtrim($fraction, '0') !== '') {
@@ -238,15 +307,6 @@ final readonly class RateLimitConfig
             $trimmed = in_array($integral, ['', '+', '-'], true) ? '0' : $integral;
         }
 
-        // A zero-padded, plain (no decimal point, no exponent) digit string -- e.g.
-        // "060" -- is just as unambiguous a whole number as "60", and is_numeric()
-        // already accepts it, but filter_var(..., FILTER_VALIDATE_INT) rejects ANY
-        // leading zero outright (confirmed empirically: filter_var("060", ...) is
-        // false while filter_var("60", ...) is int(60)), so that leading padding is
-        // stripped here first -- guarded by the regex so this never touches a string
-        // using exponent notation (e.g. "0e5"), which is_numeric() also accepts but
-        // this method has never supported and a blind ltrim() on could mangle (e.g.
-        // into "e5") rather than leaving it to be rejected by filter_var() as before.
         if (preg_match('/^[+-]?[0-9]+$/', $trimmed) === 1) {
             $trimmed = self::stripLeadingZeros($trimmed);
         }

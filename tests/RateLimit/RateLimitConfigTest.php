@@ -327,4 +327,52 @@ class RateLimitConfigTest extends TestCase
 
         new RateLimitConfig(1, '0e5');
     }
+
+    public function testConstructorAcceptsANumericStringLimitAndBurstAsTheEquivalentInt(): void
+    {
+        // A config built from an external source (an env var, a JSON/YAML config
+        // file, a database row) commonly carries $limit/$burst as a string just as
+        // often as it carries $interval that way -- the same leniency already
+        // granted there.
+        $config = new RateLimitConfig('5', 60, burst: '2');
+
+        self::assertSame(5, $config->limit);
+        self::assertSame(2, $config->burst);
+    }
+
+    public function testConstructorRejectsANonNumericStringLimitWithAValidationExceptionNotARawTypeError(): void
+    {
+        // Before the fix, $limit was typed `int|float` only: a non-numeric string
+        // argument cannot be weak-type-coerced to either, so PHP itself threw a raw,
+        // uncaught TypeError here instead of this class's own ValidationException --
+        // unlike every other malformed-input path in this file (including $interval,
+        // which already accepted a string).
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit must be a whole number');
+
+        new RateLimitConfig('5a', 60);
+    }
+
+    public function testConstructorRejectsANonNumericStringBurstWithAValidationExceptionNotARawTypeError(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit burst must be a whole number');
+
+        new RateLimitConfig(5, 60, burst: '2a');
+    }
+
+    public function testConstructorRejectsAFractionalDecimalStringLimit(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit must be a whole number');
+
+        new RateLimitConfig('5.5', 60);
+    }
+
+    public function testConstructorAcceptsAZeroPaddedNumericStringLimit(): void
+    {
+        $config = new RateLimitConfig('005', 60);
+
+        self::assertSame(5, $config->limit);
+    }
 }
