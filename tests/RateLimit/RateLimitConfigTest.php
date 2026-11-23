@@ -395,4 +395,28 @@ class RateLimitConfigTest extends TestCase
 
         self::assertSame(5, $config->limit);
     }
+
+    public function testConstructorRejectsABareDotLimitWithAWholeNumberMessageNotTheMinimumOneBecauseItsNotNumeric(): void
+    {
+        // Before the fix, normalizeWholeNumber()'s string branch had no is_numeric()
+        // gate (unlike normalizeInterval()'s own numeric-string path), so a bare "."
+        // (is_numeric('.') is false) slipped into parseWholeNumberString() anyway:
+        // its empty integral AND empty fraction both vacuously passed the
+        // all-zero-fraction check, and the empty-integral fallback meant for a
+        // genuinely all-zero case like ".0" silently rewrote it to "0" -- still
+        // ultimately rejected by the "< 1" check, but via the wrong branch and a
+        // misleading "must be at least 1" message instead of "must be a whole number".
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit must be a whole number');
+
+        new RateLimitConfig('.', 60);
+    }
+
+    public function testConstructorRejectsABareDotBurstWithAWholeNumberMessageNotTheMinimumOneBecauseItsNotNumeric(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit burst must be a whole number');
+
+        new RateLimitConfig(5, 60, burst: '.');
+    }
 }

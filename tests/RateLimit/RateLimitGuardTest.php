@@ -180,6 +180,34 @@ class RateLimitGuardTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testReadAttributeConfigCachesAndRethrowsATypeErrorFromAMisconfiguredPolicyOrScope(): void
+    {
+        // A misconfigured $limit/$burst/$interval (the test above) fails inside
+        // RateLimitConfig's own constructor with a ValidationException, but a
+        // misconfigured $policy/$scope (a non-enum value) fails newInstance()'s own
+        // type-checking with a bare TypeError instead -- before the fix, the catch
+        // block only caught ValidationException, so this shape of misconfiguration
+        // was never cached, unlike the other one. Same proof as above: the SAME
+        // exception instance coming back twice shows the second call did not redo
+        // the reflection/instantiation work.
+        $tool = new MisconfiguredPolicyAttributeToolFixture();
+
+        try {
+            $this->guard->check($tool, $this->context);
+            self::fail('Expected TypeError was not thrown.');
+        } catch (\TypeError $first) {
+        }
+
+        try {
+            $this->guard->check($tool, $this->context);
+            self::fail('Expected TypeError was not thrown.');
+        } catch (\TypeError $second) {
+        }
+
+        self::assertSame($first, $second);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testReadAttributeConfigCacheResetsOnceItReachesItsLimit(): void
     {
         $cacheProperty = new \ReflectionProperty(RateLimitGuard::class, 'attributeConfigCache');
@@ -244,5 +272,11 @@ class AttributedBaseToolSubclassFixture extends AttributedBaseToolFixture
 
 #[RateLimitAttribute(0, 60)]
 class MisconfiguredAttributeToolFixture
+{
+}
+
+/** @phpstan-ignore-next-line argument.type (deliberately invalid at runtime, not compile time) */
+#[RateLimitAttribute(5, 60, policy: 'bogus')]
+class MisconfiguredPolicyAttributeToolFixture
 {
 }

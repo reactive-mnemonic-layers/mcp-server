@@ -34,19 +34,23 @@ final class RateLimitGuard
     private const int ATTRIBUTE_CONFIG_CACHE_LIMIT = 1000;
 
     /**
-     * @var array<class-string, RateLimitConfig|ValidationException|null> Memoizes {@see
+     * @var array<class-string, RateLimitConfig|\Throwable|null> Memoizes {@see
      *      self::readAttributeConfig()} per tool class, since a {@see RateLimit} attribute's
-     *      config (or, for a misconfigured one, the {@see ValidationException} instantiating
-     *      it throws) is invariant for a given class — re-reflecting and re-instantiating it
-     *      on every single call to the same tool class would otherwise redo identical work on
-     *      every "tools/call" invocation, including every call to a tool whose attribute is
-     *      misconfigured (e.g. `#[RateLimit(0, 60)]`): that is precisely the bad-deploy
-     *      scenario where call volume is likely to spike, so the failure is cached and
-     *      rethrown too, not just a successful resolution. Bounded by {@see
-     *      self::ATTRIBUTE_CONFIG_CACHE_LIMIT}. Not `readonly`: a static property cannot be,
-     *      even inside an otherwise-immutable class — the {@see self::$store} and {@see
-     *      self::$keyResolver} dependencies below are marked individually instead of via a
-     *      class-level `readonly` modifier for that reason.
+     *      config (or, for a misconfigured one, the exception instantiating it throws) is
+     *      invariant for a given class — re-reflecting and re-instantiating it on every
+     *      single call to the same tool class would otherwise redo identical work on every
+     *      "tools/call" invocation, including every call to a tool whose attribute is
+     *      misconfigured: that is precisely the bad-deploy scenario where call volume is
+     *      likely to spike, so the failure is cached and rethrown too, not just a successful
+     *      resolution. Typed `\Throwable`, not the narrower {@see ValidationException} a
+     *      misconfigured $limit/$burst/$interval raises (e.g. `#[RateLimit(0, 60)]`): a
+     *      misconfigured $policy/$scope (e.g. a non-enum value, `#[RateLimit(5, 60, policy:
+     *      "bogus")]`) fails `newInstance()`'s own type-checking with a bare `TypeError`
+     *      instead, which a narrower catch would let escape this cache uncovered every time.
+     *      Bounded by {@see self::ATTRIBUTE_CONFIG_CACHE_LIMIT}. Not `readonly`: a static
+     *      property cannot be, even inside an otherwise-immutable class — the {@see
+     *      self::$store} and {@see self::$keyResolver} dependencies below are marked
+     *      individually instead of via a class-level `readonly` modifier for that reason.
      */
     private static array $attributeConfigCache = [];
 
@@ -136,17 +140,19 @@ final class RateLimitGuard
      *                              tool's class nor any of its parents carries a
      *                              {@see RateLimit} attribute.
      *
-     * @throws ValidationException If a {@see RateLimit} attribute found on the class or one
-     *                              of its parents is itself misconfigured (e.g. a non-positive
-     *                              $limit) — cached and rethrown on every subsequent call to
-     *                              the same tool class, the same as a successful resolution is.
+     * @throws \Throwable If a {@see RateLimit} attribute found on the class or one of its
+     *                      parents is itself misconfigured -- a {@see ValidationException}
+     *                      for a bad $limit/$burst/$interval (e.g. a non-positive $limit), or
+     *                      a bare `TypeError` for a bad $policy/$scope (e.g. a non-enum
+     *                      value) -- cached and rethrown on every subsequent call to the same
+     *                      tool class, the same as a successful resolution is.
      */
     private function readAttributeConfig(object $toolObject): ?RateLimitConfig
     {
         $class = get_class($toolObject);
         if (array_key_exists($class, self::$attributeConfigCache)) {
             $cached = self::$attributeConfigCache[$class];
-            if ($cached instanceof ValidationException) {
+            if ($cached instanceof \Throwable) {
                 throw $cached;
             }
 
@@ -165,7 +171,13 @@ final class RateLimitGuard
 
                 $reflection = $reflection->getParentClass();
             } while ($reflection !== false);
-        } catch (ValidationException $exception) {
+        } catch (\Throwable $exception) {
+            // \Throwable, not just ValidationException: a misconfigured $limit/$burst/
+            // $interval fails RateLimitConfig's own constructor with a ValidationException,
+            // but a misconfigured $policy/$scope (a non-enum value) fails newInstance()'s
+            // own type-checking with a bare TypeError instead -- both are the identical
+            // bad-deploy, call-volume-spike scenario this cache exists to protect against,
+            // so neither shape of misconfiguration is left permanently uncached.
             self::cacheAttributeConfig($class, $exception);
 
             throw $exception;
@@ -178,11 +190,11 @@ final class RateLimitGuard
 
     /**
      * @param class-string $class The tool class the resolved value applies to.
-     * @param RateLimitConfig|ValidationException|null $value The value to memoize for it.
+     * @param RateLimitConfig|\Throwable|null $value The value to memoize for it.
      *
      * @return void
      */
-    private static function cacheAttributeConfig(string $class, RateLimitConfig|ValidationException|null $value): void
+    private static function cacheAttributeConfig(string $class, RateLimitConfig|\Throwable|null $value): void
     {
         if (count(self::$attributeConfigCache) >= self::ATTRIBUTE_CONFIG_CACHE_LIMIT) {
             self::$attributeConfigCache = [];

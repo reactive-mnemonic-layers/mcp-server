@@ -120,6 +120,21 @@ final readonly class RateLimitConfig
         }
 
         if (is_string($value)) {
+            // Gated by is_numeric() first, the same way normalizeInterval() already
+            // gates its own numeric-string path before ever reaching
+            // parseWholeNumberString() -- that method's own lexical parsing has no
+            // such gate (it is also reached, via parseWholeSeconds(), from a caller
+            // that already applied it), so without this, a bare "." (not numeric:
+            // is_numeric('.') is false) slipped through undetected: its empty
+            // integral AND empty fraction both vacuously pass the "is this an
+            // all-zero/empty fraction" check, and the empty-integral fallback meant
+            // for a genuinely all-zero case like ".0" or "+.0" silently rewrote it to
+            // "0" instead -- still ultimately rejected by the "< 1" check below, but
+            // via the wrong branch and a misleading "must be at least 1" message.
+            if (!is_numeric($value)) {
+                throw new ValidationException(sprintf('%s must be a whole number', $label));
+            }
+
             $parsed = self::parseWholeNumberString($value);
             if ($parsed === false) {
                 throw new ValidationException(sprintf('%s must be a whole number', $label));
