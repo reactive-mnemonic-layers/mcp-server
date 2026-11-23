@@ -182,4 +182,73 @@ class RateLimitConfigTest extends TestCase
 
         new RateLimitConfig(1, 0.0);
     }
+
+    public function testConstructorAcceptsAWholeNumberDecimalStringIntervalAsSeconds(): void
+    {
+        // "90.0" is just as much a whole number as the float 90.0 already accepted
+        // above -- filter_var(..., FILTER_VALIDATE_INT) alone rejects any string
+        // containing a decimal point regardless of what follows it, so this would
+        // otherwise be an inconsistency between two input forms this class's own
+        // docblock calls equivalent.
+        $config = new RateLimitConfig(1, '90.0');
+
+        self::assertSame(90, $config->intervalSeconds);
+    }
+
+    public function testConstructorRejectsAFractionalDecimalStringIntervalTheSameAsTheEquivalentFloat(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a whole number of seconds');
+
+        new RateLimitConfig(1, '90.5');
+    }
+
+    public function testConstructorAcceptsAWholeNumberFloatLimitAndBurst(): void
+    {
+        // A config built from a JSON/YAML number literal commonly carries even a
+        // small, deliberately-whole count like a call limit as a float.
+        $config = new RateLimitConfig(5.0, 60, burst: 2.0);
+
+        self::assertSame(5, $config->limit);
+        self::assertSame(2, $config->burst);
+    }
+
+    public function testConstructorRejectsAFractionalFloatLimitInsteadOfSilentlyTruncatingIt(): void
+    {
+        // Before the fix, the constructor's plain `int $limit` parameter type made
+        // PHP itself silently coerce a fractional float like 5.9 down to the int 5
+        // (emitting only a deprecation notice, not an exception) before any
+        // validation ever ran -- silently enforcing a stricter limit than configured.
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit must be a whole number');
+
+        new RateLimitConfig(5.9, 60);
+    }
+
+    public function testConstructorRejectsAFractionalFloatBurstInsteadOfSilentlyTruncatingIt(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit burst must be a whole number');
+
+        new RateLimitConfig(5, 60, burst: 2.7);
+    }
+
+    public function testConstructorRejectsAnOutOfRangeFloatLimitInsteadOfSilentlyWrappingIt(): void
+    {
+        // A bare (int) cast of an out-of-range float silently produces a nonsense,
+        // wrapped-around value rather than failing -- the same hazard already
+        // guarded against for an out-of-range numeric string interval.
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit must be a whole number');
+
+        new RateLimitConfig(1.0e20, 60);
+    }
+
+    public function testConstructorRejectsANonFiniteFloatLimit(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit must be a whole number');
+
+        new RateLimitConfig(NAN, 60);
+    }
 }
