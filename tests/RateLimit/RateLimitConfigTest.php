@@ -273,4 +273,58 @@ class RateLimitConfigTest extends TestCase
 
         new RateLimitConfig(1, (float) PHP_INT_MAX);
     }
+
+    public function testConstructorAcceptsAZeroPaddedNumericStringIntervalAsSeconds(): void
+    {
+        // is_numeric("060") is true, but filter_var("060", FILTER_VALIDATE_INT)
+        // rejects any leading zero outright -- confirmed empirically -- which would
+        // otherwise hard-fail a config sourced from a zero-padded duration field for
+        // a value that unambiguously means 60 seconds.
+        $config = new RateLimitConfig(1, '060');
+
+        self::assertSame(60, $config->intervalSeconds);
+    }
+
+    public function testConstructorAcceptsASignedZeroPaddedNumericStringInterval(): void
+    {
+        $config = new RateLimitConfig(1, '+060');
+
+        self::assertSame(60, $config->intervalSeconds);
+    }
+
+    public function testConstructorRejectsAZeroPaddedZeroNumericStringIntervalWithTheSamePositiveNumberMessage(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a positive number of seconds');
+
+        new RateLimitConfig(1, '000');
+    }
+
+    public function testConstructorRejectsANegativeZeroPaddedNumericStringIntervalWithTheSamePositiveNumberMessage(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a positive number of seconds');
+
+        new RateLimitConfig(1, '-060');
+    }
+
+    public function testConstructorAcceptsAZeroPaddedWholeNumberDecimalStringInterval(): void
+    {
+        $config = new RateLimitConfig(1, '060.0');
+
+        self::assertSame(60, $config->intervalSeconds);
+    }
+
+    public function testConstructorDoesNotMangleAnExponentNotationNumericStringInterval(): void
+    {
+        // is_numeric("0e5") is true (scientific notation), but this class has never
+        // supported that notation (filter_var(..., FILTER_VALIDATE_INT) rejects it
+        // outright); the leading-zero fix must not touch it on the way to still
+        // being rejected -- a blind ltrim('0', ...) on it would otherwise mangle it
+        // into "e5" instead of leaving it for filter_var() to reject as before.
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a whole number of seconds');
+
+        new RateLimitConfig(1, '0e5');
+    }
 }

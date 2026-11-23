@@ -152,13 +152,15 @@ final readonly class RateLimitConfig
     private static function normalizeInterval(int|float|string $interval): int
     {
         // is_numeric() is the gate deciding "this looks like a number, not a named
-        // window" -- true for a signed int, a decimal ("60.5"), whitespace-padded
-        // ("  60"), or an out-of-range value ("99999999999999999999") alike, so every
-        // one of those gets a number-specific error below rather than falling through
-        // to the "unrecognized named window" branch with a message that misleadingly
-        // implies a word like "minute" was expected -- it is a number, just an
-        // invalid one.
-        if (is_int($interval) || is_numeric($interval)) {
+        // window" -- true for an int or float value, a decimal string ("60.5"),
+        // whitespace-padded ("  60"), or an out-of-range value ("99999999999999999999")
+        // alike, so every one of those gets a number-specific error below rather than
+        // falling through to the "unrecognized named window" branch with a message
+        // that misleadingly implies a word like "minute" was expected -- it is a
+        // number, just an invalid one. (No separate is_int() check is needed alongside
+        // it: is_numeric() already returns true for every int, so it alone is the
+        // complete gate.)
+        if (is_numeric($interval)) {
             $seconds = self::parseWholeSeconds($interval);
             if ($seconds === false) {
                 throw new ValidationException('Rate limit interval must be a whole number of seconds');
@@ -236,6 +238,41 @@ final readonly class RateLimitConfig
             $trimmed = in_array($integral, ['', '+', '-'], true) ? '0' : $integral;
         }
 
+        // A zero-padded, plain (no decimal point, no exponent) digit string -- e.g.
+        // "060" -- is just as unambiguous a whole number as "60", and is_numeric()
+        // already accepts it, but filter_var(..., FILTER_VALIDATE_INT) rejects ANY
+        // leading zero outright (confirmed empirically: filter_var("060", ...) is
+        // false while filter_var("60", ...) is int(60)), so that leading padding is
+        // stripped here first -- guarded by the regex so this never touches a string
+        // using exponent notation (e.g. "0e5"), which is_numeric() also accepts but
+        // this method has never supported and a blind ltrim() on could mangle (e.g.
+        // into "e5") rather than leaving it to be rejected by filter_var() as before.
+        if (preg_match('/^[+-]?[0-9]+$/', $trimmed) === 1) {
+            $trimmed = self::stripLeadingZeros($trimmed);
+        }
+
         return filter_var($trimmed, FILTER_VALIDATE_INT);
+    }
+
+    /**
+     * Strips redundant leading zeros from a plain (optionally signed) digit string,
+     * collapsing an all-zero digit string (e.g. "-000") down to "0" rather than a
+     * bare sign with nothing after it (e.g. "-"), which `filter_var()` would reject.
+     *
+     * @param string $digits A string matching `/^[+-]?[0-9]+$/`.
+     *
+     * @return string The equivalent digit string with no leading zeros.
+     */
+    private static function stripLeadingZeros(string $digits): string
+    {
+        $sign = '';
+        if ($digits[0] === '+' || $digits[0] === '-') {
+            $sign = $digits[0];
+            $digits = substr($digits, 1);
+        }
+
+        $digits = ltrim($digits, '0');
+
+        return $digits === '' ? '0' : $sign . $digits;
     }
 }
