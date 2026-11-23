@@ -153,8 +153,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
                 throw $exception;
             }
+            // Wired here, ahead of enforceRateLimit(), rather than inside
+            // preToolExecution() (which runs after it, and used to be where this call
+            // lived): a tool that is both SelfRateLimited/ProvideRateLimit AND a
+            // MultiRoundTripRequest (or RequireMeta) needs its own
+            // requestState/inputResponses/_meta already set by the time
+            // checkRateLimit()/getRateLimit() runs, so it can "validate its own
+            // requestState itself" the way docs/rate-limiting-plan.md's own
+            // multi-round-trip rationale says it is free to -- a promise the previous
+            // call order never actually honored, since the tool had nothing to read yet.
+            $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
-            $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponses, $requestState, $_meta);
+            $toolInfo = $this->preToolExecution($tool, $arguments);
             $content = is_callable($tool) ? $tool(...$arguments) : $tool;
             if ($content instanceof Result) {
                 // Returned exactly as the tool built it, deliberately without merging
@@ -420,34 +430,28 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * Prepares the resolved tool for execution: wires up the request state,
-     * input responses and `_meta` it asks for, and validates the arguments
-     * against the tool's input schema when it declares one.
+     * Prepares the resolved tool for execution: validates the arguments against the
+     * tool's input schema when it declares one. The request state, input responses,
+     * and `_meta` the tool asks for are wired in {@see self::call()} itself now,
+     * ahead of this method -- specifically ahead of {@see self::enforceRateLimit()},
+     * so a tool that is also `SelfRateLimited`/`ProvideRateLimit` can see them when
+     * making its own rate-limit decision, which would already be too late if that
+     * wiring stayed here instead.
      *
      * @param mixed $tool The tool resolved from the container (an object or a [$object, $method] pair).
      * @param array $arguments The arguments the tool will be called with.
-     * @param array $inputResponses The client's answers to a previous round of input requests.
-     * @param string $requestState The opaque state token carried across round trips.
-     * @param array $_meta The request's `_meta` bag.
      *
      * @return array A map with "isMetaProvider" and "isSchemaAware" flags describing the tool.
      *
      * @throws ValidationException If the arguments do not satisfy the tool's input schema.
      */
-    private function preToolExecution(
-        mixed $tool,
-        array $arguments,
-        array $inputResponses,
-        string $requestState,
-        array $_meta
-    ): array {
+    private function preToolExecution(mixed $tool, array $arguments): array
+    {
         $isMetaProvider = false;
         $isSchemaAware = false;
         $theTool = $this->resolvePrimitiveObject($tool);
         if ($theTool) {
             $isMetaProvider = $theTool instanceof ProvideMeta;
-            $this->wireMultiRoundTripRequest($theTool, $inputResponses, $requestState, $_meta);
-
             $isSchemaAware = $theTool instanceof SchemaAwareClass;
         }
         if ($isSchemaAware) {

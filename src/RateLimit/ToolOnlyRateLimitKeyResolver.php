@@ -39,19 +39,19 @@ final class ToolOnlyRateLimitKeyResolver implements RateLimitKeyResolver
         // Checked ahead of $context->toolExists deliberately: a GLOBAL scope's whole
         // point is one shared counter for everything, probes against a nonexistent
         // tool included -- checking toolExists first (as an earlier version of this
-        // method did) routed every such probe to a separate 'unknown-tool' bucket
-        // instead, letting an attacker who had exhausted the real 'global' bucket
+        // method did) routed every such probe to a separate RateLimitContext::UNKNOWN_TOOL_SENTINEL
+        // bucket instead, letting an attacker who had exhausted the real 'global' bucket
         // keep going under that second, independent budget, roughly doubling the
         // throughput a GLOBAL scope was configured to cap. This is not the same as
         // keying BY the unverified tool name (still never done, for any scope): a
         // fixed 'global' string does not vary with $context->toolName any more than
-        // 'unknown-tool' did.
+        // the sentinel below does.
         if ($scope === RateLimitScope::GLOBAL) {
             return 'global';
         }
 
         if (!$context->toolExists) {
-            return 'unknown-tool';
+            return RateLimitContext::UNKNOWN_TOOL_SENTINEL;
         }
 
         return 'tool:' . $context->toolName;

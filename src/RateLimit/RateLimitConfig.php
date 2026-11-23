@@ -34,26 +34,29 @@ final readonly class RateLimitConfig
     /**
      * Constructor method.
      *
-     * @param int|float|string $limit The number of calls allowed per window: a whole-number
-     *                          float or numeric string (e.g. `5.0` or `"5"`) is accepted the
-     *                          same as the equivalent int, since a config built from an
-     *                          external source (an env var, a JSON/YAML config file, a
-     *                          database row) commonly carries this the same way it carries
+     * @param int|float|string|bool $limit The number of calls allowed per window: a
+     *                          whole-number float or numeric string (e.g. `5.0` or `"5"`) is
+     *                          accepted the same as the equivalent int, since a config built
+     *                          from an external source (an env var, a JSON/YAML config file,
+     *                          a database row) commonly carries this the same way it carries
      *                          $interval; a fractional or otherwise non-whole-number value
-     *                          (e.g. `5.9`, `"5a"`) is rejected -- see {@see
-     *                          self::normalizeWholeNumber()}. Must be at least 1.
-     * @param int|float|string $interval The window's length: a positive number of seconds
-     *                              (a whole-number float, e.g. `90.0`, or an equivalent
-     *                              numeric string, e.g. `"90"` or `"90.0"`, is accepted the
-     *                              same as the equivalent int; a fractional one, e.g. `90.5`
-     *                              or `"90.5"`, is rejected -- see {@see self::normalizeInterval()}
-     *                              for why `float` is accepted here at all, rather than only
-     *                              `int|string`), or one of "minute", "hour", "day".
+     *                          (e.g. `5.9`, `"5a"`, a `bool` -- see {@see
+     *                          self::normalizeWholeNumber()} for why `bool` is accepted here
+     *                          at all, rather than only `int|float|string`) is rejected. Must
+     *                          be at least 1.
+     * @param int|float|string|bool $interval The window's length: a positive number of
+     *                              seconds (a whole-number float, e.g. `90.0`, or an
+     *                              equivalent numeric string, e.g. `"90"` or `"90.0"`, is
+     *                              accepted the same as the equivalent int; a fractional one,
+     *                              e.g. `90.5` or `"90.5"`, or a `bool`, is rejected -- see
+     *                              {@see self::normalizeInterval()} for why `float`/`bool` are
+     *                              accepted here at all, rather than only `int|string`), or
+     *                              one of "minute", "hour", "day".
      * @param RateLimitPolicy $policy The counting strategy the store should apply.
-     * @param int|float|string|null $burst An optional allowance above $limit for a short
+     * @param int|float|string|bool|null $burst An optional allowance above $limit for a short
      *                        burst, meaningful only to a {@see RateLimitPolicy::TOKEN_BUCKET}
-     *                        store; the same whole-number-float-or-numeric-string leniency as
-     *                        $limit applies. Must be at least 1 when given.
+     *                        store; the same leniency (and rejections) as $limit apply. Must
+     *                        be at least 1 when given.
      * @param RateLimitScope $scope What callers a single counter is shared across.
      *
      * @throws ValidationException If $limit or $burst is not a positive whole number, or
@@ -61,10 +64,10 @@ final readonly class RateLimitConfig
      *                              recognized named window.
      */
     public function __construct(
-        int|float|string $limit,
-        int|float|string $interval,
+        int|float|string|bool $limit,
+        int|float|string|bool $interval,
         public RateLimitPolicy $policy = RateLimitPolicy::FIXED_WINDOW,
-        int|float|string|null $burst = null,
+        int|float|string|bool|null $burst = null,
         public RateLimitScope $scope = RateLimitScope::PER_TOOL_CLIENT
     ) {
         $this->limit = self::normalizePositiveWholeNumber($limit, 'Rate limit');
@@ -105,7 +108,15 @@ final readonly class RateLimitConfig
      * through {@see self::parseWholeNumberString()} instead, which already applies the
      * equivalent out-of-range protection for a string via `filter_var()`.
      *
-     * @param int|float|string $value The value to normalize.
+     * A `bool` is rejected explicitly, rather than left to PHP's own weak-typing
+     * coercion: against a plain `int` (or `int|float|string`) parameter type, PHP
+     * coerces `true`/`false` to `1`/`0` silently, with no notice at all -- confirmed
+     * empirically that `new RateLimitConfig(true, 60)` yielded `limit === 1` before
+     * this method's parameter type (and the constructor's) was widened to include
+     * `bool` specifically so a `bool` argument reaches this method intact, the exact
+     * same technique already used for a fractional float.
+     *
+     * @param int|float|string|bool $value The value to normalize.
      * @param string $label The value's name, used to build the exception message.
      *
      * @return int The normalized whole number.
@@ -113,8 +124,12 @@ final readonly class RateLimitConfig
      * @throws ValidationException If $value is not a whole number, or is outside the range
      *                              an int can represent.
      */
-    private static function normalizeWholeNumber(int|float|string $value, string $label): int
+    private static function normalizeWholeNumber(int|float|string|bool $value, string $label): int
     {
+        if (is_bool($value)) {
+            throw new ValidationException(sprintf('%s must be a whole number', $label));
+        }
+
         if (is_int($value)) {
             return $value;
         }
@@ -158,7 +173,7 @@ final readonly class RateLimitConfig
      * whole-number check, or the minimum itself) would otherwise have to apply
      * twice and could let drift out of sync.
      *
-     * @param int|float|string $value The value to normalize.
+     * @param int|float|string|bool $value The value to normalize.
      * @param string $label The value's name, used to build the exception message.
      *
      * @return int The normalized whole number, guaranteed to be at least 1.
@@ -166,7 +181,7 @@ final readonly class RateLimitConfig
      * @throws ValidationException If $value is not a whole number, is outside the
      *                              range an int can represent, or is below 1.
      */
-    private static function normalizePositiveWholeNumber(int|float|string $value, string $label): int
+    private static function normalizePositiveWholeNumber(int|float|string|bool $value, string $label): int
     {
         $normalized = self::normalizeWholeNumber($value, $label);
         if ($normalized < 1) {
@@ -193,15 +208,30 @@ final readonly class RateLimitConfig
      * the rest to `filter_var()`, rather than leaving the two "equivalent" input
      * forms inconsistently accepted.
      *
-     * @param int|float|string $interval The window's length to normalize.
+     * @param int|float|string|bool $interval The window's length to normalize.
      *
      * @return int The window's length in seconds.
      *
      * @throws ValidationException If $interval is neither a positive number of seconds nor
      *                              a recognized named window.
      */
-    private static function normalizeInterval(int|float|string $interval): int
+    private static function normalizeInterval(int|float|string|bool $interval): int
     {
+        // Rejected explicitly, ahead of is_numeric() (which is already false for a
+        // bool, so this would otherwise fall through to the "unrecognized named
+        // window" branch below with a confusing message -- sprintf('%s', true)
+        // renders as "1", easily mistaken for a real numeric value rather than a
+        // bool): PHP's own weak-typing coercion against a plain `int` (or
+        // `int|float|string`) parameter type would otherwise silently coerce
+        // `true`/`false` to `1`/`0` before this method ever saw it, the same class of
+        // bug already fixed here for a fractional float -- confirmed empirically
+        // that `new RateLimitConfig(1, true)` yielded `intervalSeconds === 1` before
+        // this method's parameter type (and the constructor's) was widened to
+        // include `bool` specifically so a `bool` argument reaches this check intact.
+        if (is_bool($interval)) {
+            throw new ValidationException('Rate limit interval must be a whole number of seconds');
+        }
+
         // is_numeric() is the gate deciding "this looks like a number, not a named
         // window" -- true for an int or float value, a decimal string ("60.5"),
         // whitespace-padded ("  60"), or an out-of-range value ("99999999999999999999")

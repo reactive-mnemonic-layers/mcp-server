@@ -152,6 +152,47 @@ class RateLimitGuardTest extends TestCase
         self::assertSame($status, $result);
     }
 
+    public function testCheckReadsARateLimitAttributeDeclaredOnAnImplementedInterface(): void
+    {
+        // #[Attribute(Attribute::TARGET_CLASS)] -- RateLimit's own target -- is valid
+        // on an `interface` declaration just as much as a `class` one, and
+        // getAttributes()/getParentClass() never reach an interface at all (it is not
+        // part of the class/parent-class chain) -- readAttributeConfig() must fall
+        // back to the tool's own getInterfaces() once that whole walk finds nothing.
+        $tool = new AttributedInterfaceImplementingToolFixture();
+        $status = new RateLimitStatus(true, 4, 5);
+
+        $this->keyResolver->expects(self::once())->method('resolve')->willReturn('tool:search');
+        $this->store->expects(self::once())
+            ->method('consume')
+            ->with('tool:search', self::callback(fn (RateLimitConfig $config): bool => $config->limit === 5))
+            ->willReturn($status);
+
+        $result = $this->guard->check($tool, $this->context);
+
+        self::assertSame($status, $result);
+    }
+
+    public function testCheckPrefersAClassOrParentAttributeOverAnInterfaceOne(): void
+    {
+        // The class/parent-class walk must still take precedence over an interface's
+        // attribute, the same way a class's own attribute already takes precedence
+        // over its parent's -- the interface fallback only ever applies once the
+        // whole class/parent walk comes up empty.
+        $tool = new AttributedClassImplementingAnAttributedInterfaceToolFixture();
+        $status = new RateLimitStatus(true, 1, 2);
+
+        $this->keyResolver->expects(self::once())->method('resolve')->willReturn('tool:search');
+        $this->store->expects(self::once())
+            ->method('consume')
+            ->with('tool:search', self::callback(fn (RateLimitConfig $config): bool => $config->limit === 2))
+            ->willReturn($status);
+
+        $result = $this->guard->check($tool, $this->context);
+
+        self::assertSame($status, $result);
+    }
+
     #[AllowMockObjectsWithoutExpectations]
     public function testReadAttributeConfigCachesAndRethrowsAMisconfiguredAttributesException(): void
     {
@@ -267,6 +308,20 @@ class AttributedBaseToolFixture
 }
 
 class AttributedBaseToolSubclassFixture extends AttributedBaseToolFixture
+{
+}
+
+#[RateLimitAttribute(5, 60)]
+interface AttributedRateLimitInterfaceFixture
+{
+}
+
+class AttributedInterfaceImplementingToolFixture implements AttributedRateLimitInterfaceFixture
+{
+}
+
+#[RateLimitAttribute(2, 60)]
+class AttributedClassImplementingAnAttributedInterfaceToolFixture implements AttributedRateLimitInterfaceFixture
 {
 }
 

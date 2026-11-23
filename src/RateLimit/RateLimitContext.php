@@ -30,6 +30,17 @@ namespace Alcedo\Rml\McpServer\RateLimit;
 final readonly class RateLimitContext
 {
     /**
+     * The fixed sentinel {@see self::argumentsHash()} collapses to when {@see
+     * self::$toolExists} is false, and the one {@see ToolOnlyRateLimitKeyResolver::resolve()}
+     * returns as the key itself for the same case -- a shared constant between the
+     * two rather than the identical literal independently copy-pasted into each, so
+     * a future change to it (e.g. namespacing it, or avoiding collision with a real
+     * tool literally named this) cannot update one copy and silently miss the other,
+     * reopening the exact probing bypass both describe as unacceptable.
+     */
+    public const string UNKNOWN_TOOL_SENTINEL = 'unknown-tool';
+
+    /**
      * @var string Lazily computed and memoized by {@see self::argumentsHash()};
      *             left uninitialized until then so a call whose resolved
      *             configuration never consults it (e.g. the shipped {@see
@@ -117,7 +128,7 @@ final readonly class RateLimitContext
         if (!isset($this->argumentsHash)) {
             $this->argumentsHash = $this->toolExists
                 ? hash('sha256', self::encodeArguments($this->arguments))
-                : 'unknown-tool';
+                : self::UNKNOWN_TOOL_SENTINEL;
         }
 
         return $this->argumentsHash;

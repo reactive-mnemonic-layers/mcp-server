@@ -419,4 +419,33 @@ class RateLimitConfigTest extends TestCase
 
         new RateLimitConfig(5, 60, burst: '.');
     }
+
+    public function testConstructorRejectsABoolLimitInsteadOfSilentlyCoercingItToOneOrZero(): void
+    {
+        // Before the fix, $limit's plain int|float|string parameter type made PHP
+        // itself silently coerce a bool argument to 1/0 (true/false), with no notice
+        // at all -- confirmed empirically: new RateLimitConfig(true, 60) yielded
+        // limit === 1. $limit is now widened to int|float|string|bool specifically so
+        // a bool argument reaches this explicit rejection intact.
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit must be a whole number');
+
+        new RateLimitConfig(true, 60);
+    }
+
+    public function testConstructorRejectsABoolBurstInsteadOfSilentlyCoercingItToOneOrZero(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit burst must be a whole number');
+
+        new RateLimitConfig(5, 60, burst: false);
+    }
+
+    public function testConstructorRejectsABoolIntervalInsteadOfSilentlyCoercingItToOneOrZero(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit interval must be a whole number of seconds');
+
+        new RateLimitConfig(1, true);
+    }
 }

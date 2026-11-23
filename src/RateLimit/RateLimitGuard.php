@@ -132,20 +132,29 @@ final class RateLimitGuard
      * \ReflectionClass::getAttributes()} only returns attributes declared directly
      * on the class it is reflecting, not ones inherited from a parent — a
      * {@see RateLimit} attribute on a base tool class would otherwise be invisible
-     * for every subclass that does not redeclare it.
+     * for every subclass that does not redeclare it. Only once that whole walk finds
+     * nothing does it fall back to the tool's implemented interfaces (in the order
+     * {@see \ReflectionClass::getInterfaces()} returns them): `#[Attribute(Attribute::TARGET_CLASS)]`
+     * -- `RateLimit`'s own target -- is valid on an `interface` declaration just as
+     * much as a `class` one, and nothing about that stops a developer from
+     * reasonably writing `#[RateLimit(5, 60)] interface RateLimitedTool {}` and
+     * expecting every implementing class to inherit it the same way a base class's
+     * own attribute is already inherited above -- confirmed empirically that this
+     * was previously invisible to this method entirely (an interface is not part of
+     * the parent-class chain `getParentClass()` walks).
      *
      * @param object $toolObject The tool instance to read the attribute from.
      *
      * @return RateLimitConfig|null The attribute's config, or null when neither the
-     *                              tool's class nor any of its parents carries a
-     *                              {@see RateLimit} attribute.
+     *                              tool's class, any of its parents, nor any interface
+     *                              it implements carries a {@see RateLimit} attribute.
      *
-     * @throws \Throwable If a {@see RateLimit} attribute found on the class or one of its
-     *                      parents is itself misconfigured -- a {@see ValidationException}
-     *                      for a bad $limit/$burst/$interval (e.g. a non-positive $limit), or
-     *                      a bare `TypeError` for a bad $policy/$scope (e.g. a non-enum
-     *                      value) -- cached and rethrown on every subsequent call to the same
-     *                      tool class, the same as a successful resolution is.
+     * @throws \Throwable If a {@see RateLimit} attribute found is itself misconfigured --
+     *                      a {@see ValidationException} for a bad $limit/$burst/$interval
+     *                      (e.g. a non-positive $limit), or a bare `TypeError` for a bad
+     *                      $policy/$scope (e.g. a non-enum value) -- cached and rethrown on
+     *                      every subsequent call to the same tool class, the same as a
+     *                      successful resolution is.
      */
     private function readAttributeConfig(object $toolObject): ?RateLimitConfig
     {
@@ -159,44 +168,79 @@ final class RateLimitGuard
             return $cached;
         }
 
-        // The try/catch below wraps ONLY $attributes[0]->newInstance() -- not the whole
-        // reflection walk (ReflectionClass construction, getAttributes(), the parent-class
-        // loop) -- deliberately: that walk's own calls are not expected to fail for an
-        // already-instantiated $toolObject's own class, so a transient failure there (e.g.
-        // an autoloader hiccup) would otherwise get permanently memoized into
-        // $attributeConfigCache as if it were a genuine, reproducible attribute
-        // misconfiguration, and rethrown on every later call for the life of the cache
-        // entry -- rather than surfacing once, uncached, the way a one-off transient
-        // failure should.
-        $config = null;
         $reflection = new \ReflectionClass($toolObject);
-        do {
-            $attributes = $reflection->getAttributes(RateLimit::class);
-            if ($attributes !== []) {
-                try {
-                    $config = $attributes[0]->newInstance()->config;
-                } catch (\Throwable $exception) {
-                    // \Throwable, not just ValidationException: a misconfigured
-                    // $limit/$burst/$interval fails RateLimitConfig's own constructor with a
-                    // ValidationException, but a misconfigured $policy/$scope (a non-enum
-                    // value) fails newInstance()'s own type-checking with a bare TypeError
-                    // instead -- both are the identical bad-deploy, call-volume-spike
-                    // scenario this cache exists to protect against, so neither shape of
-                    // misconfiguration is left permanently uncached.
-                    self::cacheAttributeConfig($class, $exception);
-
-                    throw $exception;
-                }
-
-                break;
-            }
-
-            $reflection = $reflection->getParentClass();
-        } while ($reflection !== false);
+        $config = $this->findRateLimitAttributeConfig($reflection, $class);
 
         self::cacheAttributeConfig($class, $config);
 
         return $config;
+    }
+
+    /**
+     * @param \ReflectionClass $reflection The tool's own class, to walk up and inspect
+     *                                      the interfaces of.
+     * @param class-string $class The tool's own class, to cache a misconfiguration
+     *                             failure against.
+     *
+     * @return RateLimitConfig|null The attribute's config, or null when nothing in the
+     *                              class, its parents, or its interfaces carries one.
+     */
+    private function findRateLimitAttributeConfig(\ReflectionClass $reflection, string $class): ?RateLimitConfig
+    {
+        $walked = $reflection;
+        do {
+            $attributes = $walked->getAttributes(RateLimit::class);
+            if ($attributes !== []) {
+                return $this->instantiateRateLimitAttribute($attributes[0], $class);
+            }
+
+            $walked = $walked->getParentClass();
+        } while ($walked !== false);
+
+        foreach ($reflection->getInterfaces() as $interface) {
+            $attributes = $interface->getAttributes(RateLimit::class);
+            if ($attributes !== []) {
+                return $this->instantiateRateLimitAttribute($attributes[0], $class);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param \ReflectionAttribute $attribute The already-located {@see RateLimit} attribute.
+     * @param class-string $class The tool's own class, to cache a misconfiguration
+     *                             failure against.
+     *
+     * @return RateLimitConfig The instantiated attribute's config.
+     *
+     * @throws \Throwable If instantiating it fails -- see {@see self::readAttributeConfig()}.
+     */
+    private function instantiateRateLimitAttribute(\ReflectionAttribute $attribute, string $class): RateLimitConfig
+    {
+        // This is the ONLY call, of everything readAttributeConfig()/this method chain
+        // does with Reflection, wrapped in a try/catch -- deliberately: the reflection
+        // walk itself (ReflectionClass construction, getAttributes(), the parent-class
+        // and interface loops) is not expected to fail for an already-instantiated
+        // $toolObject's own class, so a transient failure there (e.g. an autoloader
+        // hiccup) would otherwise get permanently memoized into $attributeConfigCache
+        // as if it were a genuine, reproducible attribute misconfiguration, and
+        // rethrown on every later call for the life of the cache entry -- rather than
+        // surfacing once, uncached, the way a one-off transient failure should.
+        try {
+            return $attribute->newInstance()->config;
+        } catch (\Throwable $exception) {
+            // \Throwable, not just ValidationException: a misconfigured
+            // $limit/$burst/$interval fails RateLimitConfig's own constructor with a
+            // ValidationException, but a misconfigured $policy/$scope (a non-enum
+            // value) fails newInstance()'s own type-checking with a bare TypeError
+            // instead -- both are the identical bad-deploy, call-volume-spike
+            // scenario this cache exists to protect against, so neither shape of
+            // misconfiguration is left permanently uncached.
+            self::cacheAttributeConfig($class, $exception);
+
+            throw $exception;
+        }
     }
 
     /**
