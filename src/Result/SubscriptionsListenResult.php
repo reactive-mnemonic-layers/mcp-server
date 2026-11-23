@@ -21,9 +21,12 @@ use Alcedo\Rml\McpServer\Model\ReservedMetaNamespace;
  * specified shape (ignored by a conforming client, which does not expect
  * it), any notification matching the request's filter that had already
  * been recorded via a {@see \Alcedo\Rml\McpServer\Contract\NotificationEmitter}
- * is included under the non-reserved `com.alcedo-rml/pendingNotifications`
- * `_meta` key, so a caller of this library that is aware of the limitation
- * can still retrieve it synchronously.
+ * is included under the `com.alcedo-rml/pendingNotifications` `_meta` key —
+ * not reserved by the MCP spec itself (unlike `io.modelcontextprotocol/...`
+ * keys), but reserved by this package for its own extensions, see {@see
+ * \Alcedo\Rml\McpServer\Model\ReservedMetaNamespace} — so a caller of this
+ * library that is aware of the limitation can still retrieve it
+ * synchronously.
  */
 readonly class SubscriptionsListenResult extends Result
 {

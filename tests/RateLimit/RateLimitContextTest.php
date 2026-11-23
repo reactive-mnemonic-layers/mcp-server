@@ -119,6 +119,23 @@ class RateLimitContextTest extends TestCase
         self::assertLessThan(5.0, $elapsed);
     }
 
+    public function testArgumentsHashTerminatesQuicklyForAWideFlatArrayOfScalarLeaves(): void
+    {
+        // A bound that only counted array nodes (as an earlier version of this
+        // bound did) would miss this entirely: a single, non-nested array of
+        // millions of scalar leaves never recurses deeply or branches, so every
+        // visited value -- not just every array -- must count against the budget.
+        $wide = array_fill(0, 2_000_000, 'leaf');
+        $wide['callback'] = static fn (): int => 1;
+
+        $start = microtime(true);
+        $hash = RateLimitContext::forCall('search', $wide, [])->argumentsHash();
+        $elapsed = microtime(true) - $start;
+
+        self::assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $hash);
+        self::assertLessThan(5.0, $elapsed);
+    }
+
     public function testArgumentsHashIgnoresTheActualArgumentsForAnUnknownTool(): void
     {
         // The arguments of an unknown-tool probe are just as attacker-controlled as

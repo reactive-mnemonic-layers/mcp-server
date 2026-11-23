@@ -164,17 +164,23 @@ final readonly class RateLimitContext
     private const int FINGERPRINT_MAX_DEPTH = 32;
 
     /**
-     * The most array nodes {@see self::fingerprint()} will visit in total before
-     * giving up, regardless of depth. A depth bound alone is not enough: a
-     * branching (not just linear) structure — e.g. `$a = []; for (...) { $a =
-     * [$a, $a]; }`, built cheaply via PHP's own copy-on-write, but logically a
-     * tree with up to 2^31 leaves after 31 levels — would otherwise still
-     * require visiting every node to build the result string, even while
-     * {@see self::FINGERPRINT_MAX_DEPTH} is never exceeded. {@see
-     * self::$arguments} coming from an actual decoded JSON-RPC request can
-     * never reach this shape (JSON has no way to express shared/cyclic
-     * structure the way PHP's own array assignment can), but {@see self::forCall()}
-     * is a public factory any caller can pass arbitrary arguments to.
+     * The most values — arrays AND scalar leaves alike, every single recursive
+     * call — {@see self::fingerprint()} will visit in total before giving up,
+     * regardless of depth. A depth bound alone is not enough for two different
+     * reasons: a branching (not just linear) structure — e.g. `$a = []; for
+     * (...) { $a = [$a, $a]; }`, built cheaply via PHP's own copy-on-write, but
+     * logically a tree with up to 2^31 leaves after 31 levels — would otherwise
+     * still require visiting every node to build the result string, even while
+     * {@see self::FINGERPRINT_MAX_DEPTH} is never exceeded; and a wide, flat
+     * array of millions of scalar leaves never recurses deeply at all, so a
+     * bound that only counted array nodes (an earlier version of this bound
+     * did exactly that) would not catch it either. {@see self::$arguments}
+     * coming from an actual decoded JSON-RPC request can never reach either
+     * shape (JSON has no way to express shared/cyclic structure the way PHP's
+     * own array assignment can, and a request large enough to carry millions
+     * of scalar leaves is self-limiting on size alone), but {@see
+     * self::forCall()} is a public factory any caller can pass arbitrary
+     * arguments to.
      */
     private const int FINGERPRINT_MAX_NODES = 10_000;
 
@@ -198,14 +204,21 @@ final readonly class RateLimitContext
     /**
      * @param mixed $value The value to fingerprint.
      * @param int $depth The current recursion depth.
-     * @param int $visited The total array nodes visited so far, updated in place.
+     * @param int $visited The total values visited so far (every call, not just
+     *                       array ones -- a wide, flat array of a million scalar
+     *                       leaves must count against the budget exactly as a deep
+     *                       or branching one does), updated in place.
      *
      * @return string
      */
     private static function fingerprintRecursive(mixed $value, int $depth, int &$visited): string
     {
+        if (++$visited > self::FINGERPRINT_MAX_NODES) {
+            return 'fingerprint-limit-exceeded';
+        }
+
         if (is_array($value)) {
-            if ($depth >= self::FINGERPRINT_MAX_DEPTH || ++$visited > self::FINGERPRINT_MAX_NODES) {
+            if ($depth >= self::FINGERPRINT_MAX_DEPTH) {
                 return 'fingerprint-limit-exceeded';
             }
 

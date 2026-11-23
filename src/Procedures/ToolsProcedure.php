@@ -276,9 +276,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * Resolves and enforces the effective rate limit for this call via the configured
      * {@see RateLimitGuard}, throwing when denied, and otherwise merging the remaining
      * allowance into $meta so a successful result can surface it, under the
-     * non-reserved `com.alcedo-rml/rateLimit` key (the same convention
-     * {@see \Alcedo\Rml\McpServer\Result\SubscriptionsListenResult} uses) rather than
-     * a bare `rateLimit`. A {@see ProvideMeta} tool cannot forge that key on the
+     * `com.alcedo-rml/rateLimit` key — not reserved by the MCP spec itself (unlike
+     * `io.modelcontextprotocol/...` keys), but reserved by this package for its own
+     * extensions (the same convention {@see \Alcedo\Rml\McpServer\Result\SubscriptionsListenResult}
+     * uses, and see {@see \Alcedo\Rml\McpServer\Model\ReservedMetaNamespace}) rather
+     * than a bare `rateLimit`. A {@see ProvideMeta} tool cannot forge that key on the
      * normal response path: this call merges it into $meta before {@see
      * self::postToolExecution()} ever runs, and that method strips the whole
      * `com.alcedo-rml/` namespace (case-insensitively — see {@see
