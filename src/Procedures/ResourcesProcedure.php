@@ -81,7 +81,12 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
      * takes part in an MCP multi-round-trip exchange. The container's own
      * contributed `_meta` is merged in afterward, with the `com.alcedo-rml/`
      * namespace this package reserves for its own `_meta` extensions stripped
-     * first — see {@see ReservedMetaTrait}.
+     * first — see {@see ReservedMetaTrait}. That protection does NOT reach a
+     * container that returns its own {@see Result} directly (the `instanceof
+     * Result` check below): that path bypasses $meta entirely by design, the same
+     * way it already bypasses the `ProvideMeta` merge, so such a container could
+     * still embed a forged entry under this namespace in its own Result if it
+     * chose to.
      *
      * @param string $uri The uri of the resource to read.
      * @param string $requestState Request state if a multi-round-trip request is used.

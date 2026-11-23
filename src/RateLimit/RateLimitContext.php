@@ -147,19 +147,38 @@ final readonly class RateLimitContext
     }
 
     /**
-     * A best-effort, collision-tolerant (but never-throwing) textual fingerprint of
-     * an arbitrary value, used only once {@see serialize()} has already failed.
+     * The deepest {@see self::fingerprint()} will recurse into a nested array before
+     * giving up and reporting the rest as a fixed placeholder — a bound, not a
+     * realistic limit: it only ever matters for a circular array (one containing a
+     * reference to itself), which would otherwise recurse forever. {@see serialize()}
+     * handles a circular array on its own without failing, so {@see self::fingerprint()}
+     * is reached for one only when *something else* in the same argument set also
+     * makes serialize() fail (e.g. a Closure next to the cycle) — but once reached,
+     * it must still guarantee termination on its own, since nothing upstream of it
+     * does.
+     */
+    private const int FINGERPRINT_MAX_DEPTH = 32;
+
+    /**
+     * A best-effort, collision-tolerant (but never-throwing, and always-terminating
+     * — see {@see self::FINGERPRINT_MAX_DEPTH}) textual fingerprint of an arbitrary
+     * value, used only once {@see serialize()} has already failed.
      *
      * @param mixed $value The value to fingerprint.
+     * @param int $depth The current recursion depth; callers always omit this.
      *
      * @return string
      */
-    private static function fingerprint(mixed $value): string
+    private static function fingerprint(mixed $value, int $depth = 0): string
     {
         if (is_array($value)) {
+            if ($depth >= self::FINGERPRINT_MAX_DEPTH) {
+                return 'max-depth-exceeded';
+            }
+
             $parts = [];
             foreach ($value as $key => $item) {
-                $parts[] = $key . ':' . self::fingerprint($item);
+                $parts[] = $key . ':' . self::fingerprint($item, $depth + 1);
             }
 
             return implode(',', $parts);

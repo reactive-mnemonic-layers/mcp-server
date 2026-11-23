@@ -164,7 +164,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // ProvideMeta's merge via this exact pattern elsewhere in this
                 // codebase (e.g. ResourcesProcedure::read()). The rate limit is still
                 // enforced correctly either way; only the informational _meta
-                // surfacing of the remaining allowance is unavailable on this path.
+                // surfacing of the remaining allowance is unavailable on this path --
+                // and, since this bypasses ReservedMetaTrait's filtering too, a tool
+                // taking this path could itself embed a forged com.alcedo-rml/* entry
+                // in its own Result; that is this same, already-accepted tradeoff, not
+                // a new one, since the tool already has unrestricted control over
+                // everything else in a Result it builds and returns itself.
                 return $content;
             }
             $preparedContent = $this->prepareContent($content);
@@ -263,12 +268,19 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * allowance into $meta so a successful result can surface it, under the
      * non-reserved `com.alcedo-rml/rateLimit` key (the same convention
      * {@see \Alcedo\Rml\McpServer\Result\SubscriptionsListenResult} uses) rather than
-     * a bare `rateLimit`. A {@see ProvideMeta} tool cannot forge that key: this call
-     * merges it into $meta before {@see self::postToolExecution()} ever runs, and that
-     * method strips the whole `com.alcedo-rml/` namespace from whatever a tool
+     * a bare `rateLimit`. A {@see ProvideMeta} tool cannot forge that key on the
+     * normal response path: this call merges it into $meta before {@see
+     * self::postToolExecution()} ever runs, and that method strips the whole
+     * `com.alcedo-rml/` namespace (case-insensitively — see {@see
+     * \Alcedo\Rml\McpServer\Model\ReservedMetaTrait}) from whatever a tool
      * contributes before merging it in -- not just this key, and not only when it
      * happens to already be set (`$meta += ...` would otherwise let an *unset* key,
      * e.g. when this call resolves no applicable config at all, through untouched).
+     * This protection does NOT reach a tool that returns its own {@see Result}
+     * directly from {@see self::call()} -- that path bypasses $meta entirely by
+     * design (see the comment at that `instanceof Result` check), the same way it
+     * already bypasses `ProvideMeta`'s own merge, so such a tool could still embed
+     * a forged entry under this namespace in its own Result if it chose to.
      *
      * Anything thrown while resolving or enforcing the limit — a {@see ValidationException}
      * from a misconfigured `#[RateLimit]` attribute (e.g. a non-positive limit), or any

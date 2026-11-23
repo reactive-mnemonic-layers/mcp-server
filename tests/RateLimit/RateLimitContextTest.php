@@ -83,6 +83,22 @@ class RateLimitContextTest extends TestCase
         self::assertNotSame($first->argumentsHash(), $third->argumentsHash());
     }
 
+    public function testArgumentsHashTerminatesForACircularArrayAlongsideAnUnserializableValue(): void
+    {
+        // serialize() handles a circular array on its own without failing -- it is
+        // only reached here because the Closure next to the cycle makes serialize()
+        // throw for an unrelated reason. Once reached, fingerprint()'s own recursion
+        // into the cycle must still terminate on its own (via a bounded max depth,
+        // since there is no identity to track for a plain array the way there would
+        // be for an object), rather than recursing forever.
+        $circular = ['callback' => static fn (): int => 1];
+        $circular['self'] = &$circular;
+
+        $hash = RateLimitContext::forCall('search', $circular, [])->argumentsHash();
+
+        self::assertMatchesRegularExpression('/^[0-9a-f]{64}$/', $hash);
+    }
+
     public function testArgumentsHashIgnoresTheActualArgumentsForAnUnknownTool(): void
     {
         // The arguments of an unknown-tool probe are just as attacker-controlled as

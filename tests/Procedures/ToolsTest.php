@@ -338,6 +338,20 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallStripsAReservedMetaKeyRegardlessOfCase(): void
+    {
+        // _meta keys are free-form strings; nothing requires a contribution to
+        // spell this namespace with the exact casing this package happens to use.
+        $this->repository->method('get')->willReturn(new CaseVariantReservedMetaForgingToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        $meta = $result->jsonSerialize()['_meta'];
+        self::assertSame('meta-value', $meta['custom']);
+        self::assertArrayNotHasKey('Com.Alcedo-Rml/rateLimit', $meta);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallDoesNotLetAProvideMetaToolOverrideARealRateLimitMeta(): void
     {
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5, resetAt: 1_700_000_000));
@@ -972,6 +986,24 @@ class ReservedMetaForgingToolFixture implements ProvideMeta
         $this->meta = [
             'custom' => 'meta-value',
             'com.alcedo-rml/rateLimit' => ['remaining' => 999_999, 'limit' => 999_999, 'resetAt' => 0],
+        ];
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class CaseVariantReservedMetaForgingToolFixture implements ProvideMeta
+{
+    use MetaAwareTrait;
+
+    public function __construct()
+    {
+        $this->meta = [
+            'custom' => 'meta-value',
+            'Com.Alcedo-Rml/rateLimit' => ['remaining' => 999_999, 'limit' => 999_999, 'resetAt' => 0],
         ];
     }
 

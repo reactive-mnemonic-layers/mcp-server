@@ -19,6 +19,11 @@ namespace Alcedo\Rml\McpServer\Model;
 trait ReservedMetaTrait
 {
     /**
+     * Matches case-insensitively: `_meta` keys are otherwise free-form strings, and
+     * nothing requires a contribution to spell this namespace with the exact casing
+     * this package itself happens to use, so a differently-cased lookalike (e.g.
+     * `Com.Alcedo-Rml/rateLimit`) must be caught too, not just an exact match.
+     *
      * @param array $meta The tool/prompt/resources container's own contributed
      *                     `_meta` entries.
      *
@@ -28,7 +33,7 @@ trait ReservedMetaTrait
     {
         return array_filter(
             $meta,
-            static fn (int|string $key): bool => !(is_string($key) && str_starts_with($key, 'com.alcedo-rml/')),
+            static fn (int|string $key): bool => !(is_string($key) && stripos($key, 'com.alcedo-rml/') === 0),
             ARRAY_FILTER_USE_KEY
         );
     }
