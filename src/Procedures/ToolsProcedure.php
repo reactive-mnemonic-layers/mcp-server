@@ -14,6 +14,7 @@ use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
+use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
@@ -38,6 +39,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ServerAwareTrait;
     use ResolvesPrimitiveObjectTrait;
     use MultiRoundTripWiringTrait;
+    use ReservedMetaTrait;
 
     /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
@@ -443,29 +445,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         }
 
         if ($theTool && $toolInfo['isMetaProvider']) {
-            $meta += self::withoutReservedMetaKeys($theTool->getMeta());
+            $meta += $this->withoutReservedMetaKeys($theTool->getMeta());
         }
-    }
-
-    /**
-     * Strips the `com.alcedo-rml/` namespace this package reserves for its own
-     * `_meta` extensions (e.g. `com.alcedo-rml/rateLimit`) from a {@see ProvideMeta}
-     * tool's own contribution, so a tool cannot forge an entry under a key this
-     * package itself owns the meaning of — regardless of whether this call happens
-     * to have already set that key itself (`$meta += ...` only protects an
-     * already-set key; an unset one, e.g. when no rate limit config applies to this
-     * call at all, would otherwise be free for the tool to fill in).
-     *
-     * @param array $meta The tool's own contributed `_meta` entries.
-     *
-     * @return array $meta, with every `com.alcedo-rml/`-prefixed key removed.
-     */
-    private static function withoutReservedMetaKeys(array $meta): array
-    {
-        return array_filter(
-            $meta,
-            static fn (int|string $key): bool => !(is_string($key) && str_starts_with($key, 'com.alcedo-rml/')),
-            ARRAY_FILTER_USE_KEY
-        );
     }
 }

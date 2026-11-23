@@ -10,6 +10,7 @@ use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
+use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
@@ -28,6 +29,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
     use MultiRoundTripWiringTrait;
+    use ReservedMetaTrait;
 
     /**
      * Constructor method.
@@ -76,7 +78,10 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
     /**
      * Reads the contents of a resource identified by its uri, wiring the request
      * state, input responses, and `_meta` into the resources container when it
-     * takes part in an MCP multi-round-trip exchange.
+     * takes part in an MCP multi-round-trip exchange. The container's own
+     * contributed `_meta` is merged in afterward, with the `com.alcedo-rml/`
+     * namespace this package reserves for its own `_meta` extensions stripped
+     * first — see {@see ReservedMetaTrait}.
      *
      * @param string $uri The uri of the resource to read.
      * @param string $requestState Request state if a multi-round-trip request is used.
@@ -103,7 +108,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
 
             if ($this->resourcesContainer instanceof ProvideMeta) {
-                $meta += $this->resourcesContainer->getMeta();
+                $meta += $this->withoutReservedMetaKeys($this->resourcesContainer->getMeta());
             }
 
             return new ReadResourceResult('complete', $contents, $meta);
