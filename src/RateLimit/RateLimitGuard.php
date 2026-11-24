@@ -177,6 +177,16 @@ final class RateLimitGuard
     }
 
     /**
+     * When a tool implements two or more interfaces that each carry a {@see RateLimit}
+     * attribute with a different config, the first one {@see \ReflectionClass::getInterfaces()}
+     * returns wins -- the same "first match wins" resolution already applied, without
+     * comment, to multiple attributes on one single class/interface (`$attributes[0]`
+     * a few lines below). This is a deliberate, if silent, precedence rule, not an
+     * oversight: detecting and rejecting the ambiguity instead would make this one
+     * case behave inconsistently with that already-accepted sibling case for no
+     * clear benefit, and {@see \ReflectionClass::getInterfaces()}'s own order is
+     * deterministic (declaration order) for a given class, not arbitrary.
+     *
      * @param \ReflectionClass $reflection The tool's own class, to walk up and inspect
      *                                      the interfaces of.
      * @param class-string $class The tool's own class, to cache a misconfiguration

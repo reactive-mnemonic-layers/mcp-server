@@ -193,6 +193,28 @@ class RateLimitGuardTest extends TestCase
         self::assertSame($status, $result);
     }
 
+    public function testCheckResolvesTheFirstMatchingInterfaceWhenATwoImplementTwoDifferentlyConfiguredOnes(): void
+    {
+        // A deliberate, documented precedence rule -- the same "first match wins"
+        // resolution already applied, without comment, to multiple attributes on one
+        // single class/interface -- not an oversight: ReflectionClass::getInterfaces()'s
+        // own order is deterministic (declaration order) for a given class, so this is
+        // reproducible, not arbitrary, the same way a class's own attribute already
+        // takes precedence over its parent's.
+        $tool = new TwoAttributedInterfacesToolFixture();
+        $status = new RateLimitStatus(true, 4, 5);
+
+        $this->keyResolver->expects(self::once())->method('resolve')->willReturn('tool:search');
+        $this->store->expects(self::once())
+            ->method('consume')
+            ->with('tool:search', self::callback(fn (RateLimitConfig $config): bool => $config->limit === 5))
+            ->willReturn($status);
+
+        $result = $this->guard->check($tool, $this->context);
+
+        self::assertSame($status, $result);
+    }
+
     #[AllowMockObjectsWithoutExpectations]
     public function testReadAttributeConfigCachesAndRethrowsAMisconfiguredAttributesException(): void
     {
@@ -322,6 +344,17 @@ class AttributedInterfaceImplementingToolFixture implements AttributedRateLimitI
 
 #[RateLimitAttribute(2, 60)]
 class AttributedClassImplementingAnAttributedInterfaceToolFixture implements AttributedRateLimitInterfaceFixture
+{
+}
+
+#[RateLimitAttribute(7, 60)]
+interface SecondAttributedRateLimitInterfaceFixture
+{
+}
+
+class TwoAttributedInterfacesToolFixture implements
+    AttributedRateLimitInterfaceFixture,
+    SecondAttributedRateLimitInterfaceFixture
 {
 }
 
