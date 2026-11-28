@@ -1404,7 +1404,7 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallDoesNotLogAToolsOwnRateLimitedDenial(): void
+    public function testCallLogsAToolsOwnRateLimitedDenialAtDebugOnly(): void
     {
         $logger = new RecordingLoggerFixture();
         $procedure = new ToolsProcedure(
@@ -1421,7 +1421,8 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
         }
-        self::assertSame([], $logger->records);
+        self::assertCount(1, $logger->records);
+        self::assertSame('debug', $logger->records[0][0]);
     }
 
     #[AllowMockObjectsWithoutExpectations]

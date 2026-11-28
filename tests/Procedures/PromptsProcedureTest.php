@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Exception\MissingPromptArgumentException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -187,6 +188,25 @@ class PromptsProcedureTest extends TestCase
         $procedure->setServer(new Server('test-server', '1.0.0'));
 
         self::assertInstanceOf(GetPromptResult::class, $procedure->get('summarize'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetWithholdsAMissingArgumentExceptionForAnUndeclaredArgument(): void
+    {
+        // Thrown by the container, naming something the prompt never declared: not
+        // the prompt's own check, so nothing of it reaches the client.
+        $this->promptsContainer->method('get')
+            ->willThrowException(MissingPromptArgumentException::forArgument('mysql://app:pw@10.0.3.7'));
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame(['prompt' => 'summarize'], $exception->toError()->data());
+        }
     }
 
     #[AllowMockObjectsWithoutExpectations]

@@ -35,7 +35,6 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ReservedMetaTrait;
     use SanitizesCalledCodeErrorsTrait;
 
-
     /**
      * Constructor method.
      *
@@ -126,8 +125,6 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             if ($this->resourcesContainer instanceof ProvideMeta) {
                 $this->mergeProvidedMeta($meta, $this->resourcesContainer->getMeta());
             }
-
-            return new ReadResourceResult('complete', $contents, $meta);
         } catch (ErrorException $exception) {
             // Raised by the container (or one of its hooks), not composed here: only its
             // code reaches the client.
@@ -151,6 +148,13 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->logCalledCodeFailure('info', 'Resource container rejected the request', ['uri' => $uri], $exception);
             throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['uri' => $uri]);
         }
+
+        // Outside the container's try: entries that are not resource contents are the
+        // container's fault (INTERNAL_ERROR), not the client's invalid params.
+        return $this->buildResultFromCalledCode(
+            fn (): ReadResourceResult => new ReadResourceResult('complete', $contents, $meta),
+            ['uri' => $uri]
+        );
     }
 
     /**

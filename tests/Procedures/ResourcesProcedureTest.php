@@ -192,7 +192,7 @@ class ResourcesProcedureTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testReadKeepsTheResourceNotFoundMessageAndDoesNotLogARateLimitedDenial(): void
+    public function testReadKeepsTheResourceNotFoundMessageAndLogsARateLimitedDenialAtDebug(): void
     {
         $logger = new RecordingLogger();
         $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
@@ -216,10 +216,11 @@ class ResourcesProcedureTest extends TestCase
             self::assertSame(-32029, $exception->getCode());
         }
 
-        // Only the -32002 is logged, at info (a client can trigger it at will); the
-        // RATE_LIMITED denial is expected traffic and not logged.
-        self::assertCount(1, $logger->records);
+        // The -32002 is logged at info (a client can trigger it at will); the
+        // RATE_LIMITED denial is expected traffic, logged at debug only.
+        self::assertCount(2, $logger->records);
         self::assertSame('info', $logger->records[0][0]);
+        self::assertSame('debug', $logger->records[1][0]);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -241,6 +242,25 @@ class ResourcesProcedureTest extends TestCase
             self::assertSame('Invalid params', $exception->getMessage());
             self::assertSame(['uri' => 'file:///x'], $exception->toError()->data());
         }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadReportsInvalidContentsFromTheContainerAsALoggedInternalError(): void
+    {
+        $this->resourcesContainer->method('read')->willReturn(['oops']);
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///report');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            // The container's fault, not the client's invalid params.
+            self::assertSame(-32603, $exception->getCode());
+            self::assertSame(['uri' => 'file:///report'], $exception->toError()->data());
+        }
+        self::assertSame('error', $logger->records[0][0]);
     }
 
     #[AllowMockObjectsWithoutExpectations]

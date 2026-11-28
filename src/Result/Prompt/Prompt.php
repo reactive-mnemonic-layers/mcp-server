@@ -90,7 +90,7 @@ class Prompt implements JsonSerializable, MultiRoundTripRequest, ProvideMeta, Re
 
         foreach ($this->arguments as $argument) {
             if (!array_key_exists($argument->name, $arguments) && $argument->required) {
-                throw new MissingPromptArgumentException('Argument "'.$argument->name.'" is required.');
+                throw MissingPromptArgumentException::forArgument($argument->name);
             }
         }
 

@@ -89,17 +89,23 @@ final class CompletionProcedure implements McpProcedure, McpPrimitive
                 $hasMore = true;
             }
 
-            return new CompleteResult('complete', $values, $completion['total'] ?? null, $hasMore);
         } catch (ErrorException $exception) {
             // Raised by the provider, not composed here: only its code reaches the client.
             $this->logCalledCodeProtocolError('warning', 'Completion provider raised a protocol error', ['ref' => $ref], $exception);
             throw $this->sanitizeCalledCodeError($exception, ['ref' => $ref]);
         } catch (ValidationException $exception) {
-            // From the provider, or from building the result out of what it returned:
-            // its message may carry an internal value, so it is withheld and logged.
+            // From the provider: its message may carry an internal value, so it is
+            // withheld and logged.
             $this->logCalledCodeFailure('info', 'Completion provider rejected the request', ['ref' => $ref], $exception);
             throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['ref' => $ref]);
         }
+
+        // Outside the provider's try: values that do not make a valid result are the
+        // provider's fault (INTERNAL_ERROR), not the client's invalid params.
+        return $this->buildResultFromCalledCode(
+            fn (): CompleteResult => new CompleteResult('complete', $values, $completion['total'] ?? null, $hasMore),
+            ['ref' => $ref]
+        );
     }
 
     /**

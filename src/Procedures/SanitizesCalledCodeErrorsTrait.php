@@ -76,10 +76,8 @@ trait SanitizesCalledCodeErrorsTrait
 
     /**
      * Logs an ErrorException that called code raised and the client is about to receive
-     * (sanitized) -- except a RATE_LIMITED denial: that is expected traffic, like this
-     * package's own denials, and not logging it keeps any over-quota client from
-     * flooding the log. (A -32029 a dependency raises that is NOT passed on as a denial
-     * is logged by its own call site as usual.)
+     * (sanitized). A RATE_LIMITED denial is expected traffic, like this package's own
+     * denials, so it is logged at debug only.
      *
      * @param string $level The PSR-3 log level.
      * @param string $message A short, client-independent description.
@@ -90,8 +88,38 @@ trait SanitizesCalledCodeErrorsTrait
      */
     private function logCalledCodeProtocolError(string $level, string $message, array $context, ErrorException $exception): void
     {
-        if ($exception->getCode() !== McpErrorCodes::RATE_LIMITED->value) {
-            $this->logCalledCodeFailure($level, $message, $context, $exception);
+        // A RATE_LIMITED one is logged at debug: quiet enough that an over-quota client
+        // cannot flood the log, yet still visible when an upstream dependency throttling
+        // the called code is what produced it.
+        $this->logCalledCodeFailure(
+            $exception->getCode() === McpErrorCodes::RATE_LIMITED->value ? 'debug' : $level,
+            $message,
+            $context,
+            $exception
+        );
+    }
+
+    /**
+     * Builds this package's result object out of what called code returned. A
+     * ValidationException there means the called code returned something that is not a
+     * valid result (e.g. a resources container returning entries that are not resource
+     * contents): a server-side fault, not the client's invalid params -- INTERNAL_ERROR,
+     * logged at error.
+     *
+     * @template T
+     *
+     * @param callable(): T $build Builds the result.
+     * @param array $context Identifying context, also the client-visible data.
+     *
+     * @return T
+     */
+    private function buildResultFromCalledCode(callable $build, array $context): mixed
+    {
+        try {
+            return $build();
+        } catch (\Alcedo\Rml\McpServer\Exception\ValidationException $exception) {
+            $this->logCalledCodeFailure('error', 'Called code returned an invalid result', $context, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, $context);
         }
     }
 

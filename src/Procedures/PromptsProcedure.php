@@ -103,14 +103,26 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
             return new GetPromptResult('complete', $prompt->messages, $prompt->description, $meta);
         } catch (MissingPromptArgumentException $exception) {
-            // The prompt's own check of the CLIENT's arguments: its message names only a
-            // declared argument, so it is shown. Raised from buildPromptMessages()
-            // itself, so a subclass that supplies defaults or builds its messages lazily
-            // keeps working exactly as before.
+            // The prompt's own check of the CLIENT's arguments. Only the argument's name
+            // is taken from it, and only when the prompt really declares that argument;
+            // the message is composed here, so nothing else the exception carries -- it
+            // could have been thrown by the container or a hook -- reaches the client.
+            // Raised from buildPromptMessages() itself, so a subclass that supplies
+            // defaults or builds its messages lazily keeps working exactly as before.
+            $declared = isset($prompt) && in_array(
+                $exception->argumentName,
+                array_map(static fn ($argument): string => $argument->name, $prompt->arguments),
+                true
+            );
+            if (!$declared) {
+                $this->logCalledCodeFailure('info', 'Prompt rejected the request', ['prompt' => $name], $exception);
+                throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['prompt' => $name]);
+            }
+
             throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, [
                 'prompt' => $name,
                 'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
-                'validation_message' => $exception->getMessage(),
+                'validation_message' => sprintf('Argument "%s" is required.', $exception->argumentName),
             ]);
         } catch (ErrorException $exception) {
             // Raised by the container or the prompt, not composed here: only its code
