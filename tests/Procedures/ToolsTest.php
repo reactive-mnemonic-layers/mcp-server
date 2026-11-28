@@ -839,6 +839,54 @@ class ToolsTest extends TestCase
         self::assertSame(1, $store->consumeCalls);
     }
 
+    public static function staticCallableToolProvider(): array
+    {
+        return [
+            'class-string pair' => [[StaticAttributedToolFixture::class, 'handle']],
+            'Class::method string' => [StaticAttributedToolFixture::class . '::handle'],
+            'closure from a static method' => [Closure::fromCallable([StaticAttributedToolFixture::class, 'handle'])],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('staticCallableToolProvider')]
+    public function testCallUsesTheRateLimitAttributeOfAStaticCallableToolsClass(mixed $tool): void
+    {
+        // A static callable has no instance to resolve, but its class's own
+        // #[RateLimit] (7/60) must still win over the server default (1/60).
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 6, 7));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willReturn($tool);
+
+        $procedure->call('search');
+
+        self::assertSame(7, $store->lastConfig?->limit);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotEchoARateLimiterFailuresRawMessageToTheClient(): void
+    {
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new FailingRateLimiterStoreFixture(), new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+            self::assertStringContainsString('secret', $exception->getPrevious()?->getMessage() ?? '');
+        }
+    }
+
     #[AllowMockObjectsWithoutExpectations]
     public function testCallUsesAToolDeclaredRateLimitWhenTheContainerResolvesItAsABoundClosure(): void
     {
@@ -1141,6 +1189,8 @@ class RecordingRateLimiterStoreFixture implements \Alcedo\Rml\McpServer\Contract
 
     public ?string $lastKey = null;
 
+    public ?RateLimitConfig $lastConfig = null;
+
     public function __construct(private RateLimitStatus $status)
     {
     }
@@ -1149,6 +1199,7 @@ class RecordingRateLimiterStoreFixture implements \Alcedo\Rml\McpServer\Contract
     {
         $this->consumeCalls++;
         $this->lastKey = $key;
+        $this->lastConfig = $config;
 
         return $this->status;
     }
@@ -1176,6 +1227,28 @@ class RateLimitProvidingToolFixture implements ProvideRateLimit
 class MisconfiguredRateLimitToolFixture
 {
     public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class FailingRateLimiterStoreFixture implements \Alcedo\Rml\McpServer\Contract\RateLimiterStore
+{
+    public function consume(string $key, RateLimitConfig $config, int $tokens = 1): RateLimitStatus
+    {
+        throw new \RuntimeException('Connection refused to redis://:secret@10.0.0.5:6379');
+    }
+
+    public function peek(string $key, RateLimitConfig $config): RateLimitStatus
+    {
+        throw new \RuntimeException('Connection refused to redis://:secret@10.0.0.5:6379');
+    }
+}
+
+#[RateLimitAttribute(7, 60)]
+class StaticAttributedToolFixture
+{
+    public static function handle(): string
     {
         return 'ok';
     }

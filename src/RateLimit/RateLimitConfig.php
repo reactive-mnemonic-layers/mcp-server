@@ -253,7 +253,9 @@ final readonly class RateLimitConfig
             return $seconds;
         }
 
-        return match ($interval) {
+        // Case- and padding-insensitive, matching the leniency already given to a
+        // whitespace-padded numeric string above (e.g. "Minute" from an env file).
+        return match (strtolower(trim($interval))) {
             'minute' => 60,
             'hour' => 3600,
             'day' => 86400,

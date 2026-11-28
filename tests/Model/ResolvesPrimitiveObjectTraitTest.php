@@ -18,6 +18,11 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
             {
                 return $this->resolvePrimitiveObject($primitive);
             }
+
+            public function resolveClass(mixed $primitive): ?string
+            {
+                return $this->resolvePrimitiveClass($primitive);
+            }
         };
     }
 
@@ -93,6 +98,43 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
 
         self::assertNull($this->subject()->resolve($closure));
     }
+
+    public static function staticCallableProvider(): array
+    {
+        return [
+            'class-string pair' => [[ClosureBindableFixture::class, 'staticMethod']],
+            'Class::method string' => [ClosureBindableFixture::class . '::staticMethod'],
+            'closure from a static method' => [Closure::fromCallable([ClosureBindableFixture::class, 'staticMethod'])],
+            'first-class static callable' => [ClosureBindableFixture::staticMethod(...)],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('staticCallableProvider')]
+    public function testResolvesTheClassOfAStaticCallable(mixed $primitive): void
+    {
+        self::assertSame(ClosureBindableFixture::class, $this->subject()->resolveClass($primitive));
+    }
+
+    public static function noClassProvider(): array
+    {
+        return [
+            'object' => [new ClosureBindableFixture()],
+            'instance pair' => [[new ClosureBindableFixture(), 'method']],
+            'bound method closure' => [Closure::fromCallable([new ClosureBindableFixture(), 'method'])],
+            'static closure literal' => [ClosureBindableFixture::makeStaticClosureLiteral()],
+            'plain function' => [strlen(...)],
+            'unknown class pair' => [['No\\Such\\Klass', 'run']],
+            'unknown class string' => ['No\\Such\\Klass::run'],
+            'plain string' => ['strlen'],
+            'scalar' => [42],
+        ];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('noClassProvider')]
+    public function testResolvesNoClassForAnythingButAStaticCallable(mixed $primitive): void
+    {
+        self::assertNull($this->subject()->resolveClass($primitive));
+    }
 }
 
 class ClosureBindableFixture
@@ -105,5 +147,15 @@ class ClosureBindableFixture
     public function makeClosureLiteral(): Closure
     {
         return fn (): string => $this->method();
+    }
+
+    public static function staticMethod(): string
+    {
+        return 'ok';
+    }
+
+    public static function makeStaticClosureLiteral(): Closure
+    {
+        return static fn (): string => self::staticMethod();
     }
 }

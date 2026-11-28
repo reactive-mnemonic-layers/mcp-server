@@ -45,6 +45,9 @@ class RateLimitConfigTest extends TestCase
             'minute' => ['minute', 60],
             'hour' => ['hour', 3600],
             'day' => ['day', 86400],
+            'capitalized' => ['Minute', 60],
+            'upper case' => ['HOUR', 3600],
+            'padded' => [' day ', 86400],
         ];
     }
 

@@ -29,7 +29,11 @@ trait ResolvesPrimitiveObjectTrait
      * Only a closure made from a method is unwrapped this way: a closure literal is
      * bound to whatever object it was written inside (e.g. the container's own
      * `get()`), which is not the tool, so it resolves to null instead -- the same "no
-     * resolvable object" a closure has always effectively been here.
+     * resolvable object" a closure has always effectively been here. A method-derived
+     * closure is assumed to wrap the tool's OWN method, exactly as an `[$object,
+     * 'method']` pair has always been resolved to `$object`: a container that wraps
+     * some shared, unrelated object's method (e.g. a dispatcher) should return a
+     * closure literal instead, or that object's contracts will apply to the call.
      * `getClosureThis()` returns null for a closure with no bound instance (a static
      * closure, or one wrapping a plain function or static method) -- correctly treated
      * the same as "no resolvable object" below, since there is no instance to check
@@ -62,6 +66,42 @@ trait ResolvesPrimitiveObjectTrait
         if (is_object($primitive)) {
             return $primitive;
         } elseif (is_array($primitive) && is_object($primitive[0] ?? null)) {
+            return $primitive[0];
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolves the class behind a STATIC callable primitive, which has no instance for
+     * {@see self::resolvePrimitiveObject()} to return: a `[ToolClass::class, 'method']`
+     * pair, a `'ToolClass::method'` string, or a closure made from a static method
+     * (`Closure::fromCallable([ToolClass::class, 'method'])` / `ToolClass::method(...)`).
+     * Only class-level metadata (e.g. a {@see \Alcedo\Rml\McpServer\Attribute\RateLimit}
+     * attribute) can be read from it -- instance contracts never apply without an
+     * instance. A closure literal is excluded for the same reason it is in {@see
+     * self::resolvePrimitiveObject()}: its scope is wherever it was written, not the tool.
+     *
+     * @param mixed $primitive The value resolved from the container.
+     *
+     * @return class-string|null The callable's class, or null when it has none.
+     */
+    private function resolvePrimitiveClass(mixed $primitive): ?string
+    {
+        if ($primitive instanceof \Closure) {
+            $reflection = new \ReflectionFunction($primitive);
+            if (str_starts_with($reflection->getName(), '{closure') || $reflection->getClosureThis() !== null) {
+                return null;
+            }
+
+            return $reflection->getClosureScopeClass()?->getName();
+        }
+
+        if (is_string($primitive) && str_contains($primitive, '::')) {
+            $primitive = explode('::', $primitive, 2);
+        }
+
+        if (is_array($primitive) && is_string($primitive[0] ?? null) && class_exists($primitive[0])) {
             return $primitive[0];
         }
 

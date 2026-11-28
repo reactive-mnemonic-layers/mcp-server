@@ -69,10 +69,12 @@ final class RateLimitGuard
     }
 
     /**
-     * @param object|null $toolObject The tool instance resolved for this call, or null
-     *                                 when it could not be resolved to an object (e.g. a
-     *                                 plain closure), in which case only the server default
-     *                                 can apply.
+     * @param object|class-string|null $toolObject The tool instance resolved for this
+     *                                 call; or, for a static callable with no instance,
+     *                                 its class (only its {@see RateLimit} attribute can
+     *                                 apply then, never an instance contract); or null when
+     *                                 neither could be resolved (e.g. a closure literal),
+     *                                 in which case only the server default can apply.
      * @param RateLimitContext $context The call being considered.
      * @param RateLimitConfig|null $serverDefault The server's default limit, consulted only
      *                                              when the tool declares none of its own.
@@ -81,7 +83,7 @@ final class RateLimitGuard
      *                              precedence chain applies (the call is unlimited).
      */
     public function check(
-        ?object $toolObject,
+        object|string|null $toolObject,
         RateLimitContext $context,
         ?RateLimitConfig $serverDefault = null
     ): ?RateLimitStatus {
@@ -98,7 +100,8 @@ final class RateLimitGuard
     }
 
     /**
-     * @param object|null $toolObject The tool instance resolved for this call, or null.
+     * @param object|class-string|null $toolObject The tool instance or class resolved
+     *                                              for this call, or null.
      * @param RateLimitContext $context The call being considered.
      * @param RateLimitConfig|null $serverDefault The server's default limit.
      *
@@ -106,7 +109,7 @@ final class RateLimitGuard
      *                              nothing in the chain applies.
      */
     private function resolveConfig(
-        ?object $toolObject,
+        object|string|null $toolObject,
         RateLimitContext $context,
         ?RateLimitConfig $serverDefault
     ): ?RateLimitConfig {
@@ -143,7 +146,8 @@ final class RateLimitGuard
      * was previously invisible to this method entirely (an interface is not part of
      * the parent-class chain `getParentClass()` walks).
      *
-     * @param object $toolObject The tool instance to read the attribute from.
+     * @param object|class-string $toolObject The tool instance, or class, to read the
+     *                                         attribute from.
      *
      * @return RateLimitConfig|null The attribute's config, or null when neither the
      *                              tool's class, any of its parents, nor any interface
@@ -156,9 +160,9 @@ final class RateLimitGuard
      *                      every subsequent call to the same tool class, the same as a
      *                      successful resolution is.
      */
-    private function readAttributeConfig(object $toolObject): ?RateLimitConfig
+    private function readAttributeConfig(object|string $toolObject): ?RateLimitConfig
     {
-        $class = get_class($toolObject);
+        $class = is_object($toolObject) ? get_class($toolObject) : $toolObject;
         if (array_key_exists($class, self::$attributeConfigCache)) {
             $cached = self::$attributeConfigCache[$class];
             if ($cached instanceof \Throwable) {

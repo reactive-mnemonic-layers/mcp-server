@@ -115,6 +115,18 @@ class RateLimitGuardTest extends TestCase
         self::assertSame($status, $result);
     }
 
+    public function testCheckReadsTheAttributeFromAClassStringForAStaticCallableTool(): void
+    {
+        $status = new RateLimitStatus(true, 4, 5);
+        $this->keyResolver->expects(self::once())->method('resolve')->willReturn('tool:search');
+        $this->store->expects(self::once())
+            ->method('consume')
+            ->with('tool:search', self::callback(fn (RateLimitConfig $config): bool => $config->limit === 5))
+            ->willReturn($status);
+
+        self::assertSame($status, $this->guard->check(AttributedBaseToolFixture::class, $this->context));
+    }
+
     #[AllowMockObjectsWithoutExpectations]
     public function testCheckReturnsNullWhenTheToolObjectIsNullAndNoServerDefault(): void
     {

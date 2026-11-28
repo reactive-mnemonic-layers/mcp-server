@@ -368,8 +368,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             : RateLimitContext::forUnknownTool($name, $arguments, $_meta);
 
         try {
+            // A static callable has no instance, but its class can still carry a
+            // #[RateLimit] attribute, so fall back to the class itself.
             $status = $this->rateLimitGuard->check(
-                $this->resolvePrimitiveObject($tool),
+                $this->resolvePrimitiveObject($tool) ?? $this->resolvePrimitiveClass($tool),
                 $context,
                 $this->getServer()->defaultRateLimit()
             );
@@ -383,9 +385,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // could just as easily raise a bare \Error (e.g. a TypeError from a type
             // contract violation) as an Exception, and this is still a server-side
             // problem either way, not something about this call's arguments.
+            //
+            // The raw message is deliberately NOT echoed into the client-visible data:
+            // a store failure's message routinely carries infrastructure details (a
+            // hostname, a DSN, even credentials). It stays available server-side as
+            // this error's $previous.
             throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
-                'message' => $exception->getMessage(),
             ]);
         }
         if ($status === null) {
