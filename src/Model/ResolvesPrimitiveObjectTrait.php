@@ -34,6 +34,9 @@ trait ResolvesPrimitiveObjectTrait
      * 'method']` pair has always been resolved to `$object`: a container that wraps
      * some shared, unrelated object's method (e.g. a dispatcher) should return a
      * closure literal instead, or that object's contracts will apply to the call.
+     * Conversely, a closure literal re-bound to the tool (`Closure::bind(fn () => ...,
+     * $tool)`) is NOT recognized as that tool: return `$tool` itself, a `[$tool,
+     * 'method']` pair or `$tool->method(...)` for its contracts to apply.
      * `getClosureThis()` returns null for a closure with no bound instance (a static
      * closure, or one wrapping a plain function or static method) -- correctly treated
      * the same as "no resolvable object" below, since there is no instance to check
