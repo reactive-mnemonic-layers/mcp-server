@@ -29,6 +29,7 @@ use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use Error;
 use Exception;
 use Psr\Container\ContainerExceptionInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * MCP procedure group exposing the "tools/*" JSON-RPC methods: "tools/list"
@@ -53,10 +54,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                                              the precedence {@see RateLimitGuard::check()}
      *                                              documents. Null (the default) disables rate
      *                                              limiting entirely, with zero overhead.
+     * @param LoggerInterface|null $logger Receives the original exception, with its trace,
+     *                                     whenever a tool or the rate limiter fails with an
+     *                                     internal error whose details are withheld from the
+     *                                     client -- the only place they are kept, since the
+     *                                     JSON-RPC server does not carry an ErrorException's
+     *                                     $previous into the response. Without one, they go
+     *                                     to PHP's error_log() instead.
      */
     public function __construct(
         private readonly ToolsContainer $toolsContainer,
-        private readonly ?RateLimitGuard $rateLimitGuard = null
+        private readonly ?RateLimitGuard $rateLimitGuard = null,
+        private readonly ?LoggerInterface $logger = null
     ) {
         $this->schemaValidator = new SchemaValidator();
     }
@@ -193,6 +202,26 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     isError: true,
                     meta: $meta
                 );
+            } catch (Error $bindingError) {
+                // The client's arguments not binding to the tool's parameters (an
+                // unknown named parameter, too few arguments, a wrong argument type) is
+                // the CLIENT's error, not a server fault: report it as INVALID_PARAMS,
+                // with a safe message rather than PHP's own (which names internal
+                // classes and files). Any other \Error is rethrown to the INTERNAL_ERROR
+                // branch below.
+                if (!$this->isArgumentBindingError($bindingError)) {
+                    throw $bindingError;
+                }
+
+                // Usually a client mistake, but it can also be a server-side mismatch (e.g.
+                // a declared input schema that no longer matches the tool's signature),
+                // so it goes to a configured logger at info level -- never to the
+                // error_log() fallback, which any client could otherwise flood.
+                $this->logger?->info('Tool arguments did not bind to its parameters', ['tool' => $name, 'exception' => $bindingError]);
+                throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $bindingError, [
+                    'tool' => $name,
+                    'validation_message' => "The arguments do not match the tool's parameters",
+                ]);
             }
             if ($content instanceof Result) {
                 // Returned exactly as the tool built it, deliberately without merging
@@ -248,9 +277,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 'validation_message' => $exception->getMessage(),
             ]);
         } catch (Error $exception) {
+            // The raw \Error message/code are deliberately NOT echoed into the
+            // client-visible data: they are written for developers and routinely carry
+            // internal class/method names, argument types and file paths. They are
+            // recorded through the logger instead -- the same treatment
+            // enforceRateLimit() gives a limiter failure.
+            $this->logInternalError('Tool call failed with an internal error', $name, $exception);
             throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
-                'message' => $exception->getMessage(),
-                'code' => $exception->getCode(),
+                'tool' => $name,
             ]);
         } catch (ContainerExceptionInterface $exception) {
             throw ErrorException::fromErrorCode(ErrorCodes::METHOD_NOT_FOUND, $exception, [
@@ -414,8 +448,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             //
             // The raw message is deliberately NOT echoed into the client-visible data:
             // a store failure's message routinely carries infrastructure details (a
-            // hostname, a DSN, even credentials). It stays available server-side as
-            // this error's $previous.
+            // hostname, a DSN, even credentials). It is recorded through the logger
+            // instead (see logInternalError()).
+            $this->logInternalError('Rate limit enforcement failed', $name, $exception);
             throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
             ]);
@@ -443,6 +478,87 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             'limit' => $status->limit,
             'resetAt' => $status->resetAt,
         ];
+    }
+
+    /**
+     * Records an internal failure whose details are withheld from the client. This is
+     * the only place they are kept: the JSON-RPC server builds the response from the
+     * thrown ErrorException alone and does not retain its $previous.
+     *
+     * @param string $message A short, client-independent description.
+     * @param string $tool The tool being called.
+     * @param \Throwable $exception The original failure, logged with its trace.
+     *
+     * @return void
+     */
+    private function logInternalError(string $message, string $tool, \Throwable $exception): void
+    {
+        // Best-effort: a failing logger must never change which error the client gets
+        // (nor mask a resolution failure on the unknown-tool path).
+        try {
+            if ($this->logger !== null) {
+                $this->logger->error($message, ['tool' => $tool, 'exception' => $exception]);
+            } else {
+                // Without a logger, PHP's own error log still records the details, so
+                // a default setup does not lose them entirely. The whole entry is
+                // escaped onto one line -- backslashes included, so the escaping is
+                // unambiguous: the tool name may be an unverified client string (the
+                // unknown-tool path) and an exception message may embed client input,
+                // and neither may forge separate log lines.
+                error_log(addcslashes(
+                    sprintf('%s [tool: %s]: %s', $message, $tool, $exception),
+                    "\0..\37\177\\"
+                ));
+            }
+        } catch (\Throwable) {
+            // Deliberately ignored, see above.
+        }
+    }
+
+    /**
+     * Whether an \Error was raised by binding the client's arguments to the tool's
+     * parameters at the call site -- as opposed to anywhere inside the tool itself.
+     *
+     * Distinguished by where it surfaced: an unknown named parameter, a named/positional
+     * conflict, or an internal-function tool's argument error is raised in this file,
+     * on the invocation line; a too-few-arguments or wrong-argument-type
+     * error is raised on entry to the tool, so its first stack frame is the call made
+     * from this file AND its message names that very function. An error from deeper
+     * inside the tool has a first frame in the tool's own code; one the tool throws
+     * itself, or a return-type error, does not name the tool's own parameters.
+     *
+     * @param Error $error The error raised while invoking the tool.
+     *
+     * @return bool
+     */
+    private function isArgumentBindingError(Error $error): bool
+    {
+        // Raised in this very file: only the invocation line itself runs here, so this
+        // is PHP binding the arguments (an unknown named parameter, a named/positional
+        // conflict) or an internal-function tool (e.g. `strlen(...)`) rejecting their
+        // count, type or value (an argument TypeError/ValueError). Any other \Error an
+        // internal function raises (a DivisionByZeroError, an extension error) is not.
+        if ($error->getFile() === __FILE__) {
+            return $error instanceof \ArgumentCountError
+                || (($error instanceof \TypeError || $error instanceof \ValueError)
+                    && str_contains($error->getMessage(), '(): Argument #'))
+                || (get_class($error) === Error::class && (
+                    str_starts_with($error->getMessage(), 'Unknown named parameter ')
+                    || str_starts_with($error->getMessage(), 'Named parameter ')
+                    || str_starts_with($error->getMessage(), 'Cannot use positional argument after named argument')
+                ));
+        }
+
+        $frame = $error->getTrace()[0] ?? [];
+        if (($frame['file'] ?? null) !== __FILE__) {
+            return false;
+        }
+
+        $function = (isset($frame['class']) ? $frame['class'] . '::' : '') . ($frame['function'] ?? '') . '()';
+
+        return $error instanceof \ArgumentCountError
+            ? str_starts_with($error->getMessage(), 'Too few arguments to function ' . $function)
+            : $error instanceof \TypeError && str_starts_with($error->getMessage(), $function . ': Argument #');
     }
 
     /**
