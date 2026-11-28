@@ -213,6 +213,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     throw $bindingError;
                 }
 
+                // Logged at warning, not error: usually a client mistake, but it can also
+                // be a server-side mismatch (e.g. a declared input schema that no longer
+                // matches the tool's signature), which operators need to be able to see.
+                $this->logInternalError('Tool arguments did not bind to its parameters', $name, $bindingError, 'warning');
                 throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $bindingError, [
                     'tool' => $name,
                     'validation_message' => "The arguments do not match the tool's parameters",
@@ -483,23 +487,28 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param string $message A short, client-independent description.
      * @param string $tool The tool being called.
      * @param \Throwable $exception The original failure, logged with its trace.
+     * @param string $level The PSR-3 log level.
      *
      * @return void
      */
-    private function logInternalError(string $message, string $tool, \Throwable $exception): void
+    private function logInternalError(string $message, string $tool, \Throwable $exception, string $level = 'error'): void
     {
         // Best-effort: a failing logger must never change which error the client gets
         // (nor mask a resolution failure on the unknown-tool path).
         try {
             if ($this->logger !== null) {
-                $this->logger->error($message, ['tool' => $tool, 'exception' => $exception]);
+                $this->logger->log($level, $message, ['tool' => $tool, 'exception' => $exception]);
             } else {
                 // Without a logger, PHP's own error log still records the details, so
-                // a default setup does not lose them entirely.
-                // The tool name may be an unverified, client-supplied string (the
-                // unknown-tool path): control characters are escaped so it cannot
-                // forge separate log lines.
-                error_log(sprintf('%s [tool: %s]: %s', $message, addcslashes($tool, "\0..\37\177"), $exception));
+                // a default setup does not lose them entirely. The whole entry is
+                // escaped onto one line -- backslashes included, so the escaping is
+                // unambiguous: the tool name may be an unverified client string (the
+                // unknown-tool path) and an exception message may embed client input,
+                // and neither may forge separate log lines.
+                error_log(addcslashes(
+                    sprintf('%s: %s [tool: %s]: %s', strtoupper($level), $message, $tool, $exception),
+                    "\0..\37\177\\"
+                ));
             }
         } catch (\Throwable) {
             // Deliberately ignored, see above.
@@ -526,9 +535,17 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     {
         // Raised in this very file: only the invocation line itself runs here, so this
         // is PHP binding the arguments (an unknown named parameter, a named/positional
-        // conflict) or an internal-function tool (e.g. `strlen(...)`) rejecting them.
+        // conflict) or an internal-function tool (e.g. `strlen(...)`) rejecting their
+        // count or type. Any other \Error an internal function raises (a ValueError, a
+        // DivisionByZeroError, an extension error) is not a binding error.
         if ($error->getFile() === __FILE__) {
-            return true;
+            return $error instanceof \ArgumentCountError
+                || ($error instanceof \TypeError && str_contains($error->getMessage(), '(): Argument #'))
+                || (get_class($error) === Error::class && (
+                    str_starts_with($error->getMessage(), 'Unknown named parameter ')
+                    || str_starts_with($error->getMessage(), 'Named parameter ')
+                    || str_starts_with($error->getMessage(), 'Cannot use positional argument after named argument')
+                ));
         }
 
         $frame = $error->getTrace()[0] ?? [];

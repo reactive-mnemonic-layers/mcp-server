@@ -280,7 +280,34 @@ class ToolsTest extends TestCase
                 $exception->toError()->data()
             );
         }
-        self::assertSame([], $logger->records);
+        self::assertCount(1, $logger->records);
+        self::assertSame('warning', $logger->records[0][0]);
+    }
+
+    public static function internalFunctionFaultProvider(): array
+    {
+        return [
+            'ValueError' => [str_repeat(...), ['string' => 'x', 'times' => -1]],
+            'DivisionByZeroError' => [intdiv(...), ['num1' => 1, 'num2' => 0]],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('internalFunctionFaultProvider')]
+    public function testCallReportsAnInternalFunctionToolsOwnFaultAsAnInternalError(\Closure $tool, array $arguments): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn($tool);
+
+        try {
+            $procedure->call('search', $arguments);
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        }
+        self::assertSame('error', $logger->records[0][0]);
     }
 
     public static function internalErrorProvider(): array
@@ -355,6 +382,31 @@ class ToolsTest extends TestCase
         unlink((string) $log);
         self::assertStringContainsString('[tool: x]: ok\\nPHP Fatal error', $written);
         self::assertStringNotContainsString("\nPHP Fatal error: forged", $written);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallEscapesTheWholeEntryIncludingTheExceptionInTheErrorLogFallback(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
+        $previous = ini_set('error_log', (string) $log);
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new ForgingMessageErrorToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException) {
+        } finally {
+            ini_set('error_log', (string) $previous);
+        }
+
+        $written = (string) file_get_contents((string) $log);
+        unlink((string) $log);
+        // error_log() itself appends exactly one newline: the entry is a single line.
+        self::assertSame(1, substr_count(rtrim($written, "\n"), "\n") + 1);
+        self::assertStringContainsString('bad query: x\\nPHP Fatal error: forged', $written);
+        self::assertStringContainsString('literal \\\\n here', $written);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1608,5 +1660,13 @@ class UnknownNamedParameterMessageToolFixture
     public function __invoke(): never
     {
         throw new \Error('Unknown named parameter $secret');
+    }
+}
+
+class ForgingMessageErrorToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new \Error("bad query: x\nPHP Fatal error: forged; literal \\n here");
     }
 }
