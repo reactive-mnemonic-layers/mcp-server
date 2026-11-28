@@ -178,7 +178,22 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $toolInfo = $this->preToolExecution($tool, $arguments);
-            $content = is_callable($tool) ? $tool(...$arguments) : $tool;
+            try {
+                $content = is_callable($tool) ? $tool(...$arguments) : $tool;
+            } catch (ErrorException $toolError) {
+                // An ErrorException thrown by the tool's OWN code is a tool execution
+                // error, which MCP reports inside the result (isError: true) so the
+                // model can see and react to it -- exactly what it was before rate
+                // limiting existed (it extends Exception, so the catch-all below took
+                // it). Only the ErrorExceptions raised around the tool (rate limiting,
+                // resolution, this package's own validation) are protocol errors.
+                return new Tool(
+                    'complete',
+                    [$this->prepareContent($toolError->getMessage())],
+                    isError: true,
+                    meta: $meta
+                );
+            }
             if ($content instanceof Result) {
                 // Returned exactly as the tool built it, deliberately without merging
                 // $meta (which may by now carry rate-limit bookkeeping from
@@ -202,15 +217,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
             return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
         } catch (ErrorException $exception) {
-            // Already a well-formed protocol error -- not just the rate-limit denial
-            // or INTERNAL_ERROR this method's own code can throw, but also one thrown
-            // directly by a tool callable, OR by $this->toolsContainer->get($name)
-            // itself (deliberately NOT narrowed to only the former): a container
-            // implementation that wants precise control over the JSON-RPC error a
-            // resolution failure surfaces (e.g. a specific code/message for "tool
-            // disabled" rather than a generic METHOD_NOT_FOUND) has exactly the same
-            // reason to throw this package's own ErrorException directly as a tool
-            // callable does, and is honored the same way. Rethrown as-is rather than
+            // Already a well-formed protocol error -- the rate-limit denial or
+            // INTERNAL_ERROR this method's own code can throw, or one thrown by
+            // $this->toolsContainer->get($name) itself: a container implementation
+            // that wants precise control over the JSON-RPC error a resolution failure
+            // surfaces (e.g. a specific code/message for "tool disabled" rather than a
+            // generic METHOD_NOT_FOUND) is honored as-is. (One thrown by the tool
+            // callable itself never reaches here: it is reported as an isError result
+            // where the tool is invoked, above.) Rethrown as-is rather than
             // falling into the catch-all Exception branch below, which would
             // otherwise mask its code/data behind a soft isError: true tool result,
             // or the ContainerExceptionInterface branch, which would otherwise

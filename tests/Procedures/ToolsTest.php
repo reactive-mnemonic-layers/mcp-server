@@ -259,16 +259,20 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallPropagatesAToolThrownErrorExceptionInsteadOfASoftErrorResult(): void
+    public function testCallReportsAToolThrownErrorExceptionAsASoftErrorResult(): void
     {
+        // A tool execution error belongs in the result (isError: true), per MCP --
+        // even when the tool throws this package's own ErrorException.
         $this->repository->method('get')->willReturn(new ErrorExceptionThrowingToolFixture());
 
-        try {
-            $this->procedure->call('search');
-            self::fail('Expected ErrorException was not thrown.');
-        } catch (ErrorException $exception) {
-            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
-        }
+        $result = $this->procedure->call('search');
+
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent('custom tool error')],
+            'isError' => true,
+        ], $result->jsonSerialize());
     }
 
     #[AllowMockObjectsWithoutExpectations]
