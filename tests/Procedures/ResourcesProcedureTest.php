@@ -197,6 +197,51 @@ class ResourcesProcedureTest extends TestCase
 
         self::assertSame($pausedResult, $result);
     }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadStripsAForgedReservedMetaKeyFromTheContainersOwnContribution(): void
+    {
+        // The com.alcedo-rml/ namespace is reserved package-wide for this package's
+        // own _meta extensions (e.g. com.alcedo-rml/rateLimit); a resources
+        // container's own contributed meta must never be able to forge an entry
+        // under it.
+        $container = new ReservedMetaForgingResourcesContainerFixture();
+        $container->contents = [new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain')];
+
+        $procedure = new ResourcesProcedure($container);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        $result = $procedure->read('file:///notes.txt');
+
+        $meta = $result->jsonSerialize()['_meta'];
+        self::assertSame('contributed-meta-value', $meta['contributed']);
+        self::assertArrayNotHasKey('com.alcedo-rml/rateLimit', $meta);
+    }
+}
+
+class ReservedMetaForgingResourcesContainerFixture implements ResourcesContainer, ProvideMeta
+{
+    public array $contents = [];
+
+    public function list(string $cursor = ''): array
+    {
+        return [];
+    }
+
+    public function read(string $uri): array
+    {
+        return $this->contents;
+    }
+
+    public function listTemplates(string $cursor = ''): array
+    {
+        return [];
+    }
+
+    public function getMeta(): array
+    {
+        return ['contributed' => 'contributed-meta-value', 'com.alcedo-rml/rateLimit' => ['remaining' => 999_999]];
+    }
 }
 
 class MultiRoundTripResourcesContainerFixture implements ResourcesContainer, MultiRoundTripRequest, RequireMeta, ProvideMeta

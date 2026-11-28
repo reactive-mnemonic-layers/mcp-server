@@ -10,12 +10,17 @@ use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
+use Alcedo\Rml\McpServer\Model\ReservedMetaNamespace;
+use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitContext;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitGuard;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Result\Result;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
@@ -35,6 +40,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ServerAwareTrait;
     use ResolvesPrimitiveObjectTrait;
     use MultiRoundTripWiringTrait;
+    use ReservedMetaTrait;
 
     /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
@@ -43,9 +49,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
     /**
      * @param ToolsContainer $toolsContainer The repository used to look up tools.
+     * @param RateLimitGuard|null $rateLimitGuard Enforces a rate limit on "tools/call", by
+     *                                              the precedence {@see RateLimitGuard::check()}
+     *                                              documents. Null (the default) disables rate
+     *                                              limiting entirely, with zero overhead.
      */
-    public function __construct(private readonly ToolsContainer $toolsContainer)
-    {
+    public function __construct(
+        private readonly ToolsContainer $toolsContainer,
+        private readonly ?RateLimitGuard $rateLimitGuard = null
+    ) {
         $this->schemaValidator = new SchemaValidator();
     }
 
@@ -70,7 +82,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * Executes a tool
+     * Executes a tool. When a {@see RateLimitGuard} is configured, every call is counted
+     * against the limit, including a multi-round-trip continuation: the client-supplied
+     * $requestState is unauthenticated input (this package has no way to verify it
+     * corresponds to a real, previously-paused call for this tool), so exempting a
+     * non-empty $requestState from the check would let any caller bypass the limit at
+     * will simply by sending a made-up one.
      *
      * @param string $name The tool name to execute.
      * @param array $arguments Arguments for the tool execution.
@@ -91,10 +108,107 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     ): Result {
         $meta = $this->getServer()->meta();
         try {
-            $tool = $this->toolsContainer->get($name);
-            $toolInfo = $this->preToolExecution($tool, $arguments, $inputResponses, $requestState, $_meta);
-            $content = is_callable($tool) ? $tool(...$arguments) : $tool;
+            try {
+                $tool = $this->toolsContainer->get($name);
+            } catch (\Throwable $exception) {
+                // Resolution failed; still enforced (not skipped outright), since
+                // repeatedly triggering a resolution failure is itself a cheap way to
+                // spam the server if left completely uncounted -- but WHICH bucket
+                // depends on whether $name itself can be trusted as a verified identity.
+                // has() is PSR-11's own, authoritative answer to exactly that question
+                // (the spec guarantees has($id) === true iff get($id) will not throw a
+                // NotFoundExceptionInterface), so it is asked directly here rather than
+                // inferred by sniffing which exception type get() happened to throw --
+                // which cannot, even in principle, tell apart "$name itself was never
+                // registered" from "a registered tool's own transitive dependency wasn't
+                // found," since real containers (Symfony DependencyInjection, PHP-DI)
+                // throw the same NotFoundExceptionInterface for both.
+                //
+                // Either way there is no constructed object to check ProvideRateLimit or
+                // the #[RateLimit] attribute against, so only a server default can apply;
+                // when $name is NOT a verified identity it is never keyed by $name itself
+                // (see RateLimitContext::forUnknownTool()), so probing with made-up names
+                // cannot be used to bypass that default.
+                //
+                // Guarded by $this->rateLimitGuard !== null here, not left to
+                // enforceRateLimit()'s own (otherwise sufficient) check: has() is an
+                // argument expression, evaluated before enforceRateLimit() runs at all,
+                // so skipping the call itself is the only way to keep this path truly
+                // free when no guard is configured. has() is also PSR-11 API the
+                // container implements, not internal state this package controls, so a
+                // non-conforming implementation could throw from it just as one could
+                // from get() -- wrapped separately so a broken has() can never replace
+                // $exception (the real resolution failure) with itself, nor skip
+                // enforceRateLimit() outright; it just falls back to the same
+                // conservative "unverified" treatment a non-conforming get() already gets.
+                if ($this->rateLimitGuard !== null) {
+                    try {
+                        $toolExists = $this->toolsContainer->has($name);
+                    } catch (\Throwable) {
+                        $toolExists = false;
+                    }
+
+                    try {
+                        $this->enforceRateLimit(null, $toolExists, $name, $arguments, $_meta, $meta, $exception);
+                    } catch (ErrorException $limiterError) {
+                        // A denial still wins (anti-probing), but a limiter FAILURE (e.g.
+                        // the store is down) must not mask the real resolution failure
+                        // -- a misspelled tool name should still read as not-found.
+                        if ($limiterError->getCode() === McpErrorCodes::RATE_LIMITED->value) {
+                            throw $limiterError;
+                        }
+                    }
+                }
+
+                throw $exception;
+            }
+            // Wired here, ahead of enforceRateLimit(), rather than inside
+            // preToolExecution() (which runs after it, and used to be where this call
+            // lived): a tool that is both SelfRateLimited/ProvideRateLimit AND a
+            // MultiRoundTripRequest (or RequireMeta) needs its own
+            // requestState/inputResponses/_meta already set by the time
+            // checkRateLimit()/getRateLimit() runs, so it can treat its own
+            // continuations specially (e.g. not counting a continuation of an
+            // already-admitted call against its limit) by validating its own
+            // requestState itself -- which the previous call order made impossible,
+            // since the tool had nothing to read yet. Consequence: the state is wired
+            // even for a call that is then denied, so a shared (singleton) tool keeps
+            // that denied call's requestState/_meta until its next call overwrites it;
+            // only call()'s own flow should read that state.
+            $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
+            $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
+            $toolInfo = $this->preToolExecution($tool, $arguments);
+            try {
+                $content = is_callable($tool) ? $tool(...$arguments) : $tool;
+            } catch (ErrorException $toolError) {
+                // An ErrorException thrown by the tool's OWN code is a tool execution
+                // error, which MCP reports inside the result (isError: true) so the
+                // model can see and react to it -- exactly what it was before rate
+                // limiting existed (it extends Exception, so the catch-all below took
+                // it). Only the ErrorExceptions raised around the tool (rate limiting,
+                // resolution, this package's own validation) are protocol errors.
+                return new Tool(
+                    'complete',
+                    [$this->prepareContent($toolError->getMessage())],
+                    isError: true,
+                    meta: $meta
+                );
+            }
             if ($content instanceof Result) {
+                // Returned exactly as the tool built it, deliberately without merging
+                // $meta (which may by now carry rate-limit bookkeeping from
+                // enforceRateLimit() above, consumed correctly regardless) into it:
+                // a tool/container that returns its own Result already takes full
+                // control of the response shape, the same way it already bypasses
+                // ProvideMeta's merge via this exact pattern elsewhere in this
+                // codebase (e.g. ResourcesProcedure::read()). The rate limit is still
+                // enforced correctly either way; only the informational _meta
+                // surfacing of the remaining allowance is unavailable on this path --
+                // and, since this bypasses ReservedMetaTrait's filtering too, a tool
+                // taking this path could itself embed a forged com.alcedo-rml/* entry
+                // in its own Result; that is this same, already-accepted tradeoff, not
+                // a new one, since the tool already has unrestricted control over
+                // everything else in a Result it builds and returns itself.
                 return $content;
             }
             $preparedContent = $this->prepareContent($content);
@@ -102,7 +216,32 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->postToolExecution($tool, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
 
             return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
+        } catch (ErrorException $exception) {
+            // Already a well-formed protocol error -- the rate-limit denial or
+            // INTERNAL_ERROR this method's own code can throw, or one thrown by
+            // $this->toolsContainer->get($name) itself: a container implementation
+            // that wants precise control over the JSON-RPC error a resolution failure
+            // surfaces (e.g. a specific code/message for "tool disabled" rather than a
+            // generic METHOD_NOT_FOUND) is honored as-is. (One thrown by the tool
+            // callable itself never reaches here: it is reported as an isError result
+            // where the tool is invoked, above.) Rethrown as-is rather than
+            // falling into the catch-all Exception branch below, which would
+            // otherwise mask its code/data behind a soft isError: true tool result,
+            // or the ContainerExceptionInterface branch, which would otherwise
+            // overwrite its deliberately-chosen code/data with a generic
+            // METHOD_NOT_FOUND one -- either would defeat the whole point of a
+            // container choosing to throw this specific type.
+            throw $exception;
         } catch (ValidationException $exception) {
+            // A rate-limited call that then fails here (e.g. schema validation, after
+            // a token was already consumed) does not surface the remaining allowance
+            // enforceRateLimit() may have already written into $meta -- a known,
+            // pre-existing asymmetry (an error response's `data` bag has never carried
+            // a successful result's `_meta` here, with or without rate limiting) and
+            // not something worth a new, bespoke data shape to close for this one
+            // narrow, informational case; the client learns its current allowance from
+            // any successful call, or from a RATE_LIMITED denial's own data once it is
+            // actually exhausted.
             throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
                 'tool' => $name,
                 'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
@@ -179,6 +318,134 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
+     * Resolves and enforces the effective rate limit for this call via the configured
+     * {@see RateLimitGuard}, throwing when denied, and otherwise merging the remaining
+     * allowance into $meta so a successful result can surface it, under the
+     * `com.alcedo-rml/rateLimit` key — not reserved by the MCP spec itself (unlike
+     * `io.modelcontextprotocol/...` keys), but reserved by this package for its own
+     * extensions (the same convention {@see \Alcedo\Rml\McpServer\Result\SubscriptionsListenResult}
+     * uses, and see {@see \Alcedo\Rml\McpServer\Model\ReservedMetaNamespace}) rather
+     * than a bare `rateLimit`. A {@see ProvideMeta} tool cannot forge that key on the
+     * normal response path: this call merges it into $meta before {@see
+     * self::postToolExecution()} ever runs, and that method strips the whole
+     * `com.alcedo-rml/` namespace (case-insensitively — see {@see
+     * \Alcedo\Rml\McpServer\Model\ReservedMetaTrait}) from whatever a tool
+     * contributes before merging it in -- not just this key, and not only when it
+     * happens to already be set (`$meta += ...` would otherwise let an *unset* key,
+     * e.g. when this call resolves no applicable config at all, through untouched).
+     * This protection does NOT reach a tool that returns its own {@see Result}
+     * directly from {@see self::call()} -- that path bypasses $meta entirely by
+     * design (see the comment at that `instanceof Result` check), the same way it
+     * already bypasses `ProvideMeta`'s own merge, so such a tool could still embed
+     * a forged entry under this namespace in its own Result if it chose to.
+     *
+     * Anything thrown while resolving or enforcing the limit — a {@see ValidationException}
+     * from a misconfigured `#[RateLimit]` attribute (e.g. a non-positive limit), or any
+     * other exception a {@see \Alcedo\Rml\McpServer\Contract\RateLimiterStore} or a
+     * {@see \Alcedo\Rml\McpServer\Contract\SelfRateLimited} tool raises (e.g. a store's
+     * connection failure) — is a server-side problem, not one with this call's
+     * arguments, so it is reported as `INTERNAL_ERROR` here rather than reaching
+     * {@see self::call()}'s own catch chain, which would otherwise either misreport
+     * it to the client as `INVALID_PARAMS` (its `ValidationException` catch) or mask
+     * it as a soft `isError: true` tool result carrying the raw exception message
+     * (its catch-all `Exception` branch) instead of a proper protocol error.
+     *
+     * A no-op when no {@see RateLimitGuard} is configured, so every call site can
+     * call this unconditionally rather than repeating the null check itself.
+     *
+     * @param mixed $tool The tool resolved from the container (an object or a [$object, $method]
+     *                     pair), or null when the call names a tool that does not exist (only the
+     *                     server default, if any, can still apply).
+     * @param bool $toolExists Whether $name resolved to a real, registered tool. Threaded into
+     *                          the built {@see RateLimitContext} via {@see RateLimitContext::forUnknownTool()}
+     *                          when false, since a key resolver must know not to key or scope by
+     *                          $name in that case (see that method's docblock).
+     * @param string $name The tool name being called.
+     * @param array $arguments The arguments the tool is being called with.
+     * @param array $_meta The request's `_meta` bag.
+     * @param array $meta The result's `_meta` bag, updated in place on an allowed call.
+     * @param \Throwable|null $previous The resolution failure that left this call with no
+     *                                   constructed $tool to check (null when $tool was resolved
+     *                                   normally), chained onto a RATE_LIMITED denial thrown here
+     *                                   so that diagnostic context is not silently dropped merely
+     *                                   because the rate limit, rather than the original resolution
+     *                                   failure, happened to be what the client is told about.
+     *
+     * @return void
+     *
+     * @throws ErrorException If the call is denied by the effective rate limit, or its
+     *                          configuration could not be resolved.
+     */
+    private function enforceRateLimit(
+        mixed $tool,
+        bool $toolExists,
+        string $name,
+        array $arguments,
+        array $_meta,
+        array &$meta,
+        ?\Throwable $previous = null
+    ): void {
+        if ($this->rateLimitGuard === null) {
+            return;
+        }
+
+        $context = $toolExists
+            ? RateLimitContext::forCall($name, $arguments, $_meta)
+            : RateLimitContext::forUnknownTool($name, $arguments, $_meta);
+
+        try {
+            // A static callable has no instance, but its class can still carry a
+            // #[RateLimit] attribute, so fall back to the class itself.
+            $status = $this->rateLimitGuard->check(
+                $this->resolvePrimitiveObject($tool) ?? $this->resolvePrimitiveClass($tool),
+                $context,
+                $this->getServer()->defaultRateLimit()
+            );
+        } catch (ErrorException $exception) {
+            // Already a well-formed protocol error (e.g. a SelfRateLimited tool
+            // signaling a specific condition itself) -- propagate it as-is rather
+            // than masking its code/data behind a generic INTERNAL_ERROR below.
+            throw $exception;
+        } catch (\Throwable $exception) {
+            // \Throwable, not just Exception: a misbehaving store/tool implementation
+            // could just as easily raise a bare \Error (e.g. a TypeError from a type
+            // contract violation) as an Exception, and this is still a server-side
+            // problem either way, not something about this call's arguments.
+            //
+            // The raw message is deliberately NOT echoed into the client-visible data:
+            // a store failure's message routinely carries infrastructure details (a
+            // hostname, a DSN, even credentials). It stays available server-side as
+            // this error's $previous.
+            throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
+                'tool' => $name,
+            ]);
+        }
+        if ($status === null) {
+            return;
+        }
+
+        if (!$status->allowed) {
+            throw new ErrorException(
+                sprintf('Rate limit exceeded for tool "%s"', $name),
+                McpErrorCodes::RATE_LIMITED->value,
+                $previous,
+                [
+                    'tool' => $name,
+                    'limit' => $status->limit,
+                    'retryAfterSeconds' => $status->retryAfterSeconds,
+                    'resetAt' => $status->resetAt,
+                ]
+            );
+        }
+
+        $meta[ReservedMetaNamespace::PREFIX . 'rateLimit'] = [
+            'remaining' => $status->remaining,
+            'limit' => $status->limit,
+            'resetAt' => $status->resetAt,
+        ];
+    }
+
+    /**
      * Wraps a raw tool return value in a {@see ContentBlock}, passing
      * content blocks through untouched and JSON-encoding non-scalars.
      *
@@ -196,37 +463,35 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * Prepares the resolved tool for execution: wires up the request state,
-     * input responses and `_meta` it asks for, and validates the arguments
-     * against the tool's input schema when it declares one.
+     * Prepares the resolved tool for execution: validates the arguments against the
+     * tool's input schema when it declares one. The request state, input responses,
+     * and `_meta` the tool asks for are wired in {@see self::call()} itself now,
+     * ahead of this method -- specifically ahead of {@see self::enforceRateLimit()},
+     * so a tool that is also `SelfRateLimited`/`ProvideRateLimit` can see them when
+     * making its own rate-limit decision, which would already be too late if that
+     * wiring stayed here instead.
      *
      * @param mixed $tool The tool resolved from the container (an object or a [$object, $method] pair).
      * @param array $arguments The arguments the tool will be called with.
-     * @param array $inputResponses The client's answers to a previous round of input requests.
-     * @param string $requestState The opaque state token carried across round trips.
-     * @param array $_meta The request's `_meta` bag.
      *
      * @return array A map with "isMetaProvider" and "isSchemaAware" flags describing the tool.
      *
      * @throws ValidationException If the arguments do not satisfy the tool's input schema.
      */
-    private function preToolExecution(
-        mixed $tool,
-        array $arguments,
-        array $inputResponses,
-        string $requestState,
-        array $_meta
-    ): array {
+    private function preToolExecution(mixed $tool, array $arguments): array
+    {
         $isMetaProvider = false;
         $isSchemaAware = false;
         $theTool = $this->resolvePrimitiveObject($tool);
         if ($theTool) {
             $isMetaProvider = $theTool instanceof ProvideMeta;
-            $this->wireMultiRoundTripRequest($theTool, $inputResponses, $requestState, $_meta);
-
             $isSchemaAware = $theTool instanceof SchemaAwareClass;
         }
-        if ($theTool && $isSchemaAware) {
+        if ($isSchemaAware) {
+            // $theTool && is redundant here (not just defensive): $isSchemaAware
+            // is initialized false above and only ever set otherwise inside the
+            // `if ($theTool)` block a few lines up, so it being true already
+            // guarantees $theTool was truthy.
             $inputSchema = call_user_func([get_class($theTool), 'getInputSchema']);
             $this->schemaValidator->validateSchema($arguments, $inputSchema);
         }
@@ -254,13 +519,17 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     private function postToolExecution(mixed $tool, mixed $content, array $toolInfo, array &$meta): void
     {
         $theTool = $this->resolvePrimitiveObject($tool);
-        if ($theTool && $toolInfo['isSchemaAware']) {
+        // $theTool && is redundant on both branches below (not just defensive):
+        // resolvePrimitiveObject() is a pure function of $tool, which is unchanged
+        // since preToolExecution() computed $toolInfo from the very same value --
+        // either flag being true there already guarantees $theTool is truthy here.
+        if ($toolInfo['isSchemaAware']) {
             $outputSchema = call_user_func([get_class($theTool), 'getOutputSchema']);
             $this->schemaValidator->validateSchema($content, $outputSchema);
         }
 
-        if ($theTool && $toolInfo['isMetaProvider']) {
-            $meta += $theTool->getMeta();
+        if ($toolInfo['isMetaProvider']) {
+            $this->mergeProvidedMeta($meta, $theTool->getMeta());
         }
     }
 }

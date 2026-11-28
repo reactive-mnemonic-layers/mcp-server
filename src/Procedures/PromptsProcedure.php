@@ -8,6 +8,7 @@ use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer;
@@ -24,6 +25,7 @@ use Alcedo\Rml\McpServer\Result\Result;
 class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
+    use ReservedMetaTrait;
 
     /**
      * Constructor method.
@@ -55,6 +57,9 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
     /**
      * Resolves a prompt into its built messages, wiring the request state, input
      * responses, and `_meta` it carries into the {@see Prompt} before building it.
+     * The prompt's own contributed `_meta` is merged in afterward, with the
+     * `com.alcedo-rml/` namespace this package reserves for its own `_meta`
+     * extensions stripped first — see {@see ReservedMetaTrait}.
      *
      * @param string $name The prompt name to resolve.
      * @param array $arguments Arguments used to build the prompt's messages.
@@ -84,7 +89,7 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // Build the messages with the provided arguments
             $prompt->buildPromptMessages($arguments);
 
-            $meta += $prompt->getMeta();
+            $this->mergeProvidedMeta($meta, $prompt->getMeta());
 
             return new GetPromptResult('complete', $prompt->messages, $prompt->description, $meta);
         } catch (ValidationException $exception) {

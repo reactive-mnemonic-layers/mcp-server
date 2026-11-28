@@ -8,6 +8,7 @@ use Alcedo\Rml\McpServer\Contract\MetaAwareClass;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Icon;
+use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Validator\IconsValidator;
 use Alcedo\Rml\McpServer\Validator\NameValidator;
@@ -34,6 +35,14 @@ use JsonSerializable;
 #[Attribute(Attribute::TARGET_CLASS | Attribute::IS_REPEATABLE)]
 final class McpTool implements JsonSerializable
 {
+    use ReservedMetaTrait;
+
+    /**
+     * @var array The tool's own `_meta` bag, with the `com.alcedo-rml/` reserved
+     *             namespace already stripped -- see the constructor's own docblock.
+     */
+    public readonly array $meta;
+
     /**
      * Constructor method.
      *
@@ -47,7 +56,17 @@ final class McpTool implements JsonSerializable
      *                                 tool's structured output.
      * @param ToolAnnotations|null $annotations Optional additional hints describing the tool's behavior.
      * @param Icon[] $icons Icons representing the tool.
-     * @param array $meta The tool's own `_meta` bag, included in the serialized output when non-empty.
+     * @param array $meta The tool's own `_meta` bag, included in the serialized output when
+     *                     non-empty. The `com.alcedo-rml/` reserved namespace (see {@see
+     *                     ReservedMetaTrait}) is stripped here, once, regardless of how this
+     *                     descriptor was built -- both directly (this constructor) and via
+     *                     {@see self::fromClass()} (which otherwise has no other chance to
+     *                     protect a descriptor assembled some other way, e.g. by a {@see
+     *                     \Alcedo\Rml\McpServer\Repository\ToolsContainer} implementation
+     *                     that calls this constructor directly with meta from its own source,
+     *                     not from a {@see MetaAwareClass}) -- so a tool cannot forge an entry
+     *                     under a key this package owns the meaning of (e.g.
+     *                     `com.alcedo-rml/rateLimit`) through either path.
      *
      * @throws ValidationException If the name is invalid, the input schema is not a JSON Schema
      *                                  object, or an icon is not an Icon instance.
@@ -61,11 +80,12 @@ final class McpTool implements JsonSerializable
         public readonly ?array $outputSchema = null,
         public readonly ?ToolAnnotations $annotations = null,
         public readonly array $icons = [],
-        public readonly array $meta = []
+        array $meta = []
     ) {
         (new NameValidator())->validate($this->name, 'tool name');
         (new SchemaValidator())->validate($this->inputSchema);
         (new IconsValidator())->validate($this->icons);
+        $this->meta = self::withoutReservedMetaKeys($meta);
     }
 
     /**
@@ -167,6 +187,11 @@ final class McpTool implements JsonSerializable
     }
 
     /**
+     * The constructor itself strips the `com.alcedo-rml/` reserved namespace from
+     * whatever `$meta` it is given (see its own docblock), so this method does not
+     * need to -- and deliberately does not duplicate that filtering here, to avoid
+     * the two copies drifting (e.g. if the namespace match ever needed to change).
+     *
      * @param class-string $class The tool's implementation class.
      *
      * @return array The class's {@see MetaAwareClass::getMeta()} when implemented, or an

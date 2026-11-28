@@ -5,10 +5,14 @@ namespace Alcedo\Rml\McpServer\Tests\Procedures;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Attribute\McpTool;
+use Alcedo\Rml\McpServer\Attribute\RateLimit as RateLimitAttribute;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
+use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\MetaAwareTrait;
@@ -16,14 +20,21 @@ use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
 use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitConfig;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitContext;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitGuard;
+use Alcedo\Rml\McpServer\RateLimit\RateLimitStatus;
+use Alcedo\Rml\McpServer\RateLimit\ToolOnlyRateLimitKeyResolver;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Result\Tool\Tool;
+use Closure;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerExceptionInterface;
+use Psr\Container\NotFoundExceptionInterface;
 use RuntimeException;
 use TypeError;
 
@@ -170,6 +181,30 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallStillConsumesTheRateLimitWhenTheToolReturnsAResultDirectly(): void
+    {
+        // The rate limit is still enforced correctly on this path (the store is
+        // consumed) even though the tool's own Result is returned exactly as built,
+        // without the rate-limit _meta merged in -- the same pre-existing tradeoff
+        // ProvideMeta already makes for a directly-returned Result elsewhere in
+        // this codebase (e.g. ResourcesProcedure::read()). This is the accepted,
+        // documented limitation, not a gap to close.
+        $toolResult = new InputRequestsResult([], 'opaque-state');
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new ResultReturningToolFixture($toolResult));
+
+        $result = $procedure->call('search');
+
+        self::assertSame($toolResult, $result);
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallWrapsAValidationExceptionAsAnInvalidParamsError(): void
     {
         $this->repository->method('get')->willReturn(new ValidationThrowingToolFixture());
@@ -224,6 +259,47 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAToolThrownErrorExceptionAsASoftErrorResult(): void
+    {
+        // A tool execution error belongs in the result (isError: true), per MCP --
+        // even when the tool throws this package's own ErrorException.
+        $this->repository->method('get')->willReturn(new ErrorExceptionThrowingToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent('custom tool error')],
+            'isError' => true,
+        ], $result->jsonSerialize());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallPropagatesAnErrorExceptionThrownDuringResolutionItselfVerbatim(): void
+    {
+        // Deliberately not narrowed to only a tool callable throwing ErrorException
+        // (the test above): a container that wants precise control over the
+        // JSON-RPC error a resolution failure surfaces -- a specific code/data for
+        // "tool disabled," say, rather than a generic METHOD_NOT_FOUND -- has
+        // exactly the same reason to throw this package's own ErrorException
+        // directly from get() itself, and it must be honored the same way, not
+        // overwritten by the ContainerExceptionInterface branch's own METHOD_NOT_FOUND.
+        $this->repository->method('get')->willThrowException(
+            new ErrorException('tool disabled', ErrorCodes::INVALID_PARAMS->value, data: ['reason' => 'maintenance'])
+        );
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+            self::assertSame('tool disabled', $exception->getMessage());
+            self::assertSame(['reason' => 'maintenance'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallValidatesArgumentsAgainstTheToolsInputSchema(): void
     {
         $this->repository->method('get')->willReturn(new SchemaAwareToolFixture());
@@ -275,6 +351,54 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallStripsAForgedReservedMetaKeyFromAProvideMetaToolWhenNoRateLimitApplies(): void
+    {
+        // No RateLimitGuard is configured at all ($this->procedure, from setUp()), so
+        // enforceRateLimit() never sets 'com.alcedo-rml/rateLimit' itself -- the exact
+        // condition under which `$meta += $theTool->getMeta()` would otherwise let a
+        // ProvideMeta tool's own forged entry under that key through untouched.
+        $this->repository->method('get')->willReturn(new ReservedMetaForgingToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        $meta = $result->jsonSerialize()['_meta'];
+        self::assertSame('meta-value', $meta['custom']);
+        self::assertArrayNotHasKey('com.alcedo-rml/rateLimit', $meta);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallStripsAReservedMetaKeyRegardlessOfCase(): void
+    {
+        // _meta keys are free-form strings; nothing requires a contribution to
+        // spell this namespace with the exact casing this package happens to use.
+        $this->repository->method('get')->willReturn(new CaseVariantReservedMetaForgingToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        $meta = $result->jsonSerialize()['_meta'];
+        self::assertSame('meta-value', $meta['custom']);
+        self::assertArrayNotHasKey('Com.Alcedo-Rml/rateLimit', $meta);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotLetAProvideMetaToolOverrideARealRateLimitMeta(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5, resetAt: 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new ReservedMetaForgingToolFixture());
+
+        $result = $procedure->call('search');
+
+        $meta = $result->jsonSerialize()['_meta'];
+        self::assertSame('meta-value', $meta['custom']);
+        self::assertSame(['remaining' => 4, 'limit' => 5, 'resetAt' => 1_700_000_000], $meta['com.alcedo-rml/rateLimit']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallHandsTheRequestMetaToARequireMetaTool(): void
     {
         $tool = new MetaRequiringToolFixture();
@@ -317,6 +441,540 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
         }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallThrowsARateLimitedErrorWhenTheGuardDeniesTheCall(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(
+            new RateLimitStatus(false, 0, 5, 30, 1_700_000_000)
+        );
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        try {
+            $procedure->call('search', ['q' => 'hello']);
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+            self::assertSame([
+                'tool' => 'search',
+                'limit' => 5,
+                'retryAfterSeconds' => 30,
+                'resetAt' => 1_700_000_000,
+            ], $exception->toError()->data());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallMergesRateLimitInfoIntoAnAllowedResults(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5, resetAt: 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        $result = $procedure->call('search', ['q' => 'hello']);
+
+        self::assertSame([
+            'remaining' => 4,
+            'limit' => 5,
+            'resetAt' => 1_700_000_000,
+        ], $result->jsonSerialize()['_meta']['com.alcedo-rml/rateLimit']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotExemptAMultiRoundTripContinuationFromTheRateLimit(): void
+    {
+        // A client-supplied requestState is unauthenticated input this package cannot
+        // verify against a real, previously-paused call; exempting it from the check
+        // would let any caller bypass the limiter by sending a made-up one.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 5, 30, 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
+        $this->repository->method('get')->willReturn(new MultiRoundTripToolFixture());
+
+        try {
+            $procedure->call('search', requestState: 'totally-made-up-token');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotTouchRateLimitingWhenNoGuardIsConfigured(): void
+    {
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        $result = $this->procedure->call('search', ['q' => 'hello']);
+
+        self::assertArrayNotHasKey('com.alcedo-rml/rateLimit', $result->jsonSerialize()['_meta']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallProceedsUnlimitedWhenTheGuardResolvesNoConfigAtAll(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        $result = $procedure->call('search', ['q' => 'hello']);
+
+        self::assertSame(0, $store->consumeCalls);
+        self::assertArrayNotHasKey('com.alcedo-rml/rateLimit', $result->jsonSerialize()['_meta']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAMisconfiguredRateLimitAttributeAsAnInternalErrorNotInvalidParams(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new MisconfiguredRateLimitToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        }
+        self::assertSame(0, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallPropagatesAnErrorExceptionThrownByASelfRateLimitedToolAsIs(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new SelfRateLimitedErrorThrowingToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+        self::assertSame(0, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallWrapsABareErrorFromRateLimitEnforcementAsAnInternalErrorWithTheToolName(): void
+    {
+        // RateLimitGuard::check() (here, via a SelfRateLimited tool) can raise a
+        // bare \Error just as easily as an Exception; enforceRateLimit()'s own
+        // catch must cover both so the INTERNAL_ERROR it builds keeps the "tool"
+        // data key, rather than letting it escape to call()'s own, differently-shaped
+        // "catch (Error)" handler two frames up.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new SelfRateLimitedBareErrorThrowingToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame('search', $exception->toError()->data()['tool']);
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallCountsANonexistentToolNameAgainstTheServerDefault(): void
+    {
+        // A tool name that does not exist has no tool-specific config to resolve,
+        // but probing for tool names must still count against a configured server
+        // default rather than bypassing the limiter entirely.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsMethodNotFoundRatherThanALimiterFailureForANonexistentTool(): void
+    {
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new FailingRateLimiterStoreFixture(), new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallStillReportsMethodNotFoundForANonexistentToolWhenTheRateLimitAllows(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotTreatAToolConstructionFailureAsAnUnverifiedToolName(): void
+    {
+        // A container throwing a general ContainerExceptionInterface (e.g. a real,
+        // registered tool whose construction failed because a dependency is
+        // temporarily unavailable) is a different condition from the tool name
+        // simply not existing. has($name) -- PSR-11's own, authoritative answer --
+        // says true here: $name is a verified identity, so the server default
+        // still applies and must be keyed by the real tool name, never by the
+        // shared "unknown-tool"/probing bucket -- and never checking a
+        // ProvideRateLimit/#[RateLimit] config, since there is no constructed object
+        // to read it from.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeContainerException('construction failed'));
+        $this->repository->expects(self::once())->method('has')->with('search')->willReturn(true);
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+        self::assertSame('tool:search', $store->lastKey);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallRateLimitsRepeatedToolConstructionFailures(): void
+    {
+        // A tool whose construction keeps failing is itself a cheap way to spam the
+        // server if left completely uncounted -- a denial here must report
+        // RATE_LIMITED, not let the original construction failure's METHOD_NOT_FOUND
+        // through.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeContainerException('construction failed'));
+        $this->repository->method('has')->willReturn(true);
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallStillRateLimitsWhenANonConformingContainerLeaksABareError(): void
+    {
+        // PHP interfaces are not enforced at runtime: a naive reflection-based
+        // container that does `new $class(...$args)` without wrapping construction
+        // failures in a PSR-11 exception can let a bare TypeError/ArgumentCountError
+        // escape instead -- but has($name) is a separate, simpler call than get($name)
+        // (it does not need to actually construct anything), so even such a container
+        // can still answer it correctly. toolExists is derived from that answer
+        // directly, regardless of what type get() happened to throw.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
+        $this->repository->method('has')->willReturn(true);
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+        self::assertSame('tool:search', $store->lastKey);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallPropagatesTheOriginalErrorWhenANonConformingContainerLeaksOneAndTheRateLimitAllows(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
+        $this->repository->method('has')->willReturn(true);
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotTrustAnUnregisteredToolNameEvenWhenANonConformingContainerLeaksABareError(): void
+    {
+        // The opposite of the above: has($name) says false, so even though get()
+        // threw a bare \Error rather than a PSR-11 exception, $name is still treated
+        // as unverified, attacker-controlled input -- never keyed by the name itself.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
+        $this->repository->method('has')->willReturn(false);
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+        self::assertSame('unknown-tool', $store->lastKey);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallFallsBackToUnverifiedAndPreservesTheOriginalErrorWhenHasItselfThrows(): void
+    {
+        // has() is PSR-11 API the container implements, not internal state this
+        // package controls: a non-conforming implementation could throw from it just
+        // as easily as from get(). The real resolution failure (FakeNotFoundException,
+        // reported as METHOD_NOT_FOUND) must survive regardless -- never replaced by
+        // whatever has() itself raised -- and the rate limit must still be enforced,
+        // conservatively falling back to toolExists: false rather than being skipped.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+        $this->repository->method('has')->willThrowException(new RuntimeException('has() is broken too'));
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame(1, $store->consumeCalls);
+        self::assertSame('unknown-tool', $store->lastKey);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallNeverCallsHasWhenNoRateLimitGuardIsConfigured(): void
+    {
+        // $this->procedure (from setUp()) has no RateLimitGuard -- the documented
+        // "zero overhead" case. has() must not be called at all, not even on the
+        // resolution-failure path, since it is otherwise evaluated as an argument
+        // expression before enforceRateLimit()'s own null-guard check could run.
+        $this->repository->expects(self::never())->method('has');
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+
+        try {
+            $this->procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallUsesAToolDeclaredRateLimitOverTheServerDefault(): void
+    {
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 9, 10));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willReturn(new RateLimitProvidingToolFixture());
+
+        $result = $procedure->call('search');
+
+        self::assertSame(10, $result->jsonSerialize()['_meta']['com.alcedo-rml/rateLimit']['limit']);
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    public static function staticCallableToolProvider(): array
+    {
+        return [
+            'class-string pair' => [[StaticAttributedToolFixture::class, 'handle']],
+            'Class::method string' => [StaticAttributedToolFixture::class . '::handle'],
+            'closure from a static method' => [Closure::fromCallable([StaticAttributedToolFixture::class, 'handle'])],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('staticCallableToolProvider')]
+    public function testCallUsesTheRateLimitAttributeOfAStaticCallableToolsClass(mixed $tool): void
+    {
+        // A static callable has no instance to resolve, but its class's own
+        // #[RateLimit] (7/60) must still win over the server default (1/60).
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 6, 7));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willReturn($tool);
+
+        $procedure->call('search');
+
+        self::assertSame(7, $store->lastConfig?->limit);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallUsesTheCalledClassesAttributeForAnInheritedStaticMethodClosure(): void
+    {
+        // handle() is declared on StaticAttributedToolFixture (7/60), but the closure
+        // is called on the subclass, whose own #[RateLimit] (3/60) must win.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 2, 3));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(InheritedStaticAttributedToolFixture::handle(...));
+
+        $procedure->call('search');
+
+        self::assertSame(3, $store->lastConfig?->limit);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotEchoARateLimiterFailuresRawMessageToTheClient(): void
+    {
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new FailingRateLimiterStoreFixture(), new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+            self::assertStringContainsString('secret', $exception->getPrevious()?->getMessage() ?? '');
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallUsesAToolDeclaredRateLimitWhenTheContainerResolvesItAsABoundClosure(): void
+    {
+        // Closure::fromCallable([$toolInstance, 'method']) -- a common DI pattern a
+        // ToolsContainer::get() implementation might use -- IS an object, so before
+        // ResolvesPrimitiveObjectTrait unwrapped a Closure to its bound instance, this
+        // would have silently discarded RateLimitProvidingToolFixture's own
+        // ProvideRateLimit declaration (RateLimitGuard would have checked "Closure"
+        // instead), falling back to the server default (1/60) instead of this tool's
+        // own (10/60) -- the exact same assertions as the test above, just reached via
+        // a Closure instead of a plain object.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 9, 10));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $tool = new RateLimitProvidingToolFixture();
+        $this->repository->method('get')->willReturn(Closure::fromCallable([$tool, '__invoke']));
+
+        $result = $procedure->call('search');
+
+        self::assertSame(10, $result->jsonSerialize()['_meta']['com.alcedo-rml/rateLimit']['limit']);
+        self::assertSame(1, $store->consumeCalls);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallWiresMultiRoundTripStateBeforeCheckingASelfRateLimitedTool(): void
+    {
+        // Before the fix, wireMultiRoundTripRequest() ran inside preToolExecution(),
+        // which runs AFTER enforceRateLimit() -- so a tool that is both
+        // SelfRateLimited and a MultiRoundTripRequest had no way to see the current
+        // call's requestState when making its rate-limit decision, so it could not
+        // treat its own continuations specially by validating that requestState.
+        // The store/keyResolver below are never actually consulted for a
+        // SelfRateLimited tool (RateLimitGuard::check() short-circuits to it first),
+        // but RateLimitGuard's constructor still requires them.
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5)), new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $tool = new SelfRateLimitedMultiRoundTripToolFixture();
+        $this->repository->method('get')->willReturn($tool);
+
+        $procedure->call('search', requestState: 'a-real-continuation-token');
+
+        self::assertSame('a-real-continuation-token', $tool->observedRequestStateDuringCheck);
     }
 }
 
@@ -384,7 +1042,45 @@ class GenericExceptionThrowingToolFixture
     }
 }
 
+class ErrorExceptionThrowingToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new ErrorException('custom tool error', ErrorCodes::METHOD_NOT_FOUND->value);
+    }
+}
+
+class SelfRateLimitedErrorThrowingToolFixture implements SelfRateLimited
+{
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        throw new ErrorException('custom self-rate-limit error', ErrorCodes::METHOD_NOT_FOUND->value);
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class SelfRateLimitedBareErrorThrowingToolFixture implements SelfRateLimited
+{
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        throw new TypeError('store misconfigured');
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
 class FakeContainerException extends RuntimeException implements ContainerExceptionInterface
+{
+}
+
+class FakeNotFoundException extends RuntimeException implements NotFoundExceptionInterface
 {
 }
 
@@ -444,6 +1140,42 @@ class MetaProvidingToolFixture implements ProvideMeta
     }
 }
 
+class ReservedMetaForgingToolFixture implements ProvideMeta
+{
+    use MetaAwareTrait;
+
+    public function __construct()
+    {
+        $this->meta = [
+            'custom' => 'meta-value',
+            'com.alcedo-rml/rateLimit' => ['remaining' => 999_999, 'limit' => 999_999, 'resetAt' => 0],
+        ];
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class CaseVariantReservedMetaForgingToolFixture implements ProvideMeta
+{
+    use MetaAwareTrait;
+
+    public function __construct()
+    {
+        $this->meta = [
+            'custom' => 'meta-value',
+            'Com.Alcedo-Rml/rateLimit' => ['remaining' => 999_999, 'limit' => 999_999, 'resetAt' => 0],
+        ];
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
 class MetaRequiringToolFixture implements RequireMeta
 {
     use RequestMetaAwareTrait;
@@ -470,4 +1202,99 @@ class MultiRoundTripToolFixture implements \Alcedo\Rml\McpServer\Contract\MultiR
     {
         return $this->getRequestState() . '|' . json_encode($this->getInputResponses());
     }
+}
+
+class SelfRateLimitedMultiRoundTripToolFixture implements SelfRateLimited, \Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest
+{
+    use MultiRoundTripRequestTrait;
+
+    public ?string $observedRequestStateDuringCheck = null;
+
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        $this->observedRequestStateDuringCheck = $this->getRequestState();
+
+        return new RateLimitStatus(true, 4, 5);
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class RecordingRateLimiterStoreFixture implements \Alcedo\Rml\McpServer\Contract\RateLimiterStore
+{
+    public int $consumeCalls = 0;
+
+    public ?string $lastKey = null;
+
+    public ?RateLimitConfig $lastConfig = null;
+
+    public function __construct(private RateLimitStatus $status)
+    {
+    }
+
+    public function consume(string $key, RateLimitConfig $config, int $tokens = 1): RateLimitStatus
+    {
+        $this->consumeCalls++;
+        $this->lastKey = $key;
+        $this->lastConfig = $config;
+
+        return $this->status;
+    }
+
+    public function peek(string $key, RateLimitConfig $config): RateLimitStatus
+    {
+        return $this->status;
+    }
+}
+
+class RateLimitProvidingToolFixture implements ProvideRateLimit
+{
+    public function getRateLimit(RateLimitContext $context): ?RateLimitConfig
+    {
+        return new RateLimitConfig(10, 60);
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+#[RateLimitAttribute(0, 60)]
+class MisconfiguredRateLimitToolFixture
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class FailingRateLimiterStoreFixture implements \Alcedo\Rml\McpServer\Contract\RateLimiterStore
+{
+    public function consume(string $key, RateLimitConfig $config, int $tokens = 1): RateLimitStatus
+    {
+        throw new \RuntimeException('Connection refused to redis://:secret@10.0.0.5:6379');
+    }
+
+    public function peek(string $key, RateLimitConfig $config): RateLimitStatus
+    {
+        throw new \RuntimeException('Connection refused to redis://:secret@10.0.0.5:6379');
+    }
+}
+
+#[RateLimitAttribute(7, 60)]
+class StaticAttributedToolFixture
+{
+    public static function handle(): string
+    {
+        return 'ok';
+    }
+}
+
+#[RateLimitAttribute(3, 60)]
+class InheritedStaticAttributedToolFixture extends StaticAttributedToolFixture
+{
 }

@@ -97,6 +97,29 @@ class PromptsProcedureTest extends TestCase
         ], json_decode(json_encode($message), true));
     }
 
+    public function testGetStripsAForgedReservedMetaKeyFromThePromptsOwnContribution(): void
+    {
+        // The com.alcedo-rml/ namespace is reserved package-wide for this package's
+        // own _meta extensions (e.g. com.alcedo-rml/rateLimit); a prompt's own
+        // contributed meta must never be able to forge an entry under it.
+        $message = new PromptMessage(Role::User, 'Summarize {topic}');
+        $prompt = new Prompt(
+            'summarize',
+            messages: [$message],
+            meta: ['custom' => 'meta-value', 'com.alcedo-rml/rateLimit' => ['remaining' => 999_999]]
+        );
+        $this->promptsContainer->expects(self::once())->method('get')->with('summarize')->willReturn($prompt);
+
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        $result = $procedure->get('summarize');
+
+        $meta = $result->jsonSerialize()['_meta'];
+        self::assertSame('meta-value', $meta['custom']);
+        self::assertArrayNotHasKey('com.alcedo-rml/rateLimit', $meta);
+    }
+
     public function testGetWrapsAMissingRequiredArgumentIntoAnInvalidParamsError(): void
     {
         $message = new PromptMessage(Role::User, 'Summarize {topic}');

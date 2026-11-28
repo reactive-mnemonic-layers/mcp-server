@@ -77,6 +77,23 @@ class PromptTest extends TestCase
         ], $prompt->jsonSerialize());
     }
 
+    public function testConstructorStripsTheReservedMetaNamespaceFromTheGivenMeta(): void
+    {
+        // Mirrors the fix applied to McpTool::resolveMeta() for "tools/list": a
+        // forged com.alcedo-rml/* entry must not reach a client via "prompts/list"
+        // (jsonSerialize(), below) any more than it can via "prompts/get" (which
+        // was already safe, through PromptsProcedure's own mergeProvidedMeta()
+        // call on getMeta()) -- stripping it once here, at construction, protects
+        // both consumers of $this->meta instead of just one.
+        $prompt = new Prompt('summarize', meta: [
+            'legit' => 'value',
+            'com.alcedo-rml/rateLimit' => ['remaining' => 999999, 'limit' => 999999],
+        ]);
+
+        self::assertSame(['legit' => 'value'], $prompt->getMeta());
+        self::assertSame(['name' => 'summarize', '_meta' => ['legit' => 'value']], $prompt->jsonSerialize());
+    }
+
     public function testBuildPromptMessagesDoesNothingWhenThereAreNoMessages(): void
     {
         $prompt = new Prompt('summarize', arguments: [new PromptArgument('topic', required: true)]);
