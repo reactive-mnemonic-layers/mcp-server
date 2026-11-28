@@ -964,6 +964,94 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAContainerExceptionForARegisteredToolAsALoggedInternalError(): void
+    {
+        // E.g. PHP-DI's DependencyException wrapping a constructor's database error:
+        // the tool exists, it just could not be built.
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('has')->willReturn(true);
+        $this->repository->method('get')->willThrowException(new FakeContainerException('PDO: db-primary.internal refused'));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertStringContainsString('db-primary.internal', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallKeepsTheIntegerRetryHintsOfAToolsOwnRateLimitedError(): void
+    {
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 2))),
+            new \Psr\Log\NullLogger()
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new OwnRateLimitedErrorToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+            self::assertSame(
+                ['tool' => 'search', 'limit' => 10, 'retryAfterSeconds' => 30],
+                $exception->toError()->data()
+            );
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallNeverWritesAToolsOwnRateLimitCheckFailureToTheErrorLogFallback(): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 2)))
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new TenantRejectingSelfRateLimitedToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertSame('', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAFailureBuildingTheToolsSchemaAsAnInternalError(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new InvalidSchemaBuildingToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        }
+        self::assertSame('Tool schema could not be built', (string) $logger->records[0][1]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallReturnsAGenericErrorResultForAGenericException(): void
     {
         $this->repository->method('get')->willReturn(new GenericExceptionThrowingToolFixture());
@@ -1528,7 +1616,8 @@ class ToolsTest extends TestCase
             $procedure->call('search');
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException $exception) {
-            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+            // Registered but not buildable: a server fault, not "method not found".
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
         }
         self::assertSame(1, $store->consumeCalls);
         self::assertSame('tool:search', $store->lastKey);
@@ -1997,6 +2086,55 @@ class QuotaRejectingSelfRateLimitedToolFixture implements SelfRateLimited
     public function checkRateLimit(RateLimitContext $context): RateLimitStatus
     {
         throw new ToolExecutionException('Quota exceeded for this workspace');
+    }
+}
+
+class OwnRateLimitedErrorToolFixture implements SelfRateLimited
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        throw new ErrorException('quota service http://quota.internal says no', McpErrorCodes::RATE_LIMITED->value, null, [
+            'limit' => 10,
+            'retryAfterSeconds' => 30,
+            'resetAt' => 'not-an-int',
+            'upstream' => 'http://quota.internal',
+        ]);
+    }
+}
+
+class TenantRejectingSelfRateLimitedToolFixture implements SelfRateLimited
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        throw new RuntimeException('bad tenant id');
+    }
+}
+
+class InvalidSchemaBuildingToolFixture implements SchemaAwareClass
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public static function getInputSchema(): array
+    {
+        throw new ValidationException('Stored schema at 10.0.3.7 is malformed');
+    }
+
+    public static function getOutputSchema(): array
+    {
+        return [];
     }
 }
 

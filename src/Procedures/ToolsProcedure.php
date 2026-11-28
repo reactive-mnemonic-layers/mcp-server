@@ -7,7 +7,9 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
+use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
 use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
@@ -31,6 +33,7 @@ use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use Error;
 use Exception;
 use Psr\Container\ContainerExceptionInterface;
+use Psr\Container\NotFoundExceptionInterface;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -178,6 +181,22 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                         if ($limiterError->getCode() === McpErrorCodes::RATE_LIMITED->value) {
                             throw $limiterError;
                         }
+                    }
+                }
+
+                // A container exception for a REGISTERED tool is not "not found" but a
+                // failure to build it -- e.g. PHP-DI or Symfony wrapping a constructor's
+                // database error: a logged server fault (INTERNAL_ERROR). has() is only
+                // asked for a non-"not found" container exception (or reused from the
+                // rate limiter above), so a plain miss with no limiter configured stays
+                // free of any extra container call.
+                if ($exception instanceof ContainerExceptionInterface) {
+                    $registered = $exception instanceof NotFoundExceptionInterface
+                        ? ($toolExists ?? false)
+                        : ($toolExists ??= $this->toolExistsSafely($name));
+                    if ($registered) {
+                        $this->logInternalError('Registered tool could not be built', $name, $exception);
+                        throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
                     }
                 }
 
@@ -385,11 +404,24 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     private function sanitizedProtocolError(ErrorException $exception, string $tool): DeliberateErrorException
     {
         if (ErrorCodes::isServerError($exception->getCode())) {
+            $data = ['tool' => $tool];
+            if ($exception->getCode() === McpErrorCodes::RATE_LIMITED->value) {
+                // A tool signalling its own rate limit keeps the retry hints a client
+                // relies on -- the same fields this package's own denial carries,
+                // and only as integers, so nothing else can ride along.
+                $original = $exception->toError()->data();
+                foreach (['limit', 'retryAfterSeconds', 'resetAt'] as $field) {
+                    if (is_array($original) && is_int($original[$field] ?? null)) {
+                        $data[$field] = $original[$field];
+                    }
+                }
+            }
+
             return new DeliberateErrorException(
                 ErrorCodes::CUSTOM_SERVER_ERROR->message(),
                 $exception->getCode(),
                 $exception,
-                ['tool' => $tool]
+                $data
             );
         }
 
@@ -527,11 +559,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             ? RateLimitContext::forCall($name, $arguments, $_meta)
             : RateLimitContext::forUnknownTool($name, $arguments, $_meta);
 
+        $toolObject = $this->resolvePrimitiveObject($tool);
         try {
             // A static callable has no instance, but its class can still carry a
             // #[RateLimit] attribute, so fall back to the class itself.
             $status = $this->rateLimitGuard->check(
-                $this->resolvePrimitiveObject($tool) ?? $this->resolvePrimitiveClass($tool),
+                $toolObject ?? $this->resolvePrimitiveClass($tool),
                 $context,
                 $this->getServer()->defaultRateLimit()
             );
@@ -551,7 +584,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // a store failure's message routinely carries infrastructure details (a
             // hostname, a DSN, even credentials). It is recorded through the logger
             // instead (see logInternalError()).
-            $this->logInternalError('Rate limit enforcement failed', $name, $exception);
+            //
+            // A tool that decides its own limit (SelfRateLimited/ProvideRateLimit)
+            // runs that code on the client's arguments and _meta, so a failure there
+            // is client-triggerable and goes to a configured logger only; a store or
+            // guard failure is a server fault and keeps the error_log() fallback.
+            if ($toolObject instanceof SelfRateLimited || $toolObject instanceof ProvideRateLimit) {
+                $this->logToConfiguredLogger('error', 'Tool rate-limit check failed', $name, $exception);
+            } else {
+                $this->logInternalError('Rate limit enforcement failed', $name, $exception);
+            }
             throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
             ]);
@@ -613,6 +655,28 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
         } catch (\Throwable) {
             // Deliberately ignored, see above.
+        }
+    }
+
+    /**
+     * Reads one of a SchemaAwareClass tool's declared schemas. A ValidationException
+     * raised while BUILDING it (e.g. from this package's models, out of stored data)
+     * is the tool's server-side fault, not the client's invalid params: a logged
+     * INTERNAL_ERROR.
+     *
+     * @param object $tool The schema-aware tool.
+     * @param string $getter "getInputSchema" or "getOutputSchema".
+     * @param string $name The tool name.
+     *
+     * @return array
+     */
+    private function toolSchema(object $tool, string $getter, string $name): array
+    {
+        try {
+            return call_user_func([get_class($tool), $getter]);
+        } catch (ValidationException $exception) {
+            $this->logToConfiguredLogger('error', 'Tool schema could not be built', $name, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
         }
     }
 
@@ -751,7 +815,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // is initialized false above and only ever set otherwise inside the
             // `if ($theTool)` block a few lines up, so it being true already
             // guarantees $theTool was truthy.
-            $inputSchema = call_user_func([get_class($theTool), 'getInputSchema']);
+            $inputSchema = $this->toolSchema($theTool, 'getInputSchema', $name);
             try {
                 $this->schemaValidator->validateSchema($arguments, $inputSchema);
             } catch (ValidationException $exception) {
@@ -798,7 +862,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         // since preToolExecution() computed $toolInfo from the very same value --
         // either flag being true there already guarantees $theTool is truthy here.
         if ($toolInfo['isSchemaAware']) {
-            $outputSchema = call_user_func([get_class($theTool), 'getOutputSchema']);
+            $outputSchema = $this->toolSchema($theTool, 'getOutputSchema', $name);
             try {
                 $this->schemaValidator->validateSchema($content, $outputSchema);
             } catch (ValidationException $exception) {
