@@ -403,20 +403,6 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallReportsAValidationExceptionFromAToolHookAsInvalidParamsWithoutItsMessage(): void
-    {
-        $this->repository->method('get')->willReturn(new ValidationRejectingMetaToolFixture());
-
-        try {
-            $this->procedure->call('search');
-            self::fail('Expected ErrorException was not thrown.');
-        } catch (ErrorException $exception) {
-            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
-            self::assertSame(['tool' => 'search'], $exception->toError()->data());
-        }
-    }
-
-    #[AllowMockObjectsWithoutExpectations]
     public function testCallShowsAToolExecutionExceptionFromASelfRateLimitedCheck(): void
     {
         $procedure = new ToolsProcedure(
@@ -903,7 +889,8 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
         }
-        self::assertSame(1, $logger->calls);
+        // the limiter failure, then the not-found at info
+        self::assertSame(2, $logger->calls);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1096,6 +1083,80 @@ class ToolsTest extends TestCase
         }
 
         self::assertStringContainsString('10.0.3.7', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallTreatsAStoresErrorExceptionAsALimiterFailureNotAToolsError(): void
+    {
+        // A store built on an RPC client throws ErrorException(-32602): that is an
+        // outage, not the client's invalid params, and keeps the error_log() fallback.
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository, new RateLimitGuard(new ErrorExceptionThrowingStoreFixture()));
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertStringContainsString('Rate limit enforcement failed', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAContainerExceptionFromAHookAfterResolutionAsAHookFailure(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new ServiceLookupMetaToolFixture());
+
+        $result = $procedure->call('search');
+
+        self::assertEquals([new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)], $result->jsonSerialize()['content']);
+        self::assertTrue($result->jsonSerialize()['isError']);
+        self::assertSame('Tool hook or contract method failed', (string) $logger->records[0][1]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAValidationExceptionFromGetMetaAsALoggedInternalError(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new ValidationRejectingMetaToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        }
+        self::assertSame('Tool meta could not be built', (string) $logger->records[0][1]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallLogsANotFoundToolToTheConfiguredLoggerAtInfo(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+
+        try {
+            $procedure->call('serch');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+        self::assertSame('info', $logger->records[0][0]);
+        self::assertSame('Tool not found', (string) $logger->records[0][1]);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -2214,6 +2275,32 @@ class FailingRateLimitProvidingToolFixture implements ProvideRateLimit
     public function getRateLimit(RateLimitContext $context): ?RateLimitConfig
     {
         throw new RuntimeException('unknown tenant in _meta');
+    }
+}
+
+class ErrorExceptionThrowingStoreFixture implements \Alcedo\Rml\McpServer\Contract\RateLimiterStore
+{
+    public function consume(string $key, RateLimitConfig $config, int $tokens = 1): RateLimitStatus
+    {
+        throw new ErrorException('redis://:pw@cache down', ErrorCodes::INVALID_PARAMS->value);
+    }
+
+    public function peek(string $key, RateLimitConfig $config): RateLimitStatus
+    {
+        throw new ErrorException('redis://:pw@cache down', ErrorCodes::INVALID_PARAMS->value);
+    }
+}
+
+class ServiceLookupMetaToolFixture implements ProvideMeta
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function getMeta(): array
+    {
+        throw new FakeNotFoundException('Service "missing.service" not found');
     }
 }
 

@@ -70,15 +70,20 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                                     internal error whose details are withheld from the
      *                                     client -- the only place they are kept, since the
      *                                     JSON-RPC server does not carry an ErrorException's
-     *                                     $previous into the response. Without one, server
-     *                                     faults go to PHP's error_log() instead, but
-     *                                     failures a client can trigger at will (any
-     *                                     Exception a tool or its hooks throw, an
+     *                                     $previous into the response. STRONGLY
+     *                                     RECOMMENDED: without one, anything raised by
+     *                                     tool code running on client input -- any
+     *                                     Exception from a tool body, its hooks or contract
+     *                                     methods, or its own rate-limit check (an
+     *                                     infrastructure outage there included), an
      *                                     unregistered tool name, an argument binding
-     *                                     error) are not recorded at all -- configure a
-     *                                     logger to diagnose them. Only a PHP \Error, a
-     *                                     rate-limiter failure, or a registered tool that
-     *                                     fails to resolve uses the fallback.
+     *                                     error, a result breaking its output schema -- is
+     *                                     not recorded anywhere, so that no client can
+     *                                     flood a log. Only failures no client can trigger
+     *                                     at will fall back to PHP's error_log(): a PHP
+     *                                     \Error, a rate-limit store/resolver/guard
+     *                                     failure, a registered tool that cannot be built,
+     *                                     and a tool schema that cannot be built.
      */
     public function __construct(
         private readonly ToolsContainer $toolsContainer,
@@ -134,9 +139,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         array $_meta = []
     ): Result {
         $meta = $this->getServer()->meta();
+        $resolved = false;
         try {
             try {
                 $tool = $this->toolsContainer->get($name);
+                $resolved = true;
             } catch (\Throwable $exception) {
                 // Resolution failed; still enforced (not skipped outright), since
                 // repeatedly triggering a resolution failure is itself a cheap way to
@@ -368,6 +375,24 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 'tool' => $name,
             ]);
         } catch (ContainerExceptionInterface $exception) {
+            if ($resolved) {
+                // Raised AFTER the tool was resolved -- e.g. a service lookup inside
+                // getMeta() or setRequestState(): a hook failure, not "not found" for a
+                // tool that exists (and may already have run).
+                $this->logToConfiguredLogger('warning', 'Tool hook or contract method failed', $name, $exception);
+
+                return new Tool(
+                    'complete',
+                    [$this->prepareContent(self::GENERIC_TOOL_ERROR_MESSAGE)],
+                    isError: true,
+                    meta: $meta
+                );
+            }
+
+            // Logged to a configured logger only (made-up names are client-triggerable):
+            // with no rate limiter, a registered tool's missing dependency reported as
+            // NotFound also lands here, and must at least be visible to an operator.
+            $this->logToConfiguredLogger('info', 'Tool not found', $name, $exception);
             throw DeliberateErrorException::of(ErrorCodes::METHOD_NOT_FOUND, $exception, [
                 'tool' => $name,
                 'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
@@ -573,13 +598,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 $context,
                 $this->getServer()->defaultRateLimit()
             );
-        } catch (ErrorException|ToolExecutionException $exception) {
-            // Propagated for call() to classify: a ToolExecutionException from a
-            // SelfRateLimited/ProvideRateLimit tool is shown to the client, and any
-            // other ErrorException a tool raises here is sanitized there (only this
-            // package's own DeliberateErrorExceptions reach the client unchanged).
-            throw $exception;
         } catch (\Throwable $exception) {
+            // Raised by the TOOL's own rate-limit hook: propagated for call() to
+            // classify -- a ToolExecutionException is shown to the client, any other
+            // ErrorException is sanitized to its code there. An ErrorException from the
+            // store, key resolver or guard is NOT the tool's chosen error: it is a
+            // limiter failure like any other, handled below.
+            if ($exception instanceof ToolExecutionException
+                || ($exception instanceof ErrorException && $this->raisedByToolRateLimitHook($exception, $toolObject))
+            ) {
+                throw $exception;
+            }
+
             // \Throwable, not just Exception: a misbehaving store/tool implementation
             // could just as easily raise a bare \Error (e.g. a TypeError from a type
             // contract violation) as an Exception, and this is still a server-side
@@ -912,7 +942,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         }
 
         if ($toolInfo['isMetaProvider']) {
-            $this->mergeProvidedMeta($meta, $theTool->getMeta());
+            try {
+                $providedMeta = $theTool->getMeta();
+            } catch (ValidationException $exception) {
+                // Typically a model built from stored data inside getMeta(): the tool's
+                // fault, not the client's invalid params (the tool has already run).
+                $this->logToConfiguredLogger('error', 'Tool meta could not be built', $name, $exception);
+                throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
+            }
+            $this->mergeProvidedMeta($meta, $providedMeta);
         }
     }
 }
