@@ -146,6 +146,21 @@ class PromptsProcedureTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testGetHonorsAPromptThatSuppliesADefaultForARequiredArgument(): void
+    {
+        $prompt = new DefaultingPromptFixture(
+            'summarize',
+            arguments: [new PromptArgument('tone', required: true)],
+            messages: [new PromptMessage(Role::User, 'Summarize in a {tone} tone')]
+        );
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        self::assertInstanceOf(GetPromptResult::class, $procedure->get('summarize'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testGetDoesNotRequireArgumentsOfAPromptWithNoMessagesYet(): void
     {
         // E.g. a multi-round-trip prompt whose messages come in a later round.
@@ -256,5 +271,18 @@ class PromptsProcedureTest extends TestCase
 
         self::assertSame('prompts', $procedure->name());
         self::assertSame([], $procedure->capabilities());
+    }
+}
+
+class DefaultingPromptFixture extends Prompt
+{
+    public function missingRequiredArgument(array $arguments): ?string
+    {
+        return parent::missingRequiredArgument($arguments + ['tone' => 'neutral']);
+    }
+
+    public function buildPromptMessages(array $arguments, ?\Alcedo\Rml\McpServer\Model\Annotations $annotations = null): void
+    {
+        parent::buildPromptMessages($arguments + ['tone' => 'neutral'], $annotations);
     }
 }

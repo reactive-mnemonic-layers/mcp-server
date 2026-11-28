@@ -35,6 +35,12 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
     use SanitizesCalledCodeErrorsTrait;
 
     /**
+     * The MCP specification's "Resource not found" error code, which keeps its
+     * standard message when a container raises it.
+     */
+    private const int RESOURCE_NOT_FOUND_CODE = -32002;
+
+    /**
      * Constructor method.
      *
      * @param ResourcesContainer $resourcesContainer The repository used to look up resources.
@@ -131,14 +137,24 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
         } catch (ErrorException $exception) {
             // Raised by the container (or one of its hooks), not composed here: only its
             // code reaches the client.
-            $this->logCalledCodeFailure('warning', 'Resource container raised a protocol error', ['uri' => $uri], $exception);
-            throw $this->sanitizeCalledCodeError($exception, ['uri' => $uri]);
+            // A not-found read is client-triggerable at will: info, not warning.
+            $this->logCalledCodeProtocolError(
+                $exception->getCode() === self::RESOURCE_NOT_FOUND_CODE ? 'info' : 'warning',
+                'Resource container raised a protocol error',
+                ['uri' => $uri],
+                $exception
+            );
+            throw $this->sanitizeCalledCodeError(
+                $exception,
+                ['uri' => $uri],
+                serverCodeMessages: [self::RESOURCE_NOT_FOUND_CODE => 'Resource not found']
+            );
         } catch (ValidationException $exception) {
             // This package validates no client input here: the container rejected the
             // request (e.g. an unknown URI) or failed validating its own data (e.g. a
             // model built from a stored, internal URI). Still INVALID_PARAMS, but its
             // message may carry an internal value, so it is withheld and logged.
-            $this->logCalledCodeFailure('warning', 'Resource container rejected the request', ['uri' => $uri], $exception);
+            $this->logCalledCodeFailure('info', 'Resource container rejected the request', ['uri' => $uri], $exception);
             throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['uri' => $uri]);
         }
     }

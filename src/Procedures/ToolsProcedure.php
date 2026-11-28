@@ -376,8 +376,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // METHOD_NOT_FOUND, but its message and data, which may be a dependency's
             // (an internal URL, a DSN), never reach the client. Logged to a configured
             // logger only: hooks receive client input, so this is client-triggerable.
-            // (A tool's own RATE_LIMITED denial is not logged -- see logCalledCodeFailure().)
-            $this->logToConfiguredLogger('warning', 'Tool code raised a protocol error', $name, $exception);
+            // (A tool's own RATE_LIMITED denial is not logged.)
+            $this->logCalledCodeProtocolError('warning', 'Tool code raised a protocol error', ['tool' => $name], $exception);
             throw $this->sanitizedProtocolError($exception, $name);
         } catch (ValidationException $exception) {
             // Likewise raised by code this package calls (a tool hook, the tool's

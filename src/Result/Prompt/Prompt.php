@@ -87,15 +87,40 @@ class Prompt implements JsonSerializable, MultiRoundTripRequest, ProvideMeta, Re
             return;
         }
 
-        foreach ($this->arguments as $argument) {
-            if (!array_key_exists($argument->name, $arguments) && $argument->required) {
-                throw new ValidationException('Argument "'.$argument->name.'" is required.');
-            }
+        $missing = $this->missingRequiredArgument($arguments);
+        if ($missing !== null) {
+            throw new ValidationException('Argument "'.$missing.'" is required.');
         }
 
         foreach ($this->messages as $message) {
             $message->buildPromptMessage($arguments, $annotations);
         }
+    }
+
+    /**
+     * The first declared required argument missing from $arguments, or null. A
+     * prompt that supplies defaults, or defines "required" differently, overrides this
+     * -- it is also what {@see \Alcedo\Rml\McpServer\Procedures\PromptsProcedure}
+     * checks before building, so both agree. Like buildPromptMessages(), a prompt
+     * with no messages requires nothing yet.
+     *
+     * @param array $arguments The arguments the client supplied.
+     *
+     * @return string|null The missing argument's name.
+     */
+    public function missingRequiredArgument(array $arguments): ?string
+    {
+        if (!$this->messages) {
+            return null;
+        }
+
+        foreach ($this->arguments as $argument) {
+            if ($argument->required && !array_key_exists($argument->name, $arguments)) {
+                return $argument->name;
+            }
+        }
+
+        return null;
     }
 
     /**

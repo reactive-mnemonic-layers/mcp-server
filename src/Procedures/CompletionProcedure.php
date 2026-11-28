@@ -93,12 +93,12 @@ final class CompletionProcedure implements McpProcedure, McpPrimitive
             throw $exception;
         } catch (ErrorException $exception) {
             // Raised by the provider, not composed here: only its code reaches the client.
-            $this->logCalledCodeFailure('warning', 'Completion provider raised a protocol error', ['ref' => $ref], $exception);
+            $this->logCalledCodeProtocolError('warning', 'Completion provider raised a protocol error', ['ref' => $ref], $exception);
             throw $this->sanitizeCalledCodeError($exception, ['ref' => $ref]);
         } catch (ValidationException $exception) {
             // From the provider, or from building the result out of what it returned:
             // its message may carry an internal value, so it is withheld and logged.
-            $this->logCalledCodeFailure('warning', 'Completion provider rejected the request', ['ref' => $ref], $exception);
+            $this->logCalledCodeFailure('info', 'Completion provider rejected the request', ['ref' => $ref], $exception);
             throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['ref' => $ref]);
         }
     }

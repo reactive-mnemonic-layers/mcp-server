@@ -17,10 +17,6 @@ use Alcedo\Rml\McpServer\McpErrorCodes;
  */
 trait SanitizesCalledCodeErrorsTrait
 {
-    /**
-     * The MCP specification's "Resource not found" error code.
-     */
-    private const int RESOURCE_NOT_FOUND_CODE = -32002;
 
     /**
      * Rebuilds an ErrorException raised by called code so that only its code survives:
@@ -33,13 +29,17 @@ trait SanitizesCalledCodeErrorsTrait
      * @param ErrorException $exception The error raised by called code.
      * @param array $data The client-visible data, composed by the procedure.
      * @param string $rateLimitMessage The message for a RATE_LIMITED error.
+     * @param array<int, string> $serverCodeMessages Standard messages for other
+     *                                               server-range codes the procedure
+     *                                               knows (e.g. "Resource not found").
      *
      * @return DeliberateErrorException
      */
     private function sanitizeCalledCodeError(
         ErrorException $exception,
         array $data,
-        string $rateLimitMessage = 'Rate limit exceeded'
+        string $rateLimitMessage = 'Rate limit exceeded',
+        array $serverCodeMessages = []
     ): DeliberateErrorException {
         if (ErrorCodes::isServerError($exception->getCode())) {
             if ($exception->getCode() === McpErrorCodes::RATE_LIMITED->value) {
@@ -57,12 +57,9 @@ trait SanitizesCalledCodeErrorsTrait
             }
 
             return new DeliberateErrorException(
-                match ($exception->getCode()) {
-                    McpErrorCodes::RATE_LIMITED->value => $rateLimitMessage,
-                    // The MCP spec's resource-not-found code keeps its standard message.
-                    self::RESOURCE_NOT_FOUND_CODE => 'Resource not found',
-                    default => ErrorCodes::CUSTOM_SERVER_ERROR->message(),
-                },
+                $exception->getCode() === McpErrorCodes::RATE_LIMITED->value
+                    ? $rateLimitMessage
+                    : ($serverCodeMessages[$exception->getCode()] ?? ErrorCodes::CUSTOM_SERVER_ERROR->message()),
                 $exception->getCode(),
                 $exception,
                 $data
@@ -78,10 +75,30 @@ trait SanitizesCalledCodeErrorsTrait
     }
 
     /**
+     * Logs an ErrorException that called code raised and the client is about to receive
+     * (sanitized) -- except a RATE_LIMITED denial: that is expected traffic, like this
+     * package's own denials, and not logging it keeps any over-quota client from
+     * flooding the log. (A -32029 a dependency raises that is NOT passed on as a denial
+     * is logged by its own call site as usual.)
+     *
+     * @param string $level The PSR-3 log level.
+     * @param string $message A short, client-independent description.
+     * @param array $context Identifying context.
+     * @param ErrorException $exception The error being passed to the client.
+     *
+     * @return void
+     */
+    private function logCalledCodeProtocolError(string $level, string $message, array $context, ErrorException $exception): void
+    {
+        if ($exception->getCode() !== McpErrorCodes::RATE_LIMITED->value) {
+            $this->logCalledCodeFailure($level, $message, $context, $exception);
+        }
+    }
+
+    /**
      * Logs a failure of called code to the configured logger only -- never to PHP's
      * error_log(), since a client can trigger it at will -- and best-effort: a failing
-     * logger never changes the result the client gets. A RATE_LIMITED denial is not
-     * logged at all.
+     * logger never changes the result the client gets.
      *
      * @param string $level The PSR-3 log level.
      * @param string $message A short, client-independent description.
@@ -92,12 +109,6 @@ trait SanitizesCalledCodeErrorsTrait
      */
     private function logCalledCodeFailure(string $level, string $message, array $context, \Throwable $exception): void
     {
-        // A RATE_LIMITED denial is expected traffic, like this package's own denials,
-        // and is not logged (or any over-quota client could flood the log).
-        if ($exception instanceof ErrorException && $exception->getCode() === McpErrorCodes::RATE_LIMITED->value) {
-            return;
-        }
-
         try {
             $this->logger?->log($level, $message, $context + ['exception' => $exception]);
         } catch (\Throwable) {

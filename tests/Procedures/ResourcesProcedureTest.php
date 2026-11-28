@@ -169,7 +169,7 @@ class ResourcesProcedureTest extends TestCase
             self::assertSame(['uri' => 'file:///report'], $exception->toError()->data());
             self::assertStringNotContainsString('10.0.3.7', json_encode($exception->toError()->jsonSerialize(), JSON_UNESCAPED_SLASHES) ?: '');
         }
-        self::assertSame('warning', $logger->records[0][0]);
+        self::assertSame('info', $logger->records[0][0]);
         self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
     }
 
@@ -216,8 +216,10 @@ class ResourcesProcedureTest extends TestCase
             self::assertSame(-32029, $exception->getCode());
         }
 
-        // Only the -32002 is logged; the RATE_LIMITED denial is expected traffic.
+        // Only the -32002 is logged, at info (a client can trigger it at will); the
+        // RATE_LIMITED denial is expected traffic and not logged.
         self::assertCount(1, $logger->records);
+        self::assertSame('info', $logger->records[0][0]);
     }
 
     #[AllowMockObjectsWithoutExpectations]

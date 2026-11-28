@@ -99,17 +99,15 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // message is composed by this procedure and can be shown (it names only a
             // declared argument). Prompt::buildPromptMessages() would raise the same, but
             // as a ValidationException indistinguishable from one its message building
-            // raises from server-side data.
-            // Only for a prompt with messages, matching buildPromptMessages()'s own early
-            // return: one whose messages come in a later round is not rejected here.
-            foreach ($prompt->messages ? $prompt->arguments : [] as $promptArgument) {
-                if ($promptArgument->required && !array_key_exists($promptArgument->name, $arguments)) {
-                    throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, null, [
-                        'prompt' => $name,
-                        'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
-                        'validation_message' => sprintf('Argument "%s" is required.', $promptArgument->name),
-                    ]);
-                }
+            // raises from server-side data. Asked of the prompt itself, so a subclass
+            // that supplies defaults (overriding missingRequiredArgument()) still works.
+            $missing = $prompt->missingRequiredArgument($arguments);
+            if ($missing !== null) {
+                throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, null, [
+                    'prompt' => $name,
+                    'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
+                    'validation_message' => sprintf('Argument "%s" is required.', $missing),
+                ]);
             }
 
             // Build the messages with the provided arguments
@@ -123,13 +121,13 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
         } catch (ErrorException $exception) {
             // Raised by the container or the prompt, not composed here: only its code
             // reaches the client.
-            $this->logCalledCodeFailure('warning', 'Prompt raised a protocol error', ['prompt' => $name], $exception);
+            $this->logCalledCodeProtocolError('warning', 'Prompt raised a protocol error', ['prompt' => $name], $exception);
             throw $this->sanitizeCalledCodeError($exception, ['prompt' => $name]);
         } catch (ValidationException $exception) {
             // From the container, the prompt's hooks, or its message building (e.g. a
             // model built from server-side data): still the request being rejected, but
             // its message may carry an internal value, so it is withheld and logged.
-            $this->logCalledCodeFailure('warning', 'Prompt rejected the request', ['prompt' => $name], $exception);
+            $this->logCalledCodeFailure('info', 'Prompt rejected the request', ['prompt' => $name], $exception);
             throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['prompt' => $name]);
         }
     }
