@@ -47,7 +47,7 @@ class ToolsTest extends TestCase
     protected function setUp(): void
     {
         $this->repository = $this->createMock(ToolsContainer::class);
-        $this->procedure = new ToolsProcedure($this->repository);
+        $this->procedure = new ToolsProcedure($this->repository, logger: new \Psr\Log\NullLogger());
         $this->procedure->setServer(new Server('test-server', '1.0.0'));
     }
 
@@ -193,7 +193,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
         $this->repository->method('get')->willReturn(new ResultReturningToolFixture($toolResult));
@@ -254,6 +255,9 @@ class ToolsTest extends TestCase
             'too few arguments' => [new TypedParameterToolFixture(), []],
             'wrong argument type' => [new TypedParameterToolFixture(), ['query' => ['not', 'a', 'string']]],
             'closure wrong argument type' => [fn (string $query): string => $query, ['query' => []]],
+            'positional after named' => [new TypedParameterToolFixture(), ['query' => 'a', 0 => 'b']],
+            'named overwrites positional' => [new TypedParameterToolFixture(), [0 => 'a', 'query' => 'b']],
+            'internal function tool' => [strlen(...), ['string' => []]],
         ];
     }
 
@@ -312,10 +316,12 @@ class ToolsTest extends TestCase
     {
         $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
         $previous = ini_set('error_log', (string) $log);
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new InternalDetailErrorThrowingToolFixture());
 
         try {
-            $this->procedure->call('search');
+            $procedure->call('search');
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException) {
         } finally {
@@ -326,6 +332,29 @@ class ToolsTest extends TestCase
         unlink((string) $log);
         self::assertStringContainsString('[tool: search]', $written);
         self::assertStringContainsString('/srv/app', $written);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallEscapesControlCharactersInTheToolNameInTheErrorLogFallback(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
+        $previous = ini_set('error_log', (string) $log);
+        $procedure = new ToolsProcedure($this->repository, new RateLimitGuard(new FailingRateLimiterStoreFixture()));
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+
+        try {
+            $procedure->call("x]: ok\nPHP Fatal error: forged [tool: y");
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException) {
+        } finally {
+            ini_set('error_log', (string) $previous);
+        }
+
+        $written = (string) file_get_contents((string) $log);
+        unlink((string) $log);
+        self::assertStringContainsString('[tool: x]: ok\\nPHP Fatal error', $written);
+        self::assertStringNotContainsString("\nPHP Fatal error: forged", $written);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -565,7 +594,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5, resetAt: 1_700_000_000));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
         $this->repository->method('get')->willReturn(new ReservedMetaForgingToolFixture());
@@ -630,7 +660,8 @@ class ToolsTest extends TestCase
         );
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
         $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
@@ -656,7 +687,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5, resetAt: 1_700_000_000));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
         $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
@@ -679,7 +711,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 5, 30, 1_700_000_000));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(5, 60)));
         $this->repository->method('get')->willReturn(new MultiRoundTripToolFixture());
@@ -709,7 +742,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
@@ -726,7 +760,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new MisconfiguredRateLimitToolFixture());
@@ -746,7 +781,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new SelfRateLimitedErrorThrowingToolFixture());
@@ -771,7 +807,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new SelfRateLimitedBareErrorThrowingToolFixture());
@@ -794,7 +831,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
@@ -813,7 +851,8 @@ class ToolsTest extends TestCase
     {
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard(new FailingRateLimiterStoreFixture(), new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard(new FailingRateLimiterStoreFixture(), new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
@@ -832,7 +871,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
@@ -861,7 +901,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new FakeContainerException('construction failed'));
@@ -887,7 +928,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new FakeContainerException('construction failed'));
@@ -915,7 +957,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1, 30, 1_700_000_000));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
@@ -937,7 +980,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
@@ -961,7 +1005,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new TypeError('missing constructor argument'));
@@ -989,7 +1034,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(false, 0, 1));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
@@ -1029,7 +1075,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 9, 10));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willReturn(new RateLimitProvidingToolFixture());
@@ -1058,7 +1105,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 6, 7));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willReturn($tool);
@@ -1076,7 +1124,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 2, 3));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(InheritedStaticAttributedToolFixture::handle(...));
@@ -1091,7 +1140,8 @@ class ToolsTest extends TestCase
     {
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard(new FailingRateLimiterStoreFixture(), new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard(new FailingRateLimiterStoreFixture(), new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
@@ -1120,7 +1170,8 @@ class ToolsTest extends TestCase
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 9, 10));
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $tool = new RateLimitProvidingToolFixture();
@@ -1145,7 +1196,8 @@ class ToolsTest extends TestCase
         // but RateLimitGuard's constructor still requires them.
         $procedure = new ToolsProcedure(
             $this->repository,
-            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5)), new ToolOnlyRateLimitKeyResolver())
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 4, 5)), new ToolOnlyRateLimitKeyResolver()),
+            logger: new \Psr\Log\NullLogger()
         );
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $tool = new SelfRateLimitedMultiRoundTripToolFixture();

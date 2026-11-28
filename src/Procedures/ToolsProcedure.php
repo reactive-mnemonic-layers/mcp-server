@@ -496,7 +496,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             } else {
                 // Without a logger, PHP's own error log still records the details, so
                 // a default setup does not lose them entirely.
-                error_log(sprintf('%s [tool: %s]: %s', $message, $tool, $exception));
+                // The tool name may be an unverified, client-supplied string (the
+                // unknown-tool path): control characters are escaped so it cannot
+                // forge separate log lines.
+                error_log(sprintf('%s [tool: %s]: %s', $message, addcslashes($tool, "\0..\37\177"), $exception));
             }
         } catch (\Throwable) {
             // Deliberately ignored, see above.
@@ -507,8 +510,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * Whether an \Error was raised by binding the client's arguments to the tool's
      * parameters at the call site -- as opposed to anywhere inside the tool itself.
      *
-     * Distinguished by where it surfaced: an unknown named parameter is raised in
-     * this file, on the invocation line; a too-few-arguments or wrong-argument-type
+     * Distinguished by where it surfaced: an unknown named parameter, a named/positional
+     * conflict, or an internal-function tool's argument error is raised in this file,
+     * on the invocation line; a too-few-arguments or wrong-argument-type
      * error is raised on entry to the tool, so its first stack frame is the call made
      * from this file AND its message names that very function. An error from deeper
      * inside the tool has a first frame in the tool's own code; one the tool throws
@@ -520,8 +524,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      */
     private function isArgumentBindingError(Error $error): bool
     {
+        // Raised in this very file: only the invocation line itself runs here, so this
+        // is PHP binding the arguments (an unknown named parameter, a named/positional
+        // conflict) or an internal-function tool (e.g. `strlen(...)`) rejecting them.
         if ($error->getFile() === __FILE__) {
-            return str_starts_with($error->getMessage(), 'Unknown named parameter ');
+            return true;
         }
 
         $frame = $error->getTrace()[0] ?? [];
