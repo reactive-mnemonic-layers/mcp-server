@@ -184,13 +184,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     }
                 }
 
-                // A container exception for a REGISTERED tool is not "not found" but a
-                // failure to build it -- e.g. PHP-DI or Symfony wrapping a constructor's
-                // database error: a logged server fault (INTERNAL_ERROR). has() is only
-                // asked for a non-"not found" container exception (or reused from the
-                // rate limiter above), so a plain miss with no limiter configured stays
-                // free of any extra container call.
-                if ($exception instanceof ContainerExceptionInterface) {
+                // A container exception, or a ValidationException (e.g. its constructor
+                // building a model from malformed stored data), for a REGISTERED tool is
+                // not the client's fault but a failure to build the tool: a logged server
+                // fault (INTERNAL_ERROR). has() is asked for those, or reused from the
+                // rate limiter above -- except for a NotFoundExceptionInterface with no
+                // limiter configured: that plain miss stays free of any extra container
+                // call (the zero-overhead guarantee), so in that one configuration a
+                // registered tool's missing transitive dependency -- which PSR-11
+                // containers also report as NotFound -- reads as METHOD_NOT_FOUND.
+                if ($exception instanceof ContainerExceptionInterface || $exception instanceof ValidationException) {
                     $registered = $exception instanceof NotFoundExceptionInterface
                         ? ($toolExists ?? false)
                         : ($toolExists ??= $this->toolExistsSafely($name));
@@ -588,10 +591,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // instead (see logInternalError()).
             //
             // A tool that decides its own limit (SelfRateLimited/ProvideRateLimit)
-            // runs that code on the client's arguments and _meta, so a failure there
-            // is client-triggerable and goes to a configured logger only; a store or
-            // guard failure is a server fault and keeps the error_log() fallback.
-            if ($toolObject instanceof SelfRateLimited || $toolObject instanceof ProvideRateLimit) {
+            // runs that code on the client's arguments and _meta, so a failure RAISED
+            // THERE is client-triggerable and goes to a configured logger only; a store,
+            // key-resolver or guard failure -- even for such a tool, whose config the
+            // store then consumes -- is a server fault and keeps the error_log() fallback.
+            if ($this->raisedByToolRateLimitHook($exception, $toolObject)) {
                 $this->logToConfiguredLogger('error', 'Tool rate-limit check failed', $name, $exception);
             } else {
                 $this->logInternalError('Rate limit enforcement failed', $name, $exception);
@@ -682,6 +686,35 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->logInternalError('Tool schema could not be built', $name, $exception);
             throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
         }
+    }
+
+    /**
+     * Whether $exception was raised inside the tool's own rate-limit hook --
+     * SelfRateLimited::checkRateLimit() or ProvideRateLimit::getRateLimit() -- rather
+     * than by the store, key resolver or guard after (or around) it: true when that
+     * hook's frame is on the exception's stack.
+     *
+     * @param \Throwable $exception The failure raised during rate-limit enforcement.
+     * @param object|null $toolObject The resolved tool instance, if any.
+     *
+     * @return bool
+     */
+    private function raisedByToolRateLimitHook(\Throwable $exception, ?object $toolObject): bool
+    {
+        if (!($toolObject instanceof SelfRateLimited || $toolObject instanceof ProvideRateLimit)) {
+            return false;
+        }
+
+        foreach ($exception->getTrace() as $frame) {
+            if (in_array($frame['function'], ['checkRateLimit', 'getRateLimit'], true)
+                && isset($frame['class'])
+                && $toolObject instanceof $frame['class']
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

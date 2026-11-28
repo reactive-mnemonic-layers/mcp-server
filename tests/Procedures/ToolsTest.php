@@ -1034,6 +1034,71 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallKeepsTheErrorLogFallbackForAStoreOutageUnderAProvideRateLimitTool(): void
+    {
+        // The tool only supplies its config; the STORE then fails -- a server fault.
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository, new RateLimitGuard(new FailingRateLimiterStoreFixture()));
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new RateLimitProvidingToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertStringContainsString('Rate limit enforcement failed', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallLogsAProvideRateLimitHookFailureToTheConfiguredLoggerOnly(): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 2)))
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new FailingRateLimitProvidingToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException) {
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertSame('', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsARegisteredToolsConstructorValidationFailureAsALoggedInternalError(): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('has')->willReturn(true);
+        $this->repository->method('get')->willThrowException(new ValidationException('Invalid URI "http://10.0.3.7/internal"'));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertStringContainsString('10.0.3.7', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallReportsAFailureBuildingTheToolsSchemaAsAnInternalError(): void
     {
         $logger = new RecordingLoggerFixture();
@@ -2136,6 +2201,19 @@ class InvalidSchemaBuildingToolFixture implements SchemaAwareClass
     public static function getOutputSchema(): array
     {
         return [];
+    }
+}
+
+class FailingRateLimitProvidingToolFixture implements ProvideRateLimit
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function getRateLimit(RateLimitContext $context): ?RateLimitConfig
+    {
+        throw new RuntimeException('unknown tenant in _meta');
     }
 }
 
