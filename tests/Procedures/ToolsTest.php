@@ -778,8 +778,9 @@ class ToolsTest extends TestCase
         [$log, $previous] = $this->captureErrorLog();
         $procedure = new ToolsProcedure($this->repository);
         $procedure->setServer(new Server('test-server', '1.0.0'));
-        // A PHP \Error from a hook (outside the tool body) keeps the fallback.
-        $this->repository->method('get')->willReturn(new ErrorRaisingMetaToolFixture(
+        // A PHP \Error while resolving a REGISTERED tool keeps the fallback.
+        $this->repository->method('has')->willReturn(true);
+        $this->repository->method('get')->willThrowException(new \Error(
             'App\\Internal\\Billing\\InvoiceService::charge() failed in /srv/app/src/Tools/ChargeTool.php'
         ));
 
@@ -823,7 +824,8 @@ class ToolsTest extends TestCase
         [$log, $previous] = $this->captureErrorLog();
         $procedure = new ToolsProcedure($this->repository);
         $procedure->setServer(new Server('test-server', '1.0.0'));
-        $this->repository->method('get')->willReturn(new ErrorRaisingMetaToolFixture("bad query: x\nPHP Fatal error: forged; literal \\n here"));
+        $this->repository->method('has')->willReturn(true);
+        $this->repository->method('get')->willThrowException(new \Error("bad query: x\nPHP Fatal error: forged; literal \\n here"));
 
         try {
             $procedure->call('search');
@@ -1188,10 +1190,11 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallTreatsAnErrorExceptionFromADependencyOfTheToolsOwnCheckAsALimiterFailure(): void
+    public function testCallTreatsAnErrorExceptionFromADependencyOfTheToolsOwnCheckAsTheToolsCode(): void
     {
-        // The SelfRateLimited tool's own quota client throws ErrorException(-32602):
-        // an outage, not the tool's chosen INVALID_PARAMS.
+        // Raised under the tool's own checkRateLimit() -- here by its quota client --
+        // so it is the tool's code: sanitized to its code, logged to a configured logger
+        // only (it runs on client input), never to the error_log() fallback.
         [$log, $previous] = $this->captureErrorLog();
         $procedure = new ToolsProcedure(
             $this->repository,
@@ -1204,12 +1207,66 @@ class ToolsTest extends TestCase
             $procedure->call('search');
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertSame('', $this->readAndRemove($log));
+    }
+
+    public static function hookPhpErrorProvider(): array
+    {
+        return [
+            'PHP \\Error from a hook after resolution' => [false],
+            'PHP \\Error for an unregistered name' => [true],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('hookPhpErrorProvider')]
+    public function testCallNeverWritesAClientTriggerablePhpErrorToTheErrorLogFallback(bool $fromResolution): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        if ($fromResolution) {
+            $this->repository->method('get')->willThrowException(new \Error('Class "" not found'));
+        } else {
+            $this->repository->method('get')->willReturn(new ErrorRaisingMetaToolFixture('crafted state broke a typed property'));
+        }
+
+        try {
+            $procedure->call('made-up');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
             self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
         } finally {
             ini_set('error_log', $previous);
         }
 
-        self::assertStringContainsString('Rate limit enforcement failed', $this->readAndRemove($log));
+        self::assertSame('', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallKeepsTheRetryHintsOfARateLimitedErrorBuiltByAnotherClass(): void
+    {
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 2))),
+            new \Psr\Log\NullLogger()
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new HelperClassRateLimitedToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+            self::assertSame(['tool' => 'search', 'retryAfterSeconds' => 5], $exception->toError()->data());
+        }
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -2558,6 +2615,28 @@ class ToolExecutionExceptionThrowingStoreFixture implements \Alcedo\Rml\McpServe
     public function peek(string $key, RateLimitConfig $config): RateLimitStatus
     {
         throw new ToolExecutionException('redis cache-01.internal timeout');
+    }
+}
+
+class RateLimitErrorsFixture
+{
+    public static function exceeded(int $retryAfter): ErrorException
+    {
+        // Empty message: sanitizing must not depend on toError(), which rejects it.
+        return new ErrorException('', McpErrorCodes::RATE_LIMITED->value, null, ['retryAfterSeconds' => $retryAfter]);
+    }
+}
+
+class HelperClassRateLimitedToolFixture implements SelfRateLimited
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        throw RateLimitErrorsFixture::exceeded(5);
     }
 }
 

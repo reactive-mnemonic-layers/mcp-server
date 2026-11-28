@@ -75,15 +75,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                                     tool code running on client input -- any
      *                                     Exception or PHP \Error from a tool body, any
      *                                     Exception from its hooks or contract methods,
-     *                                     anything its own rate-limit check throws itself, an
+     *                                     anything raised under its own rate-limit check, an
      *                                     unregistered tool name, an argument binding
      *                                     error, a result breaking its output schema -- is
      *                                     not recorded anywhere, so that no client can
      *                                     flood a log. Only failures no client can trigger
      *                                     at will fall back to PHP's error_log(): a PHP
-     *                                     \Error outside the tool body, a rate-limit
-     *                                     store/resolver/guard failure (including one
-     *                                     raised by a dependency of the tool's own check),
+     *                                     \Error while resolving a registered tool, a
+     *                                     rate-limit store/resolver/guard failure,
      *                                     a registered tool that cannot be built (except
      *                                     by a container-chosen ErrorException), and a
      *                                     tool schema that cannot be built.
@@ -143,6 +142,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     ): Result {
         $meta = $this->getServer()->meta();
         $resolved = false;
+        $toolExists = null;
         try {
             try {
                 $tool = $this->toolsContainer->get($name);
@@ -178,7 +178,6 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // $exception (the real resolution failure) with itself, nor skip
                 // enforceRateLimit() outright; it just falls back to the same
                 // conservative "unverified" treatment a non-conforming get() already gets.
-                $toolExists = null;
                 if ($this->rateLimitGuard !== null) {
                     $toolExists = $this->toolExistsSafely($name);
 
@@ -387,9 +386,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // The raw \Error message/code are deliberately NOT echoed into the
             // client-visible data: they are written for developers and routinely carry
             // internal class/method names, argument types and file paths. They are
-            // recorded through the logger instead -- the same treatment
-            // enforceRateLimit() gives a limiter failure.
-            $this->logInternalError('Tool call failed with an internal error', $name, $exception);
+            // recorded through the logger instead. With the error_log() fallback only
+            // for a REGISTERED tool's resolution or this package's own processing; one
+            // raised after resolution (a hook, which receives client input) or for a
+            // made-up name is client-triggerable, so it goes to a configured logger only.
+            if ($resolved || !($toolExists ??= $this->toolExistsSafely($name))) {
+                $this->logToConfiguredLogger('error', 'Tool call failed with an internal error', $name, $exception);
+            } else {
+                $this->logInternalError('Tool call failed with an internal error', $name, $exception);
+            }
             throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
             ]);
@@ -456,7 +461,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // A tool signalling its own rate limit keeps the retry hints a client
                 // relies on -- the same fields this package's own denial carries,
                 // and only as integers, so nothing else can ride along.
-                $original = $exception->toError()->data();
+                // Read directly: toError() would itself throw for a server-range code
+                // with an empty message, escaping call()'s handler.
+                $original = (new \ReflectionProperty(ErrorException::class, 'data'))->getValue($exception);
                 foreach (['limit', 'retryAfterSeconds', 'resetAt'] as $field) {
                     if (is_array($original) && is_int($original[$field] ?? null)) {
                         $data[$field] = $original[$field];
@@ -743,9 +750,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     /**
      * Whether $exception was raised inside the tool's own rate-limit hook --
      * SelfRateLimited::checkRateLimit() or ProvideRateLimit::getRateLimit() -- rather
-     * than by the store, key resolver or guard after (or around) it, or by a
-     * dependency the hook itself calls: true only when the code that raised it (past
-     * any exception factory) belongs to the tool's own class.
+     * than by the store, key resolver or guard after (or around) it: true when that
+     * hook is on the exception's stack, at any depth.
      *
      * @param \Throwable $exception The failure raised during rate-limit enforcement.
      * @param object|null $toolObject The resolved tool instance, if any.
@@ -758,19 +764,22 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             return false;
         }
 
-        // The first frame outside the exception classes (skipping factories such as
-        // ErrorException::fromErrorCode()) decides: the tool's own code -- its
-        // checkRateLimit()/getRateLimit() or a helper of its own -- means the tool chose
-        // this error; anything else (its Redis or RPC quota store, the guard, the
-        // package's store or key resolver) is that dependency's failure, handled as a
-        // limiter failure.
-        $frames = array_filter(
-            $exception->getTrace(),
-            static fn (array $frame): bool => !is_a($frame['class'] ?? '', \Throwable::class, true)
-        );
-        $class = (reset($frames) ?: [])['class'] ?? null;
+        // Anything raised while the tool's own checkRateLimit()/getRateLimit() is on the
+        // stack -- directly, via a factory or helper, or by a dependency the hook calls
+        // (its own quota store) -- is the TOOL's code running on the client's input:
+        // which class built the exception cannot reliably tell a helper from a
+        // dependency, so the tool owns all of it. Only failures with no such frame (the
+        // guard, the package's store or key resolver) are limiter failures.
+        foreach ($exception->getTrace() as $frame) {
+            if (in_array($frame['function'], ['checkRateLimit', 'getRateLimit'], true)
+                && isset($frame['class'])
+                && $toolObject instanceof $frame['class']
+            ) {
+                return true;
+            }
+        }
 
-        return $class !== null && $toolObject instanceof $class;
+        return false;
     }
 
     /**
