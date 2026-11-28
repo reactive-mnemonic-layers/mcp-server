@@ -1049,6 +1049,7 @@ class ToolsTest extends TestCase
             self::assertSame(['tool' => 'search'], $exception->toError()->data());
         }
         self::assertSame('Tool schema could not be built', (string) $logger->records[0][1]);
+        self::assertSame('error', $logger->records[0][0]);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1170,7 +1171,7 @@ class ToolsTest extends TestCase
         return [
             'standard JSON-RPC code' => [ErrorCodes::METHOD_NOT_FOUND->value, ErrorCodes::METHOD_NOT_FOUND->value, 'Method not found'],
             'implementation-defined server code' => [-32050, -32050, 'Server error'],
-            'MCP code' => [McpErrorCodes::RATE_LIMITED->value, McpErrorCodes::RATE_LIMITED->value, 'Server error'],
+            'MCP code' => [McpErrorCodes::RATE_LIMITED->value, McpErrorCodes::RATE_LIMITED->value, 'Rate limit exceeded for tool "search"'],
             'arbitrary code' => [500, ErrorCodes::INTERNAL_ERROR->value, 'Internal error'],
         ];
     }

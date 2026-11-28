@@ -418,7 +418,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
 
             return new DeliberateErrorException(
-                ErrorCodes::CUSTOM_SERVER_ERROR->message(),
+                $exception->getCode() === McpErrorCodes::RATE_LIMITED->value
+                    ? sprintf('Rate limit exceeded for tool "%s"', $tool)
+                    : ErrorCodes::CUSTOM_SERVER_ERROR->message(),
                 $exception->getCode(),
                 $exception,
                 $data
@@ -675,7 +677,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         try {
             return call_user_func([get_class($tool), $getter]);
         } catch (ValidationException $exception) {
-            $this->logToConfiguredLogger('error', 'Tool schema could not be built', $name, $exception);
+            // Static getters with no client input: a pure server fault, so it keeps the
+            // error_log() fallback.
+            $this->logInternalError('Tool schema could not be built', $name, $exception);
             throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
         }
     }
