@@ -213,10 +213,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     throw $bindingError;
                 }
 
-                // Logged at warning, not error: usually a client mistake, but it can also
-                // be a server-side mismatch (e.g. a declared input schema that no longer
-                // matches the tool's signature), which operators need to be able to see.
-                $this->logInternalError('Tool arguments did not bind to its parameters', $name, $bindingError, 'warning');
+                // Usually a client mistake, but it can also be a server-side mismatch (e.g.
+                // a declared input schema that no longer matches the tool's signature),
+                // so it goes to a configured logger at info level -- never to the
+                // error_log() fallback, which any client could otherwise flood.
+                $this->logger?->info('Tool arguments did not bind to its parameters', ['tool' => $name, 'exception' => $bindingError]);
                 throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $bindingError, [
                     'tool' => $name,
                     'validation_message' => "The arguments do not match the tool's parameters",
@@ -487,17 +488,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param string $message A short, client-independent description.
      * @param string $tool The tool being called.
      * @param \Throwable $exception The original failure, logged with its trace.
-     * @param string $level The PSR-3 log level.
      *
      * @return void
      */
-    private function logInternalError(string $message, string $tool, \Throwable $exception, string $level = 'error'): void
+    private function logInternalError(string $message, string $tool, \Throwable $exception): void
     {
         // Best-effort: a failing logger must never change which error the client gets
         // (nor mask a resolution failure on the unknown-tool path).
         try {
             if ($this->logger !== null) {
-                $this->logger->log($level, $message, ['tool' => $tool, 'exception' => $exception]);
+                $this->logger->error($message, ['tool' => $tool, 'exception' => $exception]);
             } else {
                 // Without a logger, PHP's own error log still records the details, so
                 // a default setup does not lose them entirely. The whole entry is
@@ -506,7 +506,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // unknown-tool path) and an exception message may embed client input,
                 // and neither may forge separate log lines.
                 error_log(addcslashes(
-                    sprintf('%s: %s [tool: %s]: %s', strtoupper($level), $message, $tool, $exception),
+                    sprintf('%s [tool: %s]: %s', $message, $tool, $exception),
                     "\0..\37\177\\"
                 ));
             }
@@ -536,11 +536,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         // Raised in this very file: only the invocation line itself runs here, so this
         // is PHP binding the arguments (an unknown named parameter, a named/positional
         // conflict) or an internal-function tool (e.g. `strlen(...)`) rejecting their
-        // count or type. Any other \Error an internal function raises (a ValueError, a
-        // DivisionByZeroError, an extension error) is not a binding error.
+        // count, type or value (an argument TypeError/ValueError). Any other \Error an
+        // internal function raises (a DivisionByZeroError, an extension error) is not.
         if ($error->getFile() === __FILE__) {
             return $error instanceof \ArgumentCountError
-                || ($error instanceof \TypeError && str_contains($error->getMessage(), '(): Argument #'))
+                || (($error instanceof \TypeError || $error instanceof \ValueError)
+                    && str_contains($error->getMessage(), '(): Argument #'))
                 || (get_class($error) === Error::class && (
                     str_starts_with($error->getMessage(), 'Unknown named parameter ')
                     || str_starts_with($error->getMessage(), 'Named parameter ')

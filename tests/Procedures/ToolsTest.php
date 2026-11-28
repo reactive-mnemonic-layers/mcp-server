@@ -258,6 +258,7 @@ class ToolsTest extends TestCase
             'positional after named' => [new TypedParameterToolFixture(), ['query' => 'a', 0 => 'b']],
             'named overwrites positional' => [new TypedParameterToolFixture(), [0 => 'a', 'query' => 'b']],
             'internal function tool' => [strlen(...), ['string' => []]],
+            'internal function argument value' => [str_repeat(...), ['string' => 'x', 'times' => -1]],
         ];
     }
 
@@ -281,13 +282,12 @@ class ToolsTest extends TestCase
             );
         }
         self::assertCount(1, $logger->records);
-        self::assertSame('warning', $logger->records[0][0]);
+        self::assertSame('info', $logger->records[0][0]);
     }
 
     public static function internalFunctionFaultProvider(): array
     {
         return [
-            'ValueError' => [str_repeat(...), ['string' => 'x', 'times' => -1]],
             'DivisionByZeroError' => [intdiv(...), ['num1' => 1, 'num2' => 0]],
         ];
     }
@@ -407,6 +407,29 @@ class ToolsTest extends TestCase
         self::assertSame(1, substr_count(rtrim($written, "\n"), "\n") + 1);
         self::assertStringContainsString('bad query: x\\nPHP Fatal error: forged', $written);
         self::assertStringContainsString('literal \\\\n here', $written);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallNeverWritesABindingErrorToTheErrorLogFallback(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
+        $previous = ini_set('error_log', (string) $log);
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new TypedParameterToolFixture());
+
+        try {
+            $procedure->call('search', ['q' => 'x']);
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+        } finally {
+            ini_set('error_log', (string) $previous);
+        }
+
+        $written = (string) file_get_contents((string) $log);
+        unlink((string) $log);
+        self::assertSame('', $written);
     }
 
     #[AllowMockObjectsWithoutExpectations]
