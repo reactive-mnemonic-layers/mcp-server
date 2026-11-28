@@ -8,10 +8,13 @@ namespace Alcedo\Rml\McpServer\Exception;
  * `isError: true`, so the model can see it and react, as MCP recommends for tool
  * execution errors.
  *
- * Any other exception a tool -- its body, its hooks or contract methods, or one
- * of its dependencies -- throws (this package's ErrorException and
- * ValidationException included) is reported to the client only as a generic
- * error, with the original logged server-side --
+ * No other exception's message ever reaches the client. What the client gets
+ * instead depends on where and what was thrown: from the tool body, a generic
+ * `isError: true` result; from a hook, contract method, rate-limit check or the
+ * tool's construction, an ErrorException keeps only its code, a
+ * ValidationException becomes a bare INVALID_PARAMS (or INTERNAL_ERROR when the
+ * server is at fault), and anything else a generic result or INTERNAL_ERROR. The
+ * original is logged server-side --
  * its message may carry infrastructure details (a DSN, a hostname, an internal
  * URL) that must not leave the server. Catch such failures in the tool and
  * rethrow them as a `ToolExecutionException` with a message written for the

@@ -84,7 +84,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                                     \Error outside the tool body, a rate-limit
      *                                     store/resolver/guard failure (including one
      *                                     raised by a dependency of the tool's own check),
-     *                                     a registered tool that cannot be built, and a
+     *                                     a registered tool that cannot be built (except
+     *                                     by a container-chosen ErrorException), and a
      *                                     tool schema that cannot be built.
      */
     public function __construct(
@@ -213,12 +214,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 }
 
                 // An ErrorException keeps the code the container (or the tool's
-                // construction) chose, sanitized as below -- but for a REGISTERED tool it
-                // is still a server fault, so it is logged with the error_log() fallback.
+                // construction) chose, sanitized below. It may well be deliberate (e.g.
+                // "tool disabled for your workspace"), which any client can trigger at
+                // will, so it goes to a configured logger only -- at error level for a
+                // registered tool, so a real construction failure stands out.
                 if ($exception instanceof ErrorException && !($exception instanceof DeliberateErrorException)
                     && ($toolExists ??= $this->toolExistsSafely($name))
                 ) {
-                    $this->logInternalError('Registered tool could not be built', $name, $exception);
+                    $this->logToConfiguredLogger('error', 'Registered tool could not be built', $name, $exception);
                     throw $this->sanitizedProtocolError($exception, $name);
                 }
 
@@ -620,8 +623,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // ErrorException is sanitized to its code there. An ErrorException from the
             // store, key resolver or guard is NOT the tool's chosen error: it is a
             // limiter failure like any other, handled below.
-            if ($exception instanceof ToolExecutionException
-                || ($exception instanceof ErrorException && $this->raisedByToolRateLimitHook($exception, $toolObject))
+            if (($exception instanceof ToolExecutionException || $exception instanceof ErrorException)
+                && $this->raisedByToolRateLimitHook($exception, $toolObject)
             ) {
                 throw $exception;
             }
@@ -741,8 +744,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * Whether $exception was raised inside the tool's own rate-limit hook --
      * SelfRateLimited::checkRateLimit() or ProvideRateLimit::getRateLimit() -- rather
      * than by the store, key resolver or guard after (or around) it, or by a
-     * dependency the hook itself calls: true only when it was thrown directly in that
-     * hook's own frame.
+     * dependency the hook itself calls: true only when the code that raised it (past
+     * any exception factory) belongs to the tool's own class.
      *
      * @param \Throwable $exception The failure raised during rate-limit enforcement.
      * @param object|null $toolObject The resolved tool instance, if any.
@@ -755,14 +758,19 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             return false;
         }
 
-        // Only the frame the exception was thrown IN: one thrown by something the hook
-        // calls (its own Redis or RPC quota store) is that dependency's outage, not the
-        // tool's chosen error, and is handled as a limiter failure.
-        $frame = $exception->getTrace()[0] ?? [];
+        // The first frame outside the exception classes (skipping factories such as
+        // ErrorException::fromErrorCode()) decides: the tool's own code -- its
+        // checkRateLimit()/getRateLimit() or a helper of its own -- means the tool chose
+        // this error; anything else (its Redis or RPC quota store, the guard, the
+        // package's store or key resolver) is that dependency's failure, handled as a
+        // limiter failure.
+        $frames = array_filter(
+            $exception->getTrace(),
+            static fn (array $frame): bool => !is_a($frame['class'] ?? '', \Throwable::class, true)
+        );
+        $class = (reset($frames) ?: [])['class'] ?? null;
 
-        return in_array($frame['function'] ?? null, ['checkRateLimit', 'getRateLimit'], true)
-            && isset($frame['class'])
-            && $toolObject instanceof $frame['class'];
+        return $class !== null && $toolObject instanceof $class;
     }
 
     /**
