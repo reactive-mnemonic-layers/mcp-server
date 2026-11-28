@@ -62,18 +62,19 @@ final class CompletionProcedure implements McpProcedure, McpPrimitive
      */
     public function complete(array $ref, array $argument, array $context = [], array $_meta = []): CompleteResult
     {
+        // This package's own validation of the CLIENT's `ref`, outside the provider's
+        // try below: its message describes that input, so it is shown.
         try {
-            // This package's own validation of the CLIENT's `ref`: its message describes
-            // that input, so it is shown.
-            try {
-                $reference = $this->resolveReference($ref);
-            } catch (ValidationException $exception) {
-                throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, [
-                    'ref' => $ref,
-                    'argument' => $argument,
-                    'validation_message' => $exception->getMessage(),
-                ]);
-            }
+            $reference = $this->resolveReference($ref);
+        } catch (ValidationException $exception) {
+            throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, [
+                'ref' => $ref,
+                'argument' => $argument,
+                'validation_message' => $exception->getMessage(),
+            ]);
+        }
+
+        try {
             $completion = $this->completionProvider->complete(
                 $reference,
                 (string) ($argument['name'] ?? ''),
@@ -89,8 +90,6 @@ final class CompletionProcedure implements McpProcedure, McpPrimitive
             }
 
             return new CompleteResult('complete', $values, $completion['total'] ?? null, $hasMore);
-        } catch (DeliberateErrorException $exception) {
-            throw $exception;
         } catch (ErrorException $exception) {
             // Raised by the provider, not composed here: only its code reaches the client.
             $this->logCalledCodeProtocolError('warning', 'Completion provider raised a protocol error', ['ref' => $ref], $exception);

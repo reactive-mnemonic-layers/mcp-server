@@ -8,6 +8,7 @@ use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
+use Alcedo\Rml\McpServer\Exception\MissingPromptArgumentException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -95,29 +96,22 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $prompt->setRequestState($requestState);
             $prompt->setMeta($_meta);
 
-            // This package's own check of the CLIENT's arguments, done here so its
-            // message is composed by this procedure and can be shown (it names only a
-            // declared argument). Prompt::buildPromptMessages() would raise the same, but
-            // as a ValidationException indistinguishable from one its message building
-            // raises from server-side data. Asked of the prompt itself, so a subclass
-            // that supplies defaults (overriding missingRequiredArgument()) still works.
-            $missing = $prompt->missingRequiredArgument($arguments);
-            if ($missing !== null) {
-                throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, null, [
-                    'prompt' => $name,
-                    'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
-                    'validation_message' => sprintf('Argument "%s" is required.', $missing),
-                ]);
-            }
-
             // Build the messages with the provided arguments
             $prompt->buildPromptMessages($arguments);
 
             $this->mergeProvidedMeta($meta, $prompt->getMeta());
 
             return new GetPromptResult('complete', $prompt->messages, $prompt->description, $meta);
-        } catch (DeliberateErrorException $exception) {
-            throw $exception;
+        } catch (MissingPromptArgumentException $exception) {
+            // The prompt's own check of the CLIENT's arguments: its message names only a
+            // declared argument, so it is shown. Raised from buildPromptMessages()
+            // itself, so a subclass that supplies defaults or builds its messages lazily
+            // keeps working exactly as before.
+            throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, [
+                'prompt' => $name,
+                'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
+                'validation_message' => $exception->getMessage(),
+            ]);
         } catch (ErrorException $exception) {
             // Raised by the container or the prompt, not composed here: only its code
             // reaches the client.

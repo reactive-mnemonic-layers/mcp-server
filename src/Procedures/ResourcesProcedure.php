@@ -10,6 +10,7 @@ use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
 use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -34,11 +35,6 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ReservedMetaTrait;
     use SanitizesCalledCodeErrorsTrait;
 
-    /**
-     * The MCP specification's "Resource not found" error code, which keeps its
-     * standard message when a container raises it.
-     */
-    private const int RESOURCE_NOT_FOUND_CODE = -32002;
 
     /**
      * Constructor method.
@@ -132,14 +128,12 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
 
             return new ReadResourceResult('complete', $contents, $meta);
-        } catch (DeliberateErrorException $exception) {
-            throw $exception;
         } catch (ErrorException $exception) {
             // Raised by the container (or one of its hooks), not composed here: only its
             // code reaches the client.
             // A not-found read is client-triggerable at will: info, not warning.
             $this->logCalledCodeProtocolError(
-                $exception->getCode() === self::RESOURCE_NOT_FOUND_CODE ? 'info' : 'warning',
+                $exception->getCode() === McpErrorCodes::RESOURCE_NOT_FOUND->value ? 'info' : 'warning',
                 'Resource container raised a protocol error',
                 ['uri' => $uri],
                 $exception
@@ -147,7 +141,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             throw $this->sanitizeCalledCodeError(
                 $exception,
                 ['uri' => $uri],
-                serverCodeMessages: [self::RESOURCE_NOT_FOUND_CODE => 'Resource not found']
+                serverCodeMessages: [McpErrorCodes::RESOURCE_NOT_FOUND->value => 'Resource not found']
             );
         } catch (ValidationException $exception) {
             // This package validates no client input here: the container rejected the

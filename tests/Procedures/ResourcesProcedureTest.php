@@ -223,10 +223,12 @@ class ResourcesProcedureTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testReadPassesAPackageComposedErrorThrough(): void
+    public function testReadSanitizesADeliberateErrorExceptionThrownByTheContainer(): void
     {
+        // Only errors this procedure composes are trusted; one a container constructs
+        // (even of the package's internal type) is sanitized like any other.
         $this->resourcesContainer->method('read')->willThrowException(
-            DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, null, ['uri' => 'file:///x', 'validation_message' => 'composed'])
+            DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, null, ['dsn' => 'mysql://app:pw@db'], 'db at 10.0.3.7 down')
         );
         $procedure = new ResourcesProcedure($this->resourcesContainer);
         $procedure->setServer(new Server('test-server', '1.0.0'));
@@ -235,7 +237,9 @@ class ResourcesProcedureTest extends TestCase
             $procedure->read('file:///x');
             self::fail('Expected an ErrorException to be thrown.');
         } catch (ErrorException $exception) {
-            self::assertSame('composed', $exception->toError()->data()['validation_message']);
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Invalid params', $exception->getMessage());
+            self::assertSame(['uri' => 'file:///x'], $exception->toError()->data());
         }
     }
 

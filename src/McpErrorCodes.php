@@ -32,4 +32,10 @@ enum McpErrorCodes: int
      * rate limit for the call has been exceeded.
      */
     case RATE_LIMITED = -32029;
+
+    /**
+     * The resource requested by "resources/read" does not exist, as recommended by
+     * the MCP specification.
+     */
+    case RESOURCE_NOT_FOUND = -32002;
 }

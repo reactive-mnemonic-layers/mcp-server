@@ -161,6 +161,23 @@ class PromptsProcedureTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testGetShowsTheMissingArgumentOfAPromptThatBuildsItsMessagesLazily(): void
+    {
+        $prompt = new LazyMessagesPromptFixture('summarize', arguments: [new PromptArgument('topic', required: true)]);
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Argument "topic" is required.', $exception->toError()->data()['validation_message']);
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testGetDoesNotRequireArgumentsOfAPromptWithNoMessagesYet(): void
     {
         // E.g. a multi-round-trip prompt whose messages come in a later round.
@@ -276,13 +293,17 @@ class PromptsProcedureTest extends TestCase
 
 class DefaultingPromptFixture extends Prompt
 {
-    public function missingRequiredArgument(array $arguments): ?string
-    {
-        return parent::missingRequiredArgument($arguments + ['tone' => 'neutral']);
-    }
-
     public function buildPromptMessages(array $arguments, ?\Alcedo\Rml\McpServer\Model\Annotations $annotations = null): void
     {
         parent::buildPromptMessages($arguments + ['tone' => 'neutral'], $annotations);
+    }
+}
+
+class LazyMessagesPromptFixture extends Prompt
+{
+    public function buildPromptMessages(array $arguments, ?\Alcedo\Rml\McpServer\Model\Annotations $annotations = null): void
+    {
+        $this->messages = [new PromptMessage(Role::User, 'Summarize {topic}')];
+        parent::buildPromptMessages($arguments, $annotations);
     }
 }
