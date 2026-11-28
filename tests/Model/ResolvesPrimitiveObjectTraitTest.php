@@ -35,9 +35,15 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
 
     public function testReturnsTheFirstElementOfACallablePair(): void
     {
-        $object = new stdClass();
+        $object = new ClosureBindableFixture();
 
-        self::assertSame($object, $this->subject()->resolve([$object, 'someMethod']));
+        self::assertSame($object, $this->subject()->resolve([$object, 'method']));
+    }
+
+    public function testReturnsNullForAnObjectPairThatIsNotRunAsATool(): void
+    {
+        // Not callable at all -- returned as content, so its object is not the tool.
+        self::assertNull($this->subject()->resolve([new stdClass(), 'someMethod']));
     }
 
     public function testReturnsNullForAPlainArray(): void
@@ -81,6 +87,26 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
         self::assertNull($this->subject()->resolve($closure));
     }
 
+    public function testReturnsNullForAnObjectPairNamingALifecycleMethod(): void
+    {
+        self::assertNull($this->subject()->resolve([new ClosureBindableFixture(), '__construct']));
+    }
+
+    public function testResolvesAnInvokePairToItsObject(): void
+    {
+        $object = new ScalarInvokableFixture();
+
+        self::assertSame($object, $this->subject()->resolve([$object, '__invoke']));
+    }
+
+    public function testResolvesALeadingBackslashClassPair(): void
+    {
+        self::assertSame(
+            ClosureBindableFixture::class,
+            $this->subject()->resolveClass(['\\' . ClosureBindableFixture::class, 'staticMethod'])
+        );
+    }
+
     public function testReturnsTheBoundInstanceOfAFirstClassCallable(): void
     {
         $object = new ClosureBindableFixture();
@@ -103,7 +129,6 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
     {
         return [
             'class-string pair' => [[ClosureBindableFixture::class, 'staticMethod']],
-            'Class::method string' => [ClosureBindableFixture::class . '::staticMethod'],
             'closure from a static method' => [Closure::fromCallable([ClosureBindableFixture::class, 'staticMethod'])],
             'first-class static callable' => [ClosureBindableFixture::staticMethod(...)],
         ];
@@ -124,10 +149,20 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
             'static closure literal' => [ClosureBindableFixture::makeStaticClosureLiteral()],
             'plain function' => [strlen(...)],
             'unknown class pair' => [['No\\Such\\Klass', 'run']],
+            'class pair reachable only via __callStatic' => [[CallStaticOnlyFixture::class, 'anything']],
+            'class pair naming an instance method' => [[ClosureBindableFixture::class, 'method']],
+            'abstract static method pair' => [[AbstractStaticFixture::class, 'run']],
+            'relative parent:: name' => [[ClosureBindableFixture::class, 'parent::method']],
+            'relative self class' => [['self', 'method']],
+            'list content that is not a class name' => [['Hello world', 'second item']],
+            'relative static class' => [['STATIC', 'call']],
+            'relative parent class' => [['parent', 'run']],
+            'non-string method name' => [[ClosureBindableFixture::class, 42]],
             'known class, no such method' => [[ClosureBindableFixture::class, 'noSuchMethod']],
             'data string containing ::' => ['See ' . ClosureBindableFixture::class . '::staticMethod for details'],
             'unknown class string' => ['No\\Such\\Klass::run'],
             'plain string' => ['strlen'],
+            'callable Class::method string' => [ClosureBindableFixture::class . '::staticMethod'],
             'scalar' => [42],
         ];
     }
@@ -141,6 +176,10 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
 
 class ClosureBindableFixture
 {
+    public function __construct()
+    {
+    }
+
     public function method(): string
     {
         return 'ok';
@@ -159,5 +198,26 @@ class ClosureBindableFixture
     public static function makeStaticClosureLiteral(): Closure
     {
         return static fn (): string => self::staticMethod();
+    }
+}
+
+class CallStaticOnlyFixture
+{
+    public static function __callStatic(string $name, array $arguments): string
+    {
+        return $name;
+    }
+}
+
+abstract class AbstractStaticFixture
+{
+    abstract public static function run(): string;
+}
+
+class ScalarInvokableFixture
+{
+    public function __invoke(): string
+    {
+        return 'ok';
     }
 }
