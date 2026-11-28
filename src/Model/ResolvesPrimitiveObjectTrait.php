@@ -46,7 +46,10 @@ trait ResolvesPrimitiveObjectTrait
      *
      * @param mixed $primitive The value resolved from the container.
      *
-     * @return object|null The primitive's object instance, or null when it is not an object.
+     * @return object|null The primitive's object instance, or null when it is not an object,
+     *                     is a closure literal or unbound closure, or is an
+     *                     `[$object, 'method']` pair the call path will not run (see
+     *                     {@see self::isInvokablePrimitive()}).
      */
     private function resolvePrimitiveObject(mixed $primitive): ?object
     {
@@ -133,7 +136,8 @@ trait ResolvesPrimitiveObjectTrait
      *
      * Never invoked: any string; an abstract method; a pair naming a magic method (`__call`,
      * `__callStatic`) or one resolvable only through it; and a relative name such as
-     * `[Child::class, 'parent::run']` (deprecated by PHP; use `[Base::class, 'run']`).
+     * `[Child::class, 'parent::run']` or `['static', 'run']` (deprecated by PHP; use
+     * `[Base::class, 'run']`).
      *
      * @param mixed $primitive The value resolved from the container.
      *
@@ -145,10 +149,16 @@ trait ResolvesPrimitiveObjectTrait
             return false;
         }
 
-        // A relative name ('parent::run') is rejected before is_callable(), which
-        // raises E_DEPRECATED for it -- an exception under a strict error handler.
-        if (is_array($primitive) && (!is_string($primitive[1] ?? null) || str_contains($primitive[1], '::'))) {
-            return false;
+        // Relative names -- 'parent::run' as the method, or 'self'/'static'/'parent' as
+        // the class -- are rejected before is_callable(), which raises E_DEPRECATED for
+        // them (an exception under a strict error handler).
+        if (is_array($primitive)) {
+            if (!is_string($primitive[1] ?? null) || str_contains($primitive[1], '::')) {
+                return false;
+            }
+            if (is_string($primitive[0] ?? null) && in_array(strtolower($primitive[0]), ['self', 'static', 'parent'], true)) {
+                return false;
+            }
         }
 
         if (!is_callable($primitive)) {
