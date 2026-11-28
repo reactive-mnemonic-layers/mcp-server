@@ -87,6 +87,26 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
         self::assertNull($this->subject()->resolve($closure));
     }
 
+    public function testReturnsNullForAnObjectPairNamingALifecycleMethod(): void
+    {
+        self::assertNull($this->subject()->resolve([new ClosureBindableFixture(), '__construct']));
+    }
+
+    public function testResolvesAnInvokePairToItsObject(): void
+    {
+        $object = new ScalarInvokableFixture();
+
+        self::assertSame($object, $this->subject()->resolve([$object, '__invoke']));
+    }
+
+    public function testResolvesALeadingBackslashClassPair(): void
+    {
+        self::assertSame(
+            ClosureBindableFixture::class,
+            $this->subject()->resolveClass(['\\' . ClosureBindableFixture::class, 'staticMethod'])
+        );
+    }
+
     public function testReturnsTheBoundInstanceOfAFirstClassCallable(): void
     {
         $object = new ClosureBindableFixture();
@@ -134,6 +154,7 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
             'abstract static method pair' => [[AbstractStaticFixture::class, 'run']],
             'relative parent:: name' => [[ClosureBindableFixture::class, 'parent::method']],
             'relative self class' => [['self', 'method']],
+            'list content that is not a class name' => [['Hello world', 'second item']],
             'relative static class' => [['STATIC', 'call']],
             'relative parent class' => [['parent', 'run']],
             'non-string method name' => [[ClosureBindableFixture::class, 42]],
@@ -155,6 +176,10 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
 
 class ClosureBindableFixture
 {
+    public function __construct()
+    {
+    }
+
     public function method(): string
     {
         return 'ok';
@@ -187,4 +212,12 @@ class CallStaticOnlyFixture
 abstract class AbstractStaticFixture
 {
     abstract public static function run(): string;
+}
+
+class ScalarInvokableFixture
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
 }

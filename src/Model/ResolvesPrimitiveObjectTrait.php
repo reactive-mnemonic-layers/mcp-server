@@ -113,7 +113,7 @@ trait ResolvesPrimitiveObjectTrait
         // anything else -- a string, a pair reachable only via __callStatic() -- is
         // returned as content, so it must not pick up a class's rate limit either.
         if (is_array($primitive) && is_string($primitive[0] ?? null) && $this->isInvokablePrimitive($primitive)) {
-            return $primitive[0];
+            return ltrim($primitive[0], '\\');
         }
 
         return null;
@@ -134,8 +134,10 @@ trait ResolvesPrimitiveObjectTrait
      * - a `[$object, 'method']` pair naming a declared public method;
      * - a `[ClassName::class, 'method']` pair naming a declared public STATIC method.
      *
-     * Never invoked: any string; an abstract method; a pair naming a magic method (`__call`,
-     * `__callStatic`) or one resolvable only through it; and a relative name such as
+     * Never invoked: any string; an abstract method; a pair naming a magic or lifecycle
+     * method other than `__invoke` (`__call`, `__callStatic`, `__construct`, `__set`,
+     * ...) or one resolvable only through `__call`/`__callStatic`; a class slot that is
+     * not a valid class name; and a relative name such as
      * `[Child::class, 'parent::run']` or `['static', 'run']` (deprecated by PHP; use
      * `[Base::class, 'run']`).
      *
@@ -156,7 +158,12 @@ trait ResolvesPrimitiveObjectTrait
             if (!is_string($primitive[1] ?? null) || str_contains($primitive[1], '::')) {
                 return false;
             }
-            if (is_string($primitive[0] ?? null) && in_array(strtolower($primitive[0]), ['self', 'static', 'parent'], true)) {
+            // A class slot that is not even a valid class name (e.g. list content such as
+            // ['Hello world', 'second item']) is content -- never handed to the autoloader.
+            if (is_string($primitive[0] ?? null) && (
+                in_array(strtolower($primitive[0]), ['self', 'static', 'parent'], true)
+                || preg_match('/^\\\\?[a-zA-Z_\\x80-\\xff][a-zA-Z0-9_\\x80-\\xff]*(\\\\[a-zA-Z_\\x80-\\xff][a-zA-Z0-9_\\x80-\\xff]*)*$/', $primitive[0]) !== 1
+            )) {
                 return false;
             }
         }
@@ -170,7 +177,10 @@ trait ResolvesPrimitiveObjectTrait
         }
 
         [$target, $name] = $primitive;
-        if (in_array(strtolower($name), ['__call', '__callstatic'], true)) {
+        // Every magic/lifecycle method (__call, __callStatic, __construct, __set,
+        // __destruct, __unserialize, ...) is content, never a tool entry point --
+        // except __invoke, which is how an invokable object is called anyway.
+        if (str_starts_with($name, '__') && strtolower($name) !== '__invoke') {
             return false;
         }
 
