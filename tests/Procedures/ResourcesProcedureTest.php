@@ -7,6 +7,7 @@ use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
 use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -146,6 +147,45 @@ class ResourcesProcedureTest extends TestCase
             self::fail('Expected an ErrorException to be thrown.');
         } catch (ErrorException $exception) {
             self::assertSame(-32602, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadDoesNotExposeAContainerValidationMessageButLogsIt(): void
+    {
+        $this->resourcesContainer->method('read')
+            ->willThrowException(new ValidationException('Invalid URI "http://10.0.3.7/internal/records"'));
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///report');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame(['uri' => 'file:///report'], $exception->toError()->data());
+            self::assertStringNotContainsString('10.0.3.7', json_encode($exception->toError()->jsonSerialize(), JSON_UNESCAPED_SLASHES) ?: '');
+        }
+        self::assertSame('warning', $logger->records[0][0]);
+        self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadSanitizesAContainerErrorExceptionToItsCode(): void
+    {
+        $this->resourcesContainer->method('read')
+            ->willThrowException(new ErrorException('db-primary.internal refused', -32000, null, ['dsn' => 'mysql://app@db']));
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///report');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32000, $exception->getCode());
+            self::assertSame('Server error', $exception->getMessage());
+            self::assertSame(['uri' => 'file:///report'], $exception->toError()->data());
         }
     }
 

@@ -3,6 +3,8 @@
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer;
@@ -138,6 +140,45 @@ class PromptsProcedureTest extends TestCase
             self::fail('Expected an ErrorException to be thrown.');
         } catch (ErrorException $exception) {
             self::assertSame(-32602, $exception->getCode());
+            // This package's own check of the client's arguments: its message is shown.
+            self::assertSame('Argument "topic" is required.', $exception->toError()->data()['validation_message']);
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetDoesNotExposeAContainerValidationMessageButLogsIt(): void
+    {
+        $this->promptsContainer->method('get')
+            ->willThrowException(new ValidationException('Invalid URI "http://10.0.3.7/internal"'));
+        $logger = new RecordingLogger();
+        $procedure = new PromptsProcedure($this->promptsContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame(['prompt' => 'summarize'], $exception->toError()->data());
+        }
+        self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetSanitizesAContainerErrorExceptionToItsCode(): void
+    {
+        $this->promptsContainer->method('get')
+            ->willThrowException(new ErrorException('upstream http://billing.internal down', -32601, null, ['url' => 'x']));
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32601, $exception->getCode());
+            self::assertSame('Method not found', $exception->getMessage());
+            self::assertSame(['prompt' => 'summarize'], $exception->toError()->data());
         }
     }
 

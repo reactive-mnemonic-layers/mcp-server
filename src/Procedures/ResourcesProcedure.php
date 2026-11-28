@@ -8,6 +8,7 @@ use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
 use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
@@ -18,6 +19,7 @@ use Alcedo\Rml\McpServer\Result\Resource\ListResourceResult;
 use Alcedo\Rml\McpServer\Result\Resource\ListResourceTemplatesResult;
 use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
 use Alcedo\Rml\McpServer\Result\Result;
+use Psr\Log\LoggerInterface;
 
 /**
  * MCP procedure group exposing the "resources/*" JSON-RPC methods: "resources/list"
@@ -30,13 +32,20 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ServerAwareTrait;
     use MultiRoundTripWiringTrait;
     use ReservedMetaTrait;
+    use SanitizesCalledCodeErrorsTrait;
 
     /**
      * Constructor method.
      *
      * @param ResourcesContainer $resourcesContainer The repository used to look up resources.
+     * @param LoggerInterface|null $logger Receives failures of the container whose details
+     *                                     are withheld from the client. Without one they are
+     *                                     not recorded (a client can trigger them at will).
      */
-    public function __construct(private readonly ResourcesContainer $resourcesContainer)
+    public function __construct(
+        private readonly ResourcesContainer $resourcesContainer,
+        private readonly ?LoggerInterface $logger = null
+    )
     {
         // ...
     }
@@ -117,11 +126,18 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
 
             return new ReadResourceResult('complete', $contents, $meta);
+        } catch (ErrorException $exception) {
+            // Raised by the container (or one of its hooks), not composed here: only its
+            // code reaches the client.
+            $this->logCalledCodeFailure('warning', 'Resource container raised a protocol error', ['uri' => $uri], $exception);
+            throw $this->sanitizeCalledCodeError($exception, ['uri' => $uri]);
         } catch (ValidationException $exception) {
-            throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
-                'uri' => $uri,
-                'validation_message' => $exception->getMessage(),
-            ]);
+            // This package validates no client input here: the container rejected the
+            // request (e.g. an unknown URI) or failed validating its own data (e.g. a
+            // model built from a stored, internal URI). Still INVALID_PARAMS, but its
+            // message may carry an internal value, so it is withheld and logged.
+            $this->logCalledCodeFailure('warning', 'Resource container rejected the request', ['uri' => $uri], $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['uri' => $uri]);
         }
     }
 
