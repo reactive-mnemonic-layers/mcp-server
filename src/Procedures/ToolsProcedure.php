@@ -9,6 +9,7 @@ use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
@@ -42,6 +43,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ResolvesPrimitiveObjectTrait;
     use MultiRoundTripWiringTrait;
     use ReservedMetaTrait;
+
+    /**
+     * The result content reported for a tool failure whose own message is withheld from
+     * the client (anything but a {@see ToolExecutionException} or a tool-thrown
+     * {@see ErrorException}).
+     */
+    public const string GENERIC_TOOL_ERROR_MESSAGE = 'The tool failed to complete the request.';
 
     /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
@@ -291,10 +299,24 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 'tool' => $name,
                 'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
             ]);
-        } catch (Exception $exception) {
+        } catch (ToolExecutionException $exception) {
+            // Explicitly client-facing: reported in the result (isError: true) so the
+            // model can see and react to it.
             return new Tool(
                 'complete',
                 [$this->prepareContent($exception->getMessage())],
+                isError: true,
+                meta: $meta
+            );
+        } catch (Exception $exception) {
+            // Any other exception -- often from the tool's dependencies (a database,
+            // cache or HTTP client) -- may carry infrastructure details in its message,
+            // so the client only learns that the tool failed; the original is logged.
+            $this->logInternalError('Tool call failed with an exception', $name, $exception);
+
+            return new Tool(
+                'complete',
+                [$this->prepareContent(self::GENERIC_TOOL_ERROR_MESSAGE)],
                 isError: true,
                 meta: $meta
             );

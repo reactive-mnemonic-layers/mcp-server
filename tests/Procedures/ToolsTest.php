@@ -11,6 +11,7 @@ use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
+use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
@@ -667,7 +668,7 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallReturnsAnErrorResultForAGenericException(): void
+    public function testCallReturnsAGenericErrorResultForAGenericException(): void
     {
         $this->repository->method('get')->willReturn(new GenericExceptionThrowingToolFixture());
 
@@ -676,9 +677,62 @@ class ToolsTest extends TestCase
         self::assertEquals([
             'resultType' => 'complete',
             '_meta' => $this->expectedServerMeta(),
-            'content' => [new TextContent('boom')],
+            'content' => [new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)],
             'isError' => true,
         ], $result->jsonSerialize());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotExposeAnExceptionsRawMessageButLogsIt(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new DatabaseFailureToolFixture());
+
+        $result = $procedure->call('search');
+
+        $payload = json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '';
+        self::assertStringNotContainsString('10.0.3.7', $payload);
+        self::assertStringNotContainsString('SQLSTATE', $payload);
+        self::assertTrue($result->jsonSerialize()['isError']);
+        self::assertCount(1, $logger->records);
+        self::assertSame('error', $logger->records[0][0]);
+        self::assertSame('search', $logger->records[0][2]['tool']);
+        self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReturnsAToolExecutionExceptionsMessageAsTheErrorResult(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new ClientFacingFailureToolFixture());
+
+        $result = $procedure->call('search');
+
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent('No results for that query; try a broader term.')],
+            'isError' => true,
+        ], $result->jsonSerialize());
+        self::assertSame([], $logger->records);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReturnsAGenericErrorResultForAPlainExceptionFromTheContainer(): void
+    {
+        // Not a ContainerExceptionInterface, so it reaches the catch-all branch.
+        $this->repository->method('get')->willThrowException(new RuntimeException('redis://:secret@cache:6379 unreachable'));
+
+        $result = $this->procedure->call('search');
+
+        self::assertEquals(
+            [new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)],
+            $result->jsonSerialize()['content']
+        );
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1501,6 +1555,22 @@ class ErrorThrowingToolFixture
     public function __invoke(): never
     {
         throw new TypeError('type error');
+    }
+}
+
+class DatabaseFailureToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new \PDOException("SQLSTATE[HY000] [1045] Access denied for user 'app'@'10.0.3.7' (using password: YES)");
+    }
+}
+
+class ClientFacingFailureToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new ToolExecutionException('No results for that query; try a broader term.');
     }
 }
 
