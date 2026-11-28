@@ -6,6 +6,8 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
@@ -186,6 +188,52 @@ class ResourcesProcedureTest extends TestCase
             self::assertSame(-32000, $exception->getCode());
             self::assertSame('Server error', $exception->getMessage());
             self::assertSame(['uri' => 'file:///report'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadKeepsTheResourceNotFoundMessageAndDoesNotLogARateLimitedDenial(): void
+    {
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->resourcesContainer->method('read')->willReturnOnConsecutiveCalls(
+            self::throwException(new ErrorException('no such row in db-primary', -32002)),
+            self::throwException(new ErrorException('over quota', -32029))
+        );
+
+        try {
+            $procedure->read('file:///missing');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32002, $exception->getCode());
+            self::assertSame('Resource not found', $exception->getMessage());
+        }
+        try {
+            $procedure->read('file:///report');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32029, $exception->getCode());
+        }
+
+        // Only the -32002 is logged; the RATE_LIMITED denial is expected traffic.
+        self::assertCount(1, $logger->records);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadPassesAPackageComposedErrorThrough(): void
+    {
+        $this->resourcesContainer->method('read')->willThrowException(
+            DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, null, ['uri' => 'file:///x', 'validation_message' => 'composed'])
+        );
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///x');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame('composed', $exception->toError()->data()['validation_message']);
         }
     }
 

@@ -146,6 +146,18 @@ class PromptsProcedureTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testGetDoesNotRequireArgumentsOfAPromptWithNoMessagesYet(): void
+    {
+        // E.g. a multi-round-trip prompt whose messages come in a later round.
+        $prompt = new Prompt('summarize', arguments: [new PromptArgument('topic', required: true)]);
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        self::assertInstanceOf(GetPromptResult::class, $procedure->get('summarize'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testGetDoesNotExposeAContainerValidationMessageButLogsIt(): void
     {
         $this->promptsContainer->method('get')

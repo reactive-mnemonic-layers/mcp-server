@@ -126,6 +126,8 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
 
             return new ReadResourceResult('complete', $contents, $meta);
+        } catch (DeliberateErrorException $exception) {
+            throw $exception;
         } catch (ErrorException $exception) {
             // Raised by the container (or one of its hooks), not composed here: only its
             // code reaches the client.

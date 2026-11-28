@@ -100,7 +100,9 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // declared argument). Prompt::buildPromptMessages() would raise the same, but
             // as a ValidationException indistinguishable from one its message building
             // raises from server-side data.
-            foreach ($prompt->arguments as $promptArgument) {
+            // Only for a prompt with messages, matching buildPromptMessages()'s own early
+            // return: one whose messages come in a later round is not rejected here.
+            foreach ($prompt->messages ? $prompt->arguments : [] as $promptArgument) {
                 if ($promptArgument->required && !array_key_exists($promptArgument->name, $arguments)) {
                     throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, null, [
                         'prompt' => $name,

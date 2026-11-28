@@ -18,6 +18,11 @@ use Alcedo\Rml\McpServer\McpErrorCodes;
 trait SanitizesCalledCodeErrorsTrait
 {
     /**
+     * The MCP specification's "Resource not found" error code.
+     */
+    private const int RESOURCE_NOT_FOUND_CODE = -32002;
+
+    /**
      * Rebuilds an ErrorException raised by called code so that only its code survives:
      * a standard JSON-RPC code keeps its meaning, and an implementation-defined
      * server-error code (-32000 to -32099, which includes every MCP-specific code such
@@ -52,9 +57,12 @@ trait SanitizesCalledCodeErrorsTrait
             }
 
             return new DeliberateErrorException(
-                $exception->getCode() === McpErrorCodes::RATE_LIMITED->value
-                    ? $rateLimitMessage
-                    : ErrorCodes::CUSTOM_SERVER_ERROR->message(),
+                match ($exception->getCode()) {
+                    McpErrorCodes::RATE_LIMITED->value => $rateLimitMessage,
+                    // The MCP spec's resource-not-found code keeps its standard message.
+                    self::RESOURCE_NOT_FOUND_CODE => 'Resource not found',
+                    default => ErrorCodes::CUSTOM_SERVER_ERROR->message(),
+                },
                 $exception->getCode(),
                 $exception,
                 $data
@@ -72,7 +80,8 @@ trait SanitizesCalledCodeErrorsTrait
     /**
      * Logs a failure of called code to the configured logger only -- never to PHP's
      * error_log(), since a client can trigger it at will -- and best-effort: a failing
-     * logger never changes the result the client gets.
+     * logger never changes the result the client gets. A RATE_LIMITED denial is not
+     * logged at all.
      *
      * @param string $level The PSR-3 log level.
      * @param string $message A short, client-independent description.
@@ -83,6 +92,12 @@ trait SanitizesCalledCodeErrorsTrait
      */
     private function logCalledCodeFailure(string $level, string $message, array $context, \Throwable $exception): void
     {
+        // A RATE_LIMITED denial is expected traffic, like this package's own denials,
+        // and is not logged (or any over-quota client could flood the log).
+        if ($exception instanceof ErrorException && $exception->getCode() === McpErrorCodes::RATE_LIMITED->value) {
+            return;
+        }
+
         try {
             $this->logger?->log($level, $message, $context + ['exception' => $exception]);
         } catch (\Throwable) {
