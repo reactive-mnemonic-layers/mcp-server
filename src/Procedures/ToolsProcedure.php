@@ -448,12 +448,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     /**
      * Whether a resolved tool value is code to run rather than content to return.
      *
-     * Deliberately narrower than {@see is_callable()}: a plain string is callable
-     * whenever it happens to name a PHP function, so static text content such as
-     * `'date'` or `'phpinfo'` would otherwise be executed -- with the client's
-     * arguments -- instead of returned. Only unambiguous callables are invoked: a
-     * `Closure`, an invokable object, an `[$objectOrClass, 'method']` array, and an
-     * explicit `'Class::method'` string. Any other string is content.
+     * Deliberately narrower than {@see is_callable()}: a string is NEVER invoked. A
+     * string is callable whenever it happens to name a PHP function or a
+     * `Class::method` (including any name a `__callStatic()` class accepts), so
+     * static text content such as `'phpinfo'` or `'DB::statement'` would otherwise be
+     * executed -- with the client's arguments -- instead of returned. Only a
+     * `Closure`, an invokable object, or an `[$objectOrClass, 'method']` array is
+     * invoked; a container that wants a function or static method run returns it as
+     * a first-class callable (`search(...)`, `Tool::run(...)`) or an array pair.
      *
      * @param mixed $tool The value resolved from the tools container.
      *
@@ -461,11 +463,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      */
     private function isInvokableTool(mixed $tool): bool
     {
-        if (is_string($tool) && !str_contains($tool, '::')) {
-            return false;
-        }
-
-        return is_callable($tool);
+        return !is_string($tool) && is_callable($tool);
     }
 
     /**

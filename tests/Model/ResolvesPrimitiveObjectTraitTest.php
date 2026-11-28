@@ -103,7 +103,6 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
     {
         return [
             'class-string pair' => [[ClosureBindableFixture::class, 'staticMethod']],
-            'Class::method string' => [ClosureBindableFixture::class . '::staticMethod'],
             'closure from a static method' => [Closure::fromCallable([ClosureBindableFixture::class, 'staticMethod'])],
             'first-class static callable' => [ClosureBindableFixture::staticMethod(...)],
         ];
@@ -128,6 +127,7 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
             'data string containing ::' => ['See ' . ClosureBindableFixture::class . '::staticMethod for details'],
             'unknown class string' => ['No\\Such\\Klass::run'],
             'plain string' => ['strlen'],
+            'callable Class::method string' => [ClosureBindableFixture::class . '::staticMethod'],
             'scalar' => [42],
         ];
     }

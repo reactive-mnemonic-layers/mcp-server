@@ -78,7 +78,7 @@ trait ResolvesPrimitiveObjectTrait
     /**
      * Resolves the class behind a STATIC callable primitive, which has no instance for
      * {@see self::resolvePrimitiveObject()} to return: a `[ToolClass::class, 'method']`
-     * pair, a `'ToolClass::method'` string, or a closure made from a static method
+     * pair, or a closure made from a static method
      * (`Closure::fromCallable([ToolClass::class, 'method'])` / `ToolClass::method(...)`).
      * Only class-level metadata (e.g. a {@see \Alcedo\Rml\McpServer\Attribute\RateLimit}
      * attribute) can be read from it -- instance contracts never apply without an
@@ -103,17 +103,14 @@ trait ResolvesPrimitiveObjectTrait
             return ($reflection->getClosureCalledClass() ?? $reflection->getClosureScopeClass())?->getName();
         }
 
-        // Only a genuine callable: a plain data value that merely contains '::', or an
-        // array that happens to start with a class name, is not a static tool.
-        if (!is_callable($primitive)) {
+        // Only a genuine callable array: one that merely starts with a class name is
+        // data, not a static tool. A string is never a tool (it is always returned as
+        // content -- see ToolsProcedure::isInvokableTool()), so it has no class either.
+        if (!is_array($primitive) || !is_callable($primitive)) {
             return null;
         }
 
-        if (is_string($primitive) && str_contains($primitive, '::')) {
-            $primitive = explode('::', $primitive, 2);
-        }
-
-        if (is_array($primitive) && is_string($primitive[0] ?? null) && class_exists($primitive[0])) {
+        if (is_string($primitive[0] ?? null) && class_exists($primitive[0])) {
             return $primitive[0];
         }
 

@@ -158,7 +158,7 @@ class ToolsTest extends TestCase
             'invokable object' => [new ScalarReturningToolFixture()],
             'instance method pair' => [[new InvokableMethodsToolFixture(), 'instanceRun']],
             'static method pair' => [[InvokableMethodsToolFixture::class, 'staticRun']],
-            'Class::method string' => [InvokableMethodsToolFixture::class . '::staticRun'],
+            'first-class static callable' => [InvokableMethodsToolFixture::staticRun(...)],
         ];
     }
 
@@ -175,14 +175,26 @@ class ToolsTest extends TestCase
         self::assertNotSame(InvokableMethodsToolFixture::class . '::staticRun', $text);
     }
 
-    #[AllowMockObjectsWithoutExpectations]
-    public function testCallReturnsANonCallableClassMethodStringAsContent(): void
+    public static function classMethodStringProvider(): array
     {
-        $this->repository->method('get')->willReturn('See App\\Docs::usage for details');
+        return [
+            'callable Class::method' => [InvokableMethodsToolFixture::class . '::staticRun'],
+            '__callStatic name' => [CallStaticToolFixture::class . '::statement'],
+            'not callable' => ['See App\\Docs::usage for details'],
+        ];
+    }
 
-        $result = $this->procedure->call('search');
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('classMethodStringProvider')]
+    public function testCallReturnsAClassMethodShapedStringAsContentEvenWhenCallable(string $value): void
+    {
+        CallStaticToolFixture::$called = false;
+        $this->repository->method('get')->willReturn($value);
 
-        self::assertEquals([new TextContent('See App\\Docs::usage for details')], $result->jsonSerialize()['content']);
+        $result = $this->procedure->call('search', ['q' => 'DROP TABLE users']);
+
+        self::assertEquals([new TextContent($value)], $result->jsonSerialize()['content']);
+        self::assertFalse(CallStaticToolFixture::$called);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -929,7 +941,6 @@ class ToolsTest extends TestCase
     {
         return [
             'class-string pair' => [[StaticAttributedToolFixture::class, 'handle']],
-            'Class::method string' => [StaticAttributedToolFixture::class . '::handle'],
             'closure from a static method' => [Closure::fromCallable([StaticAttributedToolFixture::class, 'handle'])],
         ];
     }
@@ -1373,5 +1384,17 @@ class InvokableMethodsToolFixture
     public static function staticRun(string $q): string
     {
         return 'static:' . $q;
+    }
+}
+
+class CallStaticToolFixture
+{
+    public static bool $called = false;
+
+    public static function __callStatic(string $name, array $arguments): string
+    {
+        self::$called = true;
+
+        return $name;
     }
 }
