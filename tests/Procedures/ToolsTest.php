@@ -241,11 +241,54 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             $error = $exception->toError();
             self::assertSame(['tool' => 'search'], $error->data());
-            self::assertStringNotContainsString('/srv/app', json_encode($error->jsonSerialize()) ?: '');
-            self::assertStringNotContainsString('InvoiceService', $exception->getMessage());
-            self::assertInstanceOf(TypeError::class, $exception->getPrevious());
-            self::assertStringContainsString('/srv/app', $exception->getPrevious()->getMessage());
+            $payload = json_encode($error->jsonSerialize(), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '';
+            self::assertStringNotContainsString('/srv/app', $payload);
+            self::assertStringNotContainsString('InvoiceService', $payload);
         }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallLogsAPhpErrorsDetailsServerSide(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new InternalDetailErrorThrowingToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException) {
+        }
+
+        self::assertCount(1, $logger->records);
+        [$level, , $context] = $logger->records[0];
+        self::assertSame('error', $level);
+        self::assertSame('search', $context['tool']);
+        self::assertInstanceOf(TypeError::class, $context['exception']);
+        self::assertStringContainsString('/srv/app', $context['exception']->getMessage());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallLogsARateLimiterFailureServerSide(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new FailingRateLimiterStoreFixture()),
+            $logger
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willReturn(new ScalarReturningToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException) {
+        }
+
+        self::assertCount(1, $logger->records);
+        self::assertStringContainsString('secret', $logger->records[0][2]['exception']->getMessage());
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1327,4 +1370,15 @@ class StaticAttributedToolFixture
 #[RateLimitAttribute(3, 60)]
 class InheritedStaticAttributedToolFixture extends StaticAttributedToolFixture
 {
+}
+
+class RecordingLoggerFixture extends \Psr\Log\AbstractLogger
+{
+    /** @var array<int, array{0: mixed, 1: string|\Stringable, 2: array}> */
+    public array $records = [];
+
+    public function log($level, string|\Stringable $message, array $context = []): void
+    {
+        $this->records[] = [$level, $message, $context];
+    }
 }

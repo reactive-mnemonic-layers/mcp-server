@@ -29,6 +29,7 @@ use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use Error;
 use Exception;
 use Psr\Container\ContainerExceptionInterface;
+use Psr\Log\LoggerInterface;
 
 /**
  * MCP procedure group exposing the "tools/*" JSON-RPC methods: "tools/list"
@@ -53,10 +54,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                                              the precedence {@see RateLimitGuard::check()}
      *                                              documents. Null (the default) disables rate
      *                                              limiting entirely, with zero overhead.
+     * @param LoggerInterface|null $logger Receives the original exception, with its trace,
+     *                                     whenever a tool or the rate limiter fails with an
+     *                                     internal error whose details are withheld from the
+     *                                     client. Strongly recommended in production: the
+     *                                     JSON-RPC server does not carry an ErrorException's
+     *                                     $previous into the response, so without a logger
+     *                                     those details are not recorded anywhere.
      */
     public function __construct(
         private readonly ToolsContainer $toolsContainer,
-        private readonly ?RateLimitGuard $rateLimitGuard = null
+        private readonly ?RateLimitGuard $rateLimitGuard = null,
+        private readonly ?LoggerInterface $logger = null
     ) {
         $this->schemaValidator = new SchemaValidator();
     }
@@ -250,9 +259,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         } catch (Error $exception) {
             // The raw \Error message/code are deliberately NOT echoed into the
             // client-visible data: they are written for developers and routinely carry
-            // internal class/method names, argument types and file paths. The original
-            // \Error stays available server-side as this error's $previous -- the same
-            // treatment enforceRateLimit() gives a limiter failure.
+            // internal class/method names, argument types and file paths. They are
+            // recorded through the logger instead -- the same treatment
+            // enforceRateLimit() gives a limiter failure.
+            $this->logInternalError('Tool call failed with an internal error', $name, $exception);
             throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
             ]);
@@ -418,8 +428,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             //
             // The raw message is deliberately NOT echoed into the client-visible data:
             // a store failure's message routinely carries infrastructure details (a
-            // hostname, a DSN, even credentials). It stays available server-side as
-            // this error's $previous.
+            // hostname, a DSN, even credentials). It is recorded through the logger
+            // instead (see logInternalError()).
+            $this->logInternalError('Rate limit enforcement failed', $name, $exception);
             throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
             ]);
@@ -447,6 +458,22 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             'limit' => $status->limit,
             'resetAt' => $status->resetAt,
         ];
+    }
+
+    /**
+     * Records an internal failure whose details are withheld from the client. This is
+     * the only place they are kept: the JSON-RPC server builds the response from the
+     * thrown ErrorException alone and does not retain its $previous.
+     *
+     * @param string $message A short, client-independent description.
+     * @param string $tool The tool being called.
+     * @param \Throwable $exception The original failure, logged with its trace.
+     *
+     * @return void
+     */
+    private function logInternalError(string $message, string $tool, \Throwable $exception): void
+    {
+        $this->logger?->error($message, ['tool' => $tool, 'exception' => $exception]);
     }
 
     /**
