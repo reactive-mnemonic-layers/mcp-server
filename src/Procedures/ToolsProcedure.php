@@ -73,17 +73,19 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                                     $previous into the response. STRONGLY
      *                                     RECOMMENDED: without one, anything raised by
      *                                     tool code running on client input -- any
-     *                                     Exception from a tool body, its hooks or contract
-     *                                     methods, or its own rate-limit check (an
-     *                                     infrastructure outage there included), an
+     *                                     Exception or PHP \Error from a tool body, any
+     *                                     Exception from its hooks or contract methods,
+     *                                     anything its own rate-limit check throws itself, an
      *                                     unregistered tool name, an argument binding
      *                                     error, a result breaking its output schema -- is
      *                                     not recorded anywhere, so that no client can
      *                                     flood a log. Only failures no client can trigger
      *                                     at will fall back to PHP's error_log(): a PHP
-     *                                     \Error, a rate-limit store/resolver/guard
-     *                                     failure, a registered tool that cannot be built,
-     *                                     and a tool schema that cannot be built.
+     *                                     \Error outside the tool body, a rate-limit
+     *                                     store/resolver/guard failure (including one
+     *                                     raised by a dependency of the tool's own check),
+     *                                     a registered tool that cannot be built, and a
+     *                                     tool schema that cannot be built.
      */
     public function __construct(
         private readonly ToolsContainer $toolsContainer,
@@ -210,6 +212,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     }
                 }
 
+                // An ErrorException keeps the code the container (or the tool's
+                // construction) chose, sanitized as below -- but for a REGISTERED tool it
+                // is still a server fault, so it is logged with the error_log() fallback.
+                if ($exception instanceof ErrorException && !($exception instanceof DeliberateErrorException)
+                    && ($toolExists ??= $this->toolExistsSafely($name))
+                ) {
+                    $this->logInternalError('Registered tool could not be built', $name, $exception);
+                    throw $this->sanitizedProtocolError($exception, $name);
+                }
+
                 // A PSR-11 container exception (METHOD_NOT_FOUND), a deliberate
                 // ErrorException, a client-facing ToolExecutionException and a PHP \Error
                 // (INTERNAL_ERROR, logged) each have their own handling below. Anything
@@ -293,10 +305,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // unknown named parameter, too few arguments, a wrong argument type) is
                 // the CLIENT's error, not a server fault: report it as INVALID_PARAMS,
                 // with a safe message rather than PHP's own (which names internal
-                // classes and files). Any other \Error is rethrown to the INTERNAL_ERROR
-                // branch below.
+                // classes and files). Any other \Error from the body is INTERNAL_ERROR.
                 if (!$this->isArgumentBindingError($bindingError)) {
-                    throw $bindingError;
+                    // Raised inside the tool body, which runs on client input (e.g. a
+                    // DivisionByZeroError from a client-supplied 0): logged to a
+                    // configured logger only, so no client can flood the error_log()
+                    // fallback with it.
+                    $this->logToConfiguredLogger('error', 'Tool body raised an internal error', $name, $bindingError);
+                    throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $bindingError, ['tool' => $name]);
                 }
 
                 // Usually a client mistake, but it can also be a server-side mismatch (e.g.
@@ -710,9 +726,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     {
         try {
             return call_user_func([get_class($tool), $getter]);
-        } catch (ValidationException $exception) {
-            // Static getters with no client input: a pure server fault, so it keeps the
-            // error_log() fallback.
+        } catch (ToolExecutionException $exception) {
+            throw $exception;
+        } catch (Exception $exception) {
+            // Static getters with no client input -- a ValidationException from a model,
+            // a schema registry being unreachable, anything: a pure server fault, so it
+            // keeps the error_log() fallback.
             $this->logInternalError('Tool schema could not be built', $name, $exception);
             throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
         }
@@ -721,8 +740,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     /**
      * Whether $exception was raised inside the tool's own rate-limit hook --
      * SelfRateLimited::checkRateLimit() or ProvideRateLimit::getRateLimit() -- rather
-     * than by the store, key resolver or guard after (or around) it: true when that
-     * hook's frame is on the exception's stack.
+     * than by the store, key resolver or guard after (or around) it, or by a
+     * dependency the hook itself calls: true only when it was thrown directly in that
+     * hook's own frame.
      *
      * @param \Throwable $exception The failure raised during rate-limit enforcement.
      * @param object|null $toolObject The resolved tool instance, if any.
@@ -735,16 +755,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             return false;
         }
 
-        foreach ($exception->getTrace() as $frame) {
-            if (in_array($frame['function'], ['checkRateLimit', 'getRateLimit'], true)
-                && isset($frame['class'])
-                && $toolObject instanceof $frame['class']
-            ) {
-                return true;
-            }
-        }
+        // Only the frame the exception was thrown IN: one thrown by something the hook
+        // calls (its own Redis or RPC quota store) is that dependency's outage, not the
+        // tool's chosen error, and is handled as a limiter failure.
+        $frame = $exception->getTrace()[0] ?? [];
 
-        return false;
+        return in_array($frame['function'] ?? null, ['checkRateLimit', 'getRateLimit'], true)
+            && isset($frame['class'])
+            && $toolObject instanceof $frame['class'];
     }
 
     /**
