@@ -247,6 +247,124 @@ class ToolsTest extends TestCase
         }
     }
 
+    public static function argumentBindingProvider(): array
+    {
+        return [
+            'unknown named parameter' => [new TypedParameterToolFixture(), ['q' => 'x']],
+            'too few arguments' => [new TypedParameterToolFixture(), []],
+            'wrong argument type' => [new TypedParameterToolFixture(), ['query' => ['not', 'a', 'string']]],
+            'closure wrong argument type' => [fn (string $query): string => $query, ['query' => []]],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('argumentBindingProvider')]
+    public function testCallReportsArgumentsThatDoNotBindAsInvalidParamsWithoutPhpDetails(mixed $tool, array $arguments): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn($tool);
+
+        try {
+            $procedure->call('search', $arguments);
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+            self::assertSame(
+                ['tool' => 'search', 'validation_message' => "The arguments do not match the tool's parameters"],
+                $exception->toError()->data()
+            );
+        }
+        self::assertSame([], $logger->records);
+    }
+
+    public static function internalErrorProvider(): array
+    {
+        return [
+            'error thrown by the tool itself' => [new ErrorThrowingToolFixture()],
+            'tool-thrown TypeError naming another function' => [new InternalDetailErrorThrowingToolFixture()],
+            'internal function misuse inside the tool' => [new InternalFunctionMisuseToolFixture()],
+            'nested call with too few arguments' => [new NestedArgumentCountToolFixture()],
+            'return type violation' => [new ReturnTypeViolatingToolFixture()],
+            'unknown named parameter-like message from the tool' => [new UnknownNamedParameterMessageToolFixture()],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('internalErrorProvider')]
+    public function testCallStillReportsAnErrorFromInsideTheToolAsAnInternalError(object $tool): void
+    {
+        $procedure = new ToolsProcedure($this->repository, logger: new RecordingLoggerFixture());
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn($tool);
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallFallsBackToPhpsErrorLogWithoutALogger(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
+        $previous = ini_set('error_log', (string) $log);
+        $this->repository->method('get')->willReturn(new InternalDetailErrorThrowingToolFixture());
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException) {
+        } finally {
+            ini_set('error_log', (string) $previous);
+        }
+
+        $written = (string) file_get_contents((string) $log);
+        unlink((string) $log);
+        self::assertStringContainsString('[tool: search]', $written);
+        self::assertStringContainsString('/srv/app', $written);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallStillThrowsTheSanitizedErrorWhenTheLoggerItselfFails(): void
+    {
+        $procedure = new ToolsProcedure($this->repository, logger: new FailingLoggerFixture());
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new InternalDetailErrorThrowingToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallLogsALimiterFailureAndStillReportsNotFoundForAnUnresolvableTool(): void
+    {
+        $logger = new FailingLoggerFixture();
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new FailingRateLimiterStoreFixture()),
+            $logger
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+
+        try {
+            $procedure->call('serch');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+        self::assertSame(1, $logger->calls);
+    }
+
     #[AllowMockObjectsWithoutExpectations]
     public function testCallLogsAPhpErrorsDetailsServerSide(): void
     {
@@ -1380,5 +1498,63 @@ class RecordingLoggerFixture extends \Psr\Log\AbstractLogger
     public function log($level, string|\Stringable $message, array $context = []): void
     {
         $this->records[] = [$level, $message, $context];
+    }
+}
+
+class FailingLoggerFixture extends \Psr\Log\AbstractLogger
+{
+    public int $calls = 0;
+
+    public function log($level, string|\Stringable $message, array $context = []): void
+    {
+        $this->calls++;
+
+        throw new \RuntimeException('log handler unavailable');
+    }
+}
+
+class TypedParameterToolFixture
+{
+    public function __invoke(string $query, int $limit = 1): string
+    {
+        return $query;
+    }
+}
+
+class InternalFunctionMisuseToolFixture
+{
+    public function __invoke(): string
+    {
+        $callee = 'str_repeat';
+
+        return $callee('x');
+    }
+}
+
+class NestedArgumentCountToolFixture
+{
+    public function __invoke(): string
+    {
+        $tool = new TypedParameterToolFixture();
+
+        return $tool();
+    }
+}
+
+class ReturnTypeViolatingToolFixture
+{
+    public function __invoke(): int
+    {
+        $value = 'not an int';
+
+        return $value;
+    }
+}
+
+class UnknownNamedParameterMessageToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new \Error('Unknown named parameter $secret');
     }
 }
