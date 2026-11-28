@@ -148,7 +148,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                         $toolExists = false;
                     }
 
-                    $this->enforceRateLimit(null, $toolExists, $name, $arguments, $_meta, $meta, $exception);
+                    try {
+                        $this->enforceRateLimit(null, $toolExists, $name, $arguments, $_meta, $meta, $exception);
+                    } catch (ErrorException $limiterError) {
+                        // A denial still wins (anti-probing), but a limiter FAILURE (e.g.
+                        // the store is down) must not mask the real resolution failure
+                        // -- a misspelled tool name should still read as not-found.
+                        if ($limiterError->getCode() === McpErrorCodes::RATE_LIMITED->value) {
+                            throw $limiterError;
+                        }
+                    }
                 }
 
                 throw $exception;

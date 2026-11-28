@@ -15,6 +15,12 @@ use Alcedo\Rml\McpServer\RateLimit\RateLimitStatus;
  * key (e.g. a Redis `INCR`, or a lock around the counter); that guarantee
  * is entirely the implementer's responsibility, not something this
  * package can enforce.
+ *
+ * Enforcement fails CLOSED: any exception thrown from {@see self::consume()}
+ * rejects the call with an `INTERNAL_ERROR` before the tool runs, so an outage
+ * of the backing store blocks every rate-limited `tools/call` until it
+ * recovers. An implementation that prefers to fail open should catch its own
+ * backend failures and return an allowing {@see RateLimitStatus} instead.
  */
 interface RateLimiterStore
 {

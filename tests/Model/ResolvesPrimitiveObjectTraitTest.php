@@ -124,6 +124,8 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
             'static closure literal' => [ClosureBindableFixture::makeStaticClosureLiteral()],
             'plain function' => [strlen(...)],
             'unknown class pair' => [['No\\Such\\Klass', 'run']],
+            'known class, no such method' => [[ClosureBindableFixture::class, 'noSuchMethod']],
+            'data string containing ::' => ['See ' . ClosureBindableFixture::class . '::staticMethod for details'],
             'unknown class string' => ['No\\Such\\Klass::run'],
             'plain string' => ['strlen'],
             'scalar' => [42],

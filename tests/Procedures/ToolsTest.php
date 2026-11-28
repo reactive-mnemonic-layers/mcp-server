@@ -626,6 +626,24 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsMethodNotFoundRatherThanALimiterFailureForANonexistentTool(): void
+    {
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new FailingRateLimiterStoreFixture(), new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
+        $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
+
+        try {
+            $procedure->call('nonexistent');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::METHOD_NOT_FOUND->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallStillReportsMethodNotFoundForANonexistentToolWhenTheRateLimitAllows(): void
     {
         $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 0, 1));
@@ -865,6 +883,24 @@ class ToolsTest extends TestCase
         $procedure->call('search');
 
         self::assertSame(7, $store->lastConfig?->limit);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallUsesTheCalledClassesAttributeForAnInheritedStaticMethodClosure(): void
+    {
+        // handle() is declared on StaticAttributedToolFixture (7/60), but the closure
+        // is called on the subclass, whose own #[RateLimit] (3/60) must win.
+        $store = new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 2, 3));
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard($store, new ToolOnlyRateLimitKeyResolver())
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(InheritedStaticAttributedToolFixture::handle(...));
+
+        $procedure->call('search');
+
+        self::assertSame(3, $store->lastConfig?->limit);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1252,4 +1288,9 @@ class StaticAttributedToolFixture
     {
         return 'ok';
     }
+}
+
+#[RateLimitAttribute(3, 60)]
+class InheritedStaticAttributedToolFixture extends StaticAttributedToolFixture
+{
 }

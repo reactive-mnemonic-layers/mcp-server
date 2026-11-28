@@ -94,7 +94,16 @@ trait ResolvesPrimitiveObjectTrait
                 return null;
             }
 
-            return $reflection->getClosureScopeClass()?->getName();
+            // The CALLED class, not the scope (declaring) class: for
+            // `ChildTool::run(...)` with `run` inherited from a base class, the scope is
+            // the base class, which would skip ChildTool's own #[RateLimit].
+            return ($reflection->getClosureCalledClass() ?? $reflection->getClosureScopeClass())?->getName();
+        }
+
+        // Only a genuine callable: a plain data value that merely contains '::', or an
+        // array that happens to start with a class name, is not a static tool.
+        if (!is_callable($primitive)) {
+            return null;
         }
 
         if (is_string($primitive) && str_contains($primitive, '::')) {
