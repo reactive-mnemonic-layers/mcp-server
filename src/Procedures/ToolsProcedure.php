@@ -202,7 +202,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // call (the zero-overhead guarantee), so in that one configuration a
                 // registered tool's missing transitive dependency -- which PSR-11
                 // containers also report as NotFound -- reads as METHOD_NOT_FOUND.
-                if ($exception instanceof ContainerExceptionInterface || $exception instanceof ValidationException) {
+                // (An ErrorException that is ALSO a container exception carries a
+                // container-chosen code: it skips this and keeps that code below.)
+                if (($exception instanceof ContainerExceptionInterface || $exception instanceof ValidationException)
+                    && !($exception instanceof ErrorException)
+                ) {
                     $registered = $exception instanceof NotFoundExceptionInterface
                         ? ($toolExists ?? false)
                         : ($toolExists ??= $this->toolExistsSafely($name));
@@ -371,7 +375,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // METHOD_NOT_FOUND, but its message and data, which may be a dependency's
             // (an internal URL, a DSN), never reach the client. Logged to a configured
             // logger only: hooks receive client input, so this is client-triggerable.
-            $this->logToConfiguredLogger('warning', 'Tool code raised a protocol error', $name, $exception);
+            // A tool's own RATE_LIMITED denial is expected traffic, like this package's
+            // own denials, and is not logged (or any over-quota client could flood it).
+            if ($exception->getCode() !== McpErrorCodes::RATE_LIMITED->value) {
+                $this->logToConfiguredLogger('warning', 'Tool code raised a protocol error', $name, $exception);
+            }
             throw $this->sanitizedProtocolError($exception, $name);
         } catch (ValidationException $exception) {
             // Likewise raised by code this package calls (a tool hook, the tool's
@@ -463,7 +471,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // and only as integers, so nothing else can ride along.
                 // Read directly: toError() would itself throw for a server-range code
                 // with an empty message, escaping call()'s handler.
-                $original = (new \ReflectionProperty(ErrorException::class, 'data'))->getValue($exception);
+                // (A subclass that skipped the parent constructor never set it.)
+                $property = new \ReflectionProperty(ErrorException::class, 'data');
+                $original = $property->isInitialized($exception) ? $property->getValue($exception) : [];
                 foreach (['limit', 'retryAfterSeconds', 'resetAt'] as $field) {
                     if (is_array($original) && is_int($original[$field] ?? null)) {
                         $data[$field] = $original[$field];
@@ -738,7 +748,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             return call_user_func([get_class($tool), $getter]);
         } catch (ToolExecutionException $exception) {
             throw $exception;
-        } catch (Exception $exception) {
+        } catch (\Throwable $exception) {
             // Static getters with no client input -- a ValidationException from a model,
             // a schema registry being unreachable, anything: a pure server fault, so it
             // keeps the error_log() fallback.

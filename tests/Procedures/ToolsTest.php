@@ -1363,6 +1363,88 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallKeepsTheCodeOfAContainerErrorExceptionThatIsAlsoAContainerException(): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('has')->willReturn(true);
+        $this->repository->method('get')->willThrowException(new ToolDisabledContainerErrorFixture('disabled', ErrorCodes::INVALID_PARAMS->value));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertSame('', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallKeepsTheErrorLogFallbackForAPhpErrorFromASchemaGetter(): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new ErrorRaisingSchemaToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertStringContainsString('Tool schema could not be built', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotLogAToolsOwnRateLimitedDenial(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 2))),
+            $logger
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new HelperClassRateLimitedToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+        }
+        self::assertSame([], $logger->records);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallSanitizesARateLimitedErrorWhoseSubclassSkippedTheParentConstructor(): void
+    {
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 2))),
+            new \Psr\Log\NullLogger()
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new UninitializedQuotaErrorToolFixture());
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallShowsAToolExecutionExceptionFromASchemaGetter(): void
     {
         $this->repository->method('get')->willReturn(new ClientFacingSchemaToolFixture());
@@ -2637,6 +2719,50 @@ class HelperClassRateLimitedToolFixture implements SelfRateLimited
     public function checkRateLimit(RateLimitContext $context): RateLimitStatus
     {
         throw RateLimitErrorsFixture::exceeded(5);
+    }
+}
+
+class ToolDisabledContainerErrorFixture extends ErrorException implements ContainerExceptionInterface
+{
+}
+
+class ErrorRaisingSchemaToolFixture implements SchemaAwareClass
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public static function getInputSchema(): array
+    {
+        throw new \Error('Class "App\\Schema\\Missing" not found');
+    }
+
+    public static function getOutputSchema(): array
+    {
+        return [];
+    }
+}
+
+class UninitializedQuotaErrorFixture extends ErrorException
+{
+    public function __construct()
+    {
+        $this->code = McpErrorCodes::RATE_LIMITED->value;
+        $this->message = 'quota';
+    }
+}
+
+class UninitializedQuotaErrorToolFixture implements SelfRateLimited
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        throw new UninitializedQuotaErrorFixture();
     }
 }
 
