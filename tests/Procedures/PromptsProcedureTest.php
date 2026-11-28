@@ -210,6 +210,26 @@ class PromptsProcedureTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testGetWithholdsAMissingArgumentExceptionForAnArgumentTheClientSent(): void
+    {
+        $prompt = new StateRecheckingPromptFixture(
+            'summarize',
+            arguments: [new PromptArgument('topic', required: true)],
+            messages: [new PromptMessage(Role::User, 'Summarize {topic}')]
+        );
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize', ['topic' => 'x']);
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(['prompt' => 'summarize'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testGetDoesNotExposeAContainerValidationMessageButLogsIt(): void
     {
         $this->promptsContainer->method('get')
@@ -325,5 +345,13 @@ class LazyMessagesPromptFixture extends Prompt
     {
         $this->messages = [new PromptMessage(Role::User, 'Summarize {topic}')];
         parent::buildPromptMessages($arguments, $annotations);
+    }
+}
+
+class StateRecheckingPromptFixture extends Prompt
+{
+    public function setRequestState(string $requestState): void
+    {
+        throw MissingPromptArgumentException::forArgument('topic');
     }
 }

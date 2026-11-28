@@ -109,11 +109,14 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // could have been thrown by the container or a hook -- reaches the client.
             // Raised from buildPromptMessages() itself, so a subclass that supplies
             // defaults or builds its messages lazily keeps working exactly as before.
-            $declared = isset($prompt) && in_array(
-                $exception->argumentName,
-                array_map(static fn ($argument): string => $argument->name, $prompt->arguments),
-                true
-            );
+            // ...and only when the client really left it out.
+            $declared = isset($prompt)
+                && !array_key_exists($exception->argumentName, $arguments)
+                && in_array(
+                    $exception->argumentName,
+                    array_map(static fn ($argument): string => $argument->name, $prompt->arguments),
+                    true
+                );
             if (!$declared) {
                 $this->logCalledCodeFailure('info', 'Prompt rejected the request', ['prompt' => $name], $exception);
                 throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['prompt' => $name]);
