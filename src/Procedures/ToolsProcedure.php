@@ -394,10 +394,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // The raw \Error message/code are deliberately NOT echoed into the
             // client-visible data: they are written for developers and routinely carry
             // internal class/method names, argument types and file paths. They are
-            // recorded through the logger instead. With the error_log() fallback only
-            // for a REGISTERED tool's resolution or this package's own processing; one
-            // raised after resolution (a hook, which receives client input) or for a
-            // made-up name is client-triggerable, so it goes to a configured logger only.
+            // recorded through the logger instead, with the error_log() fallback only
+            // while resolving a REGISTERED tool. Anything raised after resolution (a
+            // hook receiving client input, or this package's processing of what a hook
+            // returned) or for a made-up name may be client-triggerable, so it goes to
+            // a configured logger only.
             if ($resolved || !($toolExists ??= $this->toolExistsSafely($name))) {
                 $this->logToConfiguredLogger('error', 'Tool call failed with an internal error', $name, $exception);
             } else {
