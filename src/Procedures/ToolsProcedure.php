@@ -171,7 +171,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // continuations specially (e.g. not counting a continuation of an
             // already-admitted call against its limit) by validating its own
             // requestState itself -- which the previous call order made impossible,
-            // since the tool had nothing to read yet.
+            // since the tool had nothing to read yet. Consequence: the state is wired
+            // even for a call that is then denied, so a shared (singleton) tool keeps
+            // that denied call's requestState/_meta until its next call overwrites it;
+            // only call()'s own flow should read that state.
             $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $toolInfo = $this->preToolExecution($tool, $arguments);
