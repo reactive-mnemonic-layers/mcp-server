@@ -114,6 +114,13 @@ final readonly class RateLimitContext
      * arguments themselves as a key. Guaranteed never to throw, regardless of what
      * {@see self::$arguments} contains — see {@see self::encodeArguments()}.
      *
+     * The hash is EXACT, not canonical: the same logical arguments with keys in a
+     * different order, or `1` sent as `1.0`, hash differently. Use it to tell
+     * distinct calls apart (e.g. caching or deduplication), never as the only
+     * component of a key meant to LIMIT a client -- a client can always vary its
+     * arguments (any value, not only key order) to land in a fresh counter. Pair
+     * it with a caller-identity or tool-level key that the client cannot vary.
+     *
      * Returns a fixed value, ignoring the actual arguments entirely, when {@see
      * self::$toolExists} is false: those arguments are unverified, attacker-controlled
      * input for a tool that does not exist, and hashing them for real would let an

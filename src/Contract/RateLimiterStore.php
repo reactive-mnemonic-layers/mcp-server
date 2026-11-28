@@ -19,8 +19,12 @@ use Alcedo\Rml\McpServer\RateLimit\RateLimitStatus;
  * Enforcement fails CLOSED: any exception thrown from {@see self::consume()}
  * rejects the call with an `INTERNAL_ERROR` before the tool runs, so an outage
  * of the backing store blocks every rate-limited `tools/call` until it
- * recovers. An implementation that prefers to fail open should catch its own
- * backend failures and return an allowing {@see RateLimitStatus} instead.
+ * recovers. (The one exception is a call to a tool that failed to resolve: it
+ * is rejected either way, so it reports the resolution failure -- e.g.
+ * METHOD_NOT_FOUND -- instead of the store's; only a RATE_LIMITED denial
+ * replaces that.) An implementation that prefers to fail open should catch
+ * its own backend failures and return an allowing {@see RateLimitStatus}
+ * instead.
  */
 interface RateLimiterStore
 {

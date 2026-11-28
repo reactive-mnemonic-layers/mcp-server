@@ -281,11 +281,8 @@ final readonly class RateLimitConfig
      * part is checked and, when it really is all zeros (e.g. "90.0"), stripped --
      * leaving the integral part to still go through the same `filter_var()` call, so
      * its existing out-of-range protection is never bypassed. A string using
-     * scientific notation (e.g. "9e1") is left alone and handed to `filter_var()`
-     * as-is, matching this method's pre-existing behavior for it (rejected, since
-     * `FILTER_VALIDATE_INT` has never accepted that notation) -- this method only
-     * closes the specific "equivalent whole-number decimal form" gap raised against
-     * it, not every notation `is_numeric()` happens to accept.
+     * scientific notation (e.g. "9e1") is parsed by {@see self::parseWholeNumberString()}
+     * exactly as the equivalent float would be.
      *
      * @param int|float|string $interval A value already confirmed by the caller to be
      *                                    either an int or `is_numeric()`.
@@ -332,10 +329,10 @@ final readonly class RateLimitConfig
      * zeros (e.g. "060") are stripped -- in both cases leaving the result to still go
      * through the same `filter_var()` call, so its existing out-of-range protection is
      * never bypassed. A
-     * string using scientific notation (e.g. "9e1") is left alone and handed to
-     * `filter_var()` as-is (rejected, since `FILTER_VALIDATE_INT` has never accepted
-     * that notation) -- this method only closes the specific gaps raised against it, not
-     * every notation `is_numeric()` happens to accept.
+     * numeric string using scientific notation (e.g. "1e3"), which `filter_var()`
+     * rejects outright, is instead converted to a float and held to the very same
+     * whole-number and int-range checks a float argument gets -- so "1e3" is accepted
+     * exactly as `1e3` is, as the public docblocks promise for any numeric string.
      *
      * @param string $value A numeric string to parse (the caller confirms `is_numeric()`
      *                       first where that matters -- see {@see self::normalizeInterval()} --
@@ -347,7 +344,16 @@ final readonly class RateLimitConfig
     private static function parseWholeNumberString(string $value): int|false
     {
         $trimmed = trim($value);
-        if (str_contains($trimmed, '.') && !str_contains($trimmed, 'e') && !str_contains($trimmed, 'E')) {
+        if (is_numeric($trimmed) && stripos($trimmed, 'e') !== false) {
+            $float = (float) $trimmed;
+            if (!is_finite($float) || $float !== floor($float) || $float < (float) PHP_INT_MIN || $float >= (float) PHP_INT_MAX) {
+                return false;
+            }
+
+            return (int) $float;
+        }
+
+        if (str_contains($trimmed, '.')) {
             [$integral, $fraction] = array_pad(explode('.', $trimmed, 2), 2, '');
             if (rtrim($fraction, '0') !== '') {
                 return false;

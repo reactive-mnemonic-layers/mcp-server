@@ -318,17 +318,41 @@ class RateLimitConfigTest extends TestCase
         self::assertSame(60, $config->intervalSeconds);
     }
 
-    public function testConstructorDoesNotMangleAnExponentNotationNumericStringInterval(): void
+    public function testConstructorRejectsAZeroExponentNotationStringIntervalAsNotPositive(): void
     {
-        // is_numeric("0e5") is true (scientific notation), but this class has never
-        // supported that notation (filter_var(..., FILTER_VALIDATE_INT) rejects it
-        // outright); the leading-zero fix must not touch it on the way to still
-        // being rejected -- a blind ltrim('0', ...) on it would otherwise mangle it
-        // into "e5" instead of leaving it for filter_var() to reject as before.
+        // "0e5" is zero, so it reaches the "positive" check -- never mangled by the
+        // leading-zero handling into "e5".
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessageIs('Rate limit interval must be a whole number of seconds');
+        $this->expectExceptionMessageIs('Rate limit interval must be a positive number of seconds');
 
         new RateLimitConfig(1, '0e5');
+    }
+
+    public function testConstructorAcceptsExponentNotationStringsAsTheEquivalentNumber(): void
+    {
+        $config = new RateLimitConfig('1e3', ' 6E1 ', burst: '2.5e1');
+
+        self::assertSame(1000, $config->limit);
+        self::assertSame(60, $config->intervalSeconds);
+        self::assertSame(25, $config->burst);
+    }
+
+    public static function invalidExponentStringProvider(): array
+    {
+        return [
+            'fractional' => ['1.5e0'],
+            'overflow' => ['1e400'],
+            'out of int range' => ['1e19'],
+        ];
+    }
+
+    #[DataProvider('invalidExponentStringProvider')]
+    public function testConstructorRejectsAnExponentNotationStringThatIsNotAWholeIntRangeNumber(string $limit): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Rate limit must be a whole number');
+
+        new RateLimitConfig($limit, 60);
     }
 
     public function testConstructorAcceptsANumericStringLimitAndBurstAsTheEquivalentInt(): void
