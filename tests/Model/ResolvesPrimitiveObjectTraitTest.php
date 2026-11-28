@@ -35,9 +35,15 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
 
     public function testReturnsTheFirstElementOfACallablePair(): void
     {
-        $object = new stdClass();
+        $object = new ClosureBindableFixture();
 
-        self::assertSame($object, $this->subject()->resolve([$object, 'someMethod']));
+        self::assertSame($object, $this->subject()->resolve([$object, 'method']));
+    }
+
+    public function testReturnsNullForAnObjectPairThatIsNotRunAsATool(): void
+    {
+        // Not callable at all -- returned as content, so its object is not the tool.
+        self::assertNull($this->subject()->resolve([new stdClass(), 'someMethod']));
     }
 
     public function testReturnsNullForAPlainArray(): void
@@ -125,6 +131,9 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
             'unknown class pair' => [['No\\Such\\Klass', 'run']],
             'class pair reachable only via __callStatic' => [[CallStaticOnlyFixture::class, 'anything']],
             'class pair naming an instance method' => [[ClosureBindableFixture::class, 'method']],
+            'abstract static method pair' => [[AbstractStaticFixture::class, 'run']],
+            'relative parent:: name' => [[ClosureBindableFixture::class, 'parent::method']],
+            'non-string method name' => [[ClosureBindableFixture::class, 42]],
             'known class, no such method' => [[ClosureBindableFixture::class, 'noSuchMethod']],
             'data string containing ::' => ['See ' . ClosureBindableFixture::class . '::staticMethod for details'],
             'unknown class string' => ['No\\Such\\Klass::run'],
@@ -170,4 +179,9 @@ class CallStaticOnlyFixture
     {
         return $name;
     }
+}
+
+abstract class AbstractStaticFixture
+{
+    abstract public static function run(): string;
 }

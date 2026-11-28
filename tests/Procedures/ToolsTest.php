@@ -195,7 +195,7 @@ class ToolsTest extends TestCase
         CallMagicToolFixture::$called = false;
         $this->repository->method('get')->willReturn($pair);
 
-        $result = @$this->procedure->call('search', ['q' => 'DROP TABLE users']);
+        $result = $this->procedure->call('search', ['q' => 'DROP TABLE users']);
 
         self::assertFalse(CallStaticToolFixture::$called);
         self::assertFalse(CallMagicToolFixture::$called);
@@ -450,6 +450,19 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
         }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotApplyTheContractsOfAnObjectPairReturnedAsContent(): void
+    {
+        // [$schemaAwareObject, 'missing'] reaches only __call(), so it is content:
+        // the object's input schema (requiring "q") must not reject the call.
+        $pair = [new SchemaAwareCallMagicToolFixture(), 'missing'];
+        $this->repository->method('get')->willReturn($pair);
+
+        $result = $this->procedure->call('search', []);
+
+        self::assertSame($pair, $result->jsonSerialize()['structuredContent']);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1487,4 +1500,12 @@ class CallMagicToolFixture
 
 class InheritingInvokableMethodsToolFixture extends InvokableMethodsToolFixture
 {
+}
+
+class SchemaAwareCallMagicToolFixture extends SchemaAwareToolFixture
+{
+    public function __call(string $name, array $arguments): string
+    {
+        return $name;
+    }
 }

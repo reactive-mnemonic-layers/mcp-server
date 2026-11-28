@@ -68,7 +68,10 @@ trait ResolvesPrimitiveObjectTrait
 
         if (is_object($primitive)) {
             return $primitive;
-        } elseif (is_array($primitive) && is_object($primitive[0] ?? null)) {
+        } elseif (is_array($primitive) && is_object($primitive[0] ?? null) && $this->isInvokablePrimitive($primitive)) {
+            // Only a pair the call path will actually run: one returned as content
+            // (e.g. reachable only via __call()) must not have its object's schema,
+            // meta, multi-round-trip or rate-limit contracts applied to it.
             return $primitive[0];
         }
 
@@ -128,7 +131,7 @@ trait ResolvesPrimitiveObjectTrait
      * - a `[$object, 'method']` pair naming a declared public method;
      * - a `[ClassName::class, 'method']` pair naming a declared public STATIC method.
      *
-     * Never invoked: any string; a pair naming a magic method (`__call`,
+     * Never invoked: any string; an abstract method; a pair naming a magic method (`__call`,
      * `__callStatic`) or one resolvable only through it; and a relative name such as
      * `[Child::class, 'parent::run']` (deprecated by PHP; use `[Base::class, 'run']`).
      *
@@ -138,7 +141,17 @@ trait ResolvesPrimitiveObjectTrait
      */
     private function isInvokablePrimitive(mixed $primitive): bool
     {
-        if (is_string($primitive) || !is_callable($primitive)) {
+        if (is_string($primitive)) {
+            return false;
+        }
+
+        // A relative name ('parent::run') is rejected before is_callable(), which
+        // raises E_DEPRECATED for it -- an exception under a strict error handler.
+        if (is_array($primitive) && (!is_string($primitive[1] ?? null) || str_contains($primitive[1], '::'))) {
+            return false;
+        }
+
+        if (!is_callable($primitive)) {
             return false;
         }
 
@@ -157,6 +170,6 @@ trait ResolvesPrimitiveObjectTrait
             return false;
         }
 
-        return $method->isPublic() && (is_object($target) || $method->isStatic());
+        return $method->isPublic() && !$method->isAbstract() && (is_object($target) || $method->isStatic());
     }
 }
