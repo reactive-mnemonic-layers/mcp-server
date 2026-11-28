@@ -68,10 +68,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                                     JSON-RPC server does not carry an ErrorException's
      *                                     $previous into the response. Without one, server
      *                                     faults go to PHP's error_log() instead, but
-     *                                     failures a client can trigger at will (a tool
-     *                                     body's exceptions, unresolvable tool names,
-     *                                     argument binding errors) are not recorded at
-     *                                     all -- configure a logger to diagnose them.
+     *                                     failures a client can trigger at will (any
+     *                                     Exception a tool or its hooks throw, an
+     *                                     unregistered tool name, an argument binding
+     *                                     error) are not recorded at all -- configure a
+     *                                     logger to diagnose them. Only a PHP \Error, a
+     *                                     rate-limiter failure, or a registered tool that
+     *                                     fails to resolve uses the fallback.
      */
     public function __construct(
         private readonly ToolsContainer $toolsContainer,
@@ -185,14 +188,28 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // (INTERNAL_ERROR, logged) each have their own handling below. Anything
                 // else get() throws is still a failure to RESOLVE the tool -- a protocol
                 // error, not a tool result -- and its message may carry infrastructure
-                // details, so it is withheld. Logged to a configured logger only: any
-                // client can trigger this with made-up tool names, so it must not be
-                // able to flood the error_log() fallback.
+                // details, so it is withheld. For a REGISTERED tool (has() is PSR-11's
+                // authoritative answer) it is a real server fault -- e.g. its constructor
+                // failing to reach a database -- and is logged with the error_log()
+                // fallback; for a made-up name, which any client can send at will, it goes
+                // to a configured logger only, so it cannot flood that fallback. A
+                // ValidationException (e.g. a container rejecting a malformed name) keeps
+                // its INVALID_PARAMS handling below.
                 if (!($exception instanceof ContainerExceptionInterface
                     || $exception instanceof ErrorException
                     || $exception instanceof ToolExecutionException
+                    || $exception instanceof ValidationException
                     || $exception instanceof Error)) {
-                    $this->logToConfiguredLogger('error', 'Tool could not be resolved', $name, $exception);
+                    try {
+                        $registered = $this->toolsContainer->has($name);
+                    } catch (\Throwable) {
+                        $registered = false;
+                    }
+                    if ($registered) {
+                        $this->logInternalError('Tool could not be resolved', $name, $exception);
+                    } else {
+                        $this->logToConfiguredLogger('error', 'Tool could not be resolved', $name, $exception);
+                    }
                     throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
                 }
 
@@ -241,7 +258,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // error_log() fallback: tools routinely throw these for ordinary,
                 // client-triggerable failures ("not found"), which would otherwise let
                 // any client flood it.
-                $this->logToConfiguredLogger('error', 'Tool call failed with an exception', $name, $toolError);
+                $this->logToConfiguredLogger('warning', 'Tool call failed with an exception', $name, $toolError);
 
                 return new Tool(
                     'complete',
@@ -351,10 +368,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         } catch (Exception $exception) {
             // Reached by an exception from the processing AROUND the tool body (whose
             // own exceptions are handled where it is invoked, above) -- e.g. a tool's
-            // SchemaAwareClass::getInputSchema() or ProvideMeta::getMeta() failing: a
-            // server-side fault, not a client-triggerable one, so logged (with the
-            // error_log() fallback) and withheld from the client.
-            $this->logInternalError('Tool call failed with an exception', $name, $exception);
+            // SchemaAwareClass::getInputSchema() or ProvideMeta::getMeta() failing, or
+            // its MultiRoundTripRequest/RequireMeta hooks rejecting the request state
+            // or _meta they are handed. Withheld from the client, and logged to a
+            // configured logger only: those hooks receive client input, so a client
+            // could otherwise flood the error_log() fallback with crafted state.
+            $this->logToConfiguredLogger('error', 'Tool call failed with an exception', $name, $exception);
 
             return new Tool(
                 'complete',

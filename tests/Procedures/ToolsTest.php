@@ -410,6 +410,78 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallLogsARegisteredToolThatFailsToResolveToTheErrorLogFallback(): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('has')->willReturn(true);
+        $this->repository->method('get')->willThrowException(new \PDOException('SQLSTATE[HY000] [2002] db-primary.internal refused'));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertStringContainsString('db-primary.internal', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallTreatsAHasFailureAsAnUnregisteredTool(): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('has')->willThrowException(new RuntimeException('has() broke'));
+        $this->repository->method('get')->willThrowException(new RuntimeException('get() broke'));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException) {
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertSame('', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallKeepsAContainersValidationExceptionAsInvalidParams(): void
+    {
+        $this->repository->method('get')->willThrowException(new ValidationException('Tool name "bad name!" is not valid'));
+
+        try {
+            $this->procedure->call('bad name!');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallNeverWritesAToolHookFailureToTheErrorLogFallback(): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new StateRejectingToolFixture());
+
+        try {
+            $result = $procedure->call('search', requestState: 'forged-state');
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertEquals([new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)], $result->jsonSerialize()['content']);
+        self::assertSame('', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallReturnsTheToolBodysResultEvenWhenTheLoggerFails(): void
     {
         $procedure = new ToolsProcedure($this->repository, logger: new FailingLoggerFixture());
@@ -466,7 +538,7 @@ class ToolsTest extends TestCase
             'isError' => true,
         ], $result->jsonSerialize());
         self::assertCount(1, $logger->records);
-        self::assertSame('error', $logger->records[0][0]);
+        self::assertSame('warning', $logger->records[0][0]);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -836,7 +908,7 @@ class ToolsTest extends TestCase
         self::assertStringNotContainsString('SQLSTATE', $payload);
         self::assertTrue($result->jsonSerialize()['isError']);
         self::assertCount(1, $logger->records);
-        self::assertSame('error', $logger->records[0][0]);
+        self::assertSame('warning', $logger->records[0][0]);
         self::assertSame('search', $logger->records[0][2]['tool']);
         self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
     }
@@ -1733,6 +1805,21 @@ class ClientFacingMetaFailureToolFixture implements ProvideMeta
     public function getMeta(): array
     {
         throw new ToolExecutionException('Quota exceeded for this workspace');
+    }
+}
+
+class StateRejectingToolFixture implements \Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest
+{
+    use \Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
+
+    public function setRequestState(string $requestState): void
+    {
+        throw new RuntimeException('Request state signature mismatch');
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
     }
 }
 
