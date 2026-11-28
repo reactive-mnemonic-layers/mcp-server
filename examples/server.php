@@ -5,6 +5,8 @@ require_once __DIR__ . '/../vendor/autoload.php';
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\McpErrorCodes;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\Model\Icon;
 use Alcedo\Rml\McpServer\Model\PromptReference;
@@ -186,7 +188,9 @@ class ResourcesContainer implements ResourcesContainerInterface
     {
         $resource = $this->get($uri);
         if (!$resource || !array_key_exists($uri, $this->contents)) {
-            throw new ValidationException('Unknown resource uri');
+            // MCP's "Resource not found" -- the only error code (and standard message)
+            // a container's error carries to the client.
+            throw new ErrorException('Unknown resource uri', McpErrorCodes::RESOURCE_NOT_FOUND->value, data: ['uri' => $uri]);
         }
 
         return [new TextResourceContents($uri, $this->contents[$uri], $resource->mimeType)];

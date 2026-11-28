@@ -45,6 +45,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
     use ResolvesPrimitiveObjectTrait;
+    use SanitizesCalledCodeErrorsTrait;
     use MultiRoundTripWiringTrait;
     use ReservedMetaTrait;
 
@@ -375,11 +376,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // METHOD_NOT_FOUND, but its message and data, which may be a dependency's
             // (an internal URL, a DSN), never reach the client. Logged to a configured
             // logger only: hooks receive client input, so this is client-triggerable.
-            // A tool's own RATE_LIMITED denial is expected traffic, like this package's
-            // own denials, and is not logged (or any over-quota client could flood it).
-            if ($exception->getCode() !== McpErrorCodes::RATE_LIMITED->value) {
-                $this->logToConfiguredLogger('warning', 'Tool code raised a protocol error', $name, $exception);
-            }
+            // (A tool's own RATE_LIMITED denial is logged at debug only.)
+            $this->logCalledCodeProtocolError('warning', 'Tool code raised a protocol error', ['tool' => $name], $exception);
             throw $this->sanitizedProtocolError($exception, $name);
         } catch (ValidationException $exception) {
             // Likewise raised by code this package calls (a tool hook, the tool's
@@ -450,12 +448,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * Rebuilds an ErrorException raised by code this package calls so that only its
-     * code survives: a standard JSON-RPC code keeps its meaning, and an
-     * implementation-defined server-error code (-32000 to -32099, which includes every
-     * MCP-specific code such as RATE_LIMITED) is kept as-is -- each
-     * with this package's own message and only the tool name as data. Anything else
-     * becomes INTERNAL_ERROR. The original stays as the previous exception, server-side.
+     * {@see SanitizesCalledCodeErrorsTrait::sanitizeCalledCodeError()} for a tool: only
+     * the tool name as data, and this package's own rate-limit message.
      *
      * @param ErrorException $exception The error raised by tool or container code.
      * @param string $tool The tool being called.
@@ -464,40 +458,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      */
     private function sanitizedProtocolError(ErrorException $exception, string $tool): DeliberateErrorException
     {
-        if (ErrorCodes::isServerError($exception->getCode())) {
-            $data = ['tool' => $tool];
-            if ($exception->getCode() === McpErrorCodes::RATE_LIMITED->value) {
-                // A tool signalling its own rate limit keeps the retry hints a client
-                // relies on -- the same fields this package's own denial carries,
-                // and only as integers, so nothing else can ride along.
-                // Read directly: toError() would itself throw for a server-range code
-                // with an empty message, escaping call()'s handler.
-                // (A subclass that skipped the parent constructor never set it.)
-                $property = new \ReflectionProperty(ErrorException::class, 'data');
-                $original = $property->isInitialized($exception) ? $property->getValue($exception) : [];
-                foreach (['limit', 'retryAfterSeconds', 'resetAt'] as $field) {
-                    if (is_array($original) && is_int($original[$field] ?? null)) {
-                        $data[$field] = $original[$field];
-                    }
-                }
-            }
-
-            return new DeliberateErrorException(
-                $exception->getCode() === McpErrorCodes::RATE_LIMITED->value
-                    ? sprintf('Rate limit exceeded for tool "%s"', $tool)
-                    : ErrorCodes::CUSTOM_SERVER_ERROR->message(),
-                $exception->getCode(),
-                $exception,
-                $data
-            );
-        }
-
-        $code = ErrorCodes::fromValue($exception->getCode());
-        if ($code !== null && $code !== ErrorCodes::CUSTOM_SERVER_ERROR) {
-            return DeliberateErrorException::of($code, $exception, ['tool' => $tool]);
-        }
-
-        return DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $tool]);
+        return $this->sanitizeCalledCodeError(
+            $exception,
+            ['tool' => $tool],
+            sprintf('Rate limit exceeded for tool "%s"', $tool)
+        );
     }
 
     /**
@@ -826,11 +791,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      */
     private function logToConfiguredLogger(string $level, string $message, string $tool, \Throwable $exception): void
     {
-        try {
-            $this->logger?->log($level, $message, ['tool' => $tool, 'exception' => $exception]);
-        } catch (\Throwable) {
-            // Deliberately ignored, see above.
-        }
+        $this->logCalledCodeFailure($level, $message, ['tool' => $tool], $exception);
     }
 
     /**

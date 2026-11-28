@@ -6,7 +6,10 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
 use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -147,6 +150,117 @@ class ResourcesProcedureTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(-32602, $exception->getCode());
         }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadDoesNotExposeAContainerValidationMessageButLogsIt(): void
+    {
+        $this->resourcesContainer->method('read')
+            ->willThrowException(new ValidationException('Invalid URI "http://10.0.3.7/internal/records"'));
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///report');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame(['uri' => 'file:///report'], $exception->toError()->data());
+            self::assertStringNotContainsString('10.0.3.7', json_encode($exception->toError()->jsonSerialize(), JSON_UNESCAPED_SLASHES) ?: '');
+        }
+        self::assertSame('info', $logger->records[0][0]);
+        self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadSanitizesAContainerErrorExceptionToItsCode(): void
+    {
+        $this->resourcesContainer->method('read')
+            ->willThrowException(new ErrorException('db-primary.internal refused', -32000, null, ['dsn' => 'mysql://app@db']));
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///report');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32000, $exception->getCode());
+            self::assertSame('Server error', $exception->getMessage());
+            self::assertSame(['uri' => 'file:///report'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadKeepsTheResourceNotFoundMessageAndLogsARateLimitedDenialAtDebug(): void
+    {
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->resourcesContainer->method('read')->willReturnOnConsecutiveCalls(
+            self::throwException(new ErrorException('no such row in db-primary', -32002)),
+            self::throwException(new ErrorException('over quota', -32029))
+        );
+
+        try {
+            $procedure->read('file:///missing');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32002, $exception->getCode());
+            self::assertSame('Resource not found', $exception->getMessage());
+        }
+        try {
+            $procedure->read('file:///report');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32029, $exception->getCode());
+        }
+
+        // The -32002 is logged at info (a client can trigger it at will); the
+        // RATE_LIMITED denial is expected traffic, logged at debug only.
+        self::assertCount(2, $logger->records);
+        self::assertSame('info', $logger->records[0][0]);
+        self::assertSame('debug', $logger->records[1][0]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadSanitizesADeliberateErrorExceptionThrownByTheContainer(): void
+    {
+        // Only errors this procedure composes are trusted; one a container constructs
+        // (even of the package's internal type) is sanitized like any other.
+        $this->resourcesContainer->method('read')->willThrowException(
+            DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, null, ['dsn' => 'mysql://app:pw@db'], 'db at 10.0.3.7 down')
+        );
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///x');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Invalid params', $exception->getMessage());
+            self::assertSame(['uri' => 'file:///x'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadReportsInvalidContentsFromTheContainerAsALoggedInternalError(): void
+    {
+        $this->resourcesContainer->method('read')->willReturn(['oops']);
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///report');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            // The container's fault, not the client's invalid params.
+            self::assertSame(-32603, $exception->getCode());
+            self::assertSame(['uri' => 'file:///report'], $exception->toError()->data());
+        }
+        self::assertSame('error', $logger->records[0][0]);
     }
 
     #[AllowMockObjectsWithoutExpectations]

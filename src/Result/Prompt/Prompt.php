@@ -5,6 +5,7 @@ namespace Alcedo\Rml\McpServer\Result\Prompt;
 use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
+use Alcedo\Rml\McpServer\Exception\MissingPromptArgumentException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Annotations;
 use Alcedo\Rml\McpServer\Model\Icon;
@@ -79,7 +80,7 @@ class Prompt implements JsonSerializable, MultiRoundTripRequest, ProvideMeta, Re
      *
      * @return void
      *
-     * @throws ValidationException If a required argument is missing.
+     * @throws MissingPromptArgumentException If a required argument is missing.
      */
     public function buildPromptMessages(array $arguments, ?Annotations $annotations = null): void
     {
@@ -89,7 +90,7 @@ class Prompt implements JsonSerializable, MultiRoundTripRequest, ProvideMeta, Re
 
         foreach ($this->arguments as $argument) {
             if (!array_key_exists($argument->name, $arguments) && $argument->required) {
-                throw new ValidationException('Argument "'.$argument->name.'" is required.');
+                throw MissingPromptArgumentException::forArgument($argument->name);
             }
         }
 

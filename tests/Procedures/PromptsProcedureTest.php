@@ -3,6 +3,9 @@
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Exception\MissingPromptArgumentException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer;
@@ -138,6 +141,128 @@ class PromptsProcedureTest extends TestCase
             self::fail('Expected an ErrorException to be thrown.');
         } catch (ErrorException $exception) {
             self::assertSame(-32602, $exception->getCode());
+            // This package's own check of the client's arguments: its message is shown.
+            self::assertSame('Argument "topic" is required.', $exception->toError()->data()['validation_message']);
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetHonorsAPromptThatSuppliesADefaultForARequiredArgument(): void
+    {
+        $prompt = new DefaultingPromptFixture(
+            'summarize',
+            arguments: [new PromptArgument('tone', required: true)],
+            messages: [new PromptMessage(Role::User, 'Summarize in a {tone} tone')]
+        );
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        self::assertInstanceOf(GetPromptResult::class, $procedure->get('summarize'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetShowsTheMissingArgumentOfAPromptThatBuildsItsMessagesLazily(): void
+    {
+        $prompt = new LazyMessagesPromptFixture('summarize', arguments: [new PromptArgument('topic', required: true)]);
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Argument "topic" is required.', $exception->toError()->data()['validation_message']);
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetDoesNotRequireArgumentsOfAPromptWithNoMessagesYet(): void
+    {
+        // E.g. a multi-round-trip prompt whose messages come in a later round.
+        $prompt = new Prompt('summarize', arguments: [new PromptArgument('topic', required: true)]);
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        self::assertInstanceOf(GetPromptResult::class, $procedure->get('summarize'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetWithholdsAMissingArgumentExceptionForAnUndeclaredArgument(): void
+    {
+        // Thrown by the container, naming something the prompt never declared: not
+        // the prompt's own check, so nothing of it reaches the client.
+        $this->promptsContainer->method('get')
+            ->willThrowException(MissingPromptArgumentException::forArgument('mysql://app:pw@10.0.3.7'));
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame(['prompt' => 'summarize'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetWithholdsAMissingArgumentExceptionForAnArgumentTheClientSent(): void
+    {
+        $prompt = new StateRecheckingPromptFixture(
+            'summarize',
+            arguments: [new PromptArgument('topic', required: true)],
+            messages: [new PromptMessage(Role::User, 'Summarize {topic}')]
+        );
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize', ['topic' => 'x']);
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(['prompt' => 'summarize'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetDoesNotExposeAContainerValidationMessageButLogsIt(): void
+    {
+        $this->promptsContainer->method('get')
+            ->willThrowException(new ValidationException('Invalid URI "http://10.0.3.7/internal"'));
+        $logger = new RecordingLogger();
+        $procedure = new PromptsProcedure($this->promptsContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame(['prompt' => 'summarize'], $exception->toError()->data());
+        }
+        self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetSanitizesAContainerErrorExceptionToItsCode(): void
+    {
+        $this->promptsContainer->method('get')
+            ->willThrowException(new ErrorException('upstream http://billing.internal down', -32601, null, ['url' => 'x']));
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32601, $exception->getCode());
+            self::assertSame('Method not found', $exception->getMessage());
+            self::assertSame(['prompt' => 'summarize'], $exception->toError()->data());
         }
     }
 
@@ -203,5 +328,30 @@ class PromptsProcedureTest extends TestCase
 
         self::assertSame('prompts', $procedure->name());
         self::assertSame([], $procedure->capabilities());
+    }
+}
+
+class DefaultingPromptFixture extends Prompt
+{
+    public function buildPromptMessages(array $arguments, ?\Alcedo\Rml\McpServer\Model\Annotations $annotations = null): void
+    {
+        parent::buildPromptMessages($arguments + ['tone' => 'neutral'], $annotations);
+    }
+}
+
+class LazyMessagesPromptFixture extends Prompt
+{
+    public function buildPromptMessages(array $arguments, ?\Alcedo\Rml\McpServer\Model\Annotations $annotations = null): void
+    {
+        $this->messages = [new PromptMessage(Role::User, 'Summarize {topic}')];
+        parent::buildPromptMessages($arguments, $annotations);
+    }
+}
+
+class StateRecheckingPromptFixture extends Prompt
+{
+    public function setRequestState(string $requestState): void
+    {
+        throw MissingPromptArgumentException::forArgument('topic');
     }
 }

@@ -1404,7 +1404,7 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallDoesNotLogAToolsOwnRateLimitedDenial(): void
+    public function testCallLogsAToolsOwnRateLimitedDenialAtDebugOnly(): void
     {
         $logger = new RecordingLoggerFixture();
         $procedure = new ToolsProcedure(
@@ -1421,7 +1421,8 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
         }
-        self::assertSame([], $logger->records);
+        self::assertCount(1, $logger->records);
+        self::assertSame('debug', $logger->records[0][0]);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1441,6 +1442,36 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(McpErrorCodes::RATE_LIMITED->value, $exception->getCode());
             self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallStillLogsAnUpstreamRateLimitedErrorFromTheToolBody(): void
+    {
+        // A dependency throttling the tool is not a denial passed to the client (the
+        // client gets the generic result), so operators must still see it.
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(fn () => throw new ErrorException('quota exceeded at billing.internal', McpErrorCodes::RATE_LIMITED->value));
+
+        $result = $procedure->call('search');
+
+        self::assertTrue($result->jsonSerialize()['isError']);
+        self::assertCount(1, $logger->records);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallKeepsTheGenericServerErrorMessageForAToolsResourceNotFoundCode(): void
+    {
+        $this->repository->method('get')->willThrowException(new ErrorException('x', -32002));
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32002, $exception->getCode());
+            self::assertSame('Server error', $exception->getMessage());
         }
     }
 

@@ -7,6 +7,8 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
+use Alcedo\Rml\McpServer\Exception\MissingPromptArgumentException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -16,6 +18,7 @@ use Alcedo\Rml\McpServer\Result\Prompt\GetPromptResult;
 use Alcedo\Rml\McpServer\Result\Prompt\ListPromptsResult;
 use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
 use Alcedo\Rml\McpServer\Result\Result;
+use Psr\Log\LoggerInterface;
 
 /**
  * MCP procedure group exposing the "prompts/*" JSON-RPC methods: "prompts/list"
@@ -26,13 +29,20 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
 {
     use ServerAwareTrait;
     use ReservedMetaTrait;
+    use SanitizesCalledCodeErrorsTrait;
 
     /**
      * Constructor method.
      *
      * @param PromptsContainer $promptsContainer The repository used to look up prompts.
+     * @param LoggerInterface|null $logger Receives failures of the container or prompt whose
+     *                                     details are withheld from the client. Without one
+     *                                     they are not recorded (a client can trigger them).
      */
-    public function __construct(private readonly PromptsContainer $promptsContainer)
+    public function __construct(
+        private readonly PromptsContainer $promptsContainer,
+        private readonly ?LoggerInterface $logger = null
+    )
     {
         // ...
     }
@@ -92,12 +102,42 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->mergeProvidedMeta($meta, $prompt->getMeta());
 
             return new GetPromptResult('complete', $prompt->messages, $prompt->description, $meta);
-        } catch (ValidationException $exception) {
-            throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
+        } catch (MissingPromptArgumentException $exception) {
+            // The prompt's own check of the CLIENT's arguments. Only the argument's name
+            // is taken from it, and only when the prompt really declares that argument;
+            // the message is composed here, so nothing else the exception carries -- it
+            // could have been thrown by the container or a hook -- reaches the client.
+            // Raised from buildPromptMessages() itself, so a subclass that supplies
+            // defaults or builds its messages lazily keeps working exactly as before.
+            // ...and only when the client really left it out.
+            $declared = isset($prompt)
+                && !array_key_exists($exception->argumentName, $arguments)
+                && in_array(
+                    $exception->argumentName,
+                    array_map(static fn ($argument): string => $argument->name, $prompt->arguments),
+                    true
+                );
+            if (!$declared) {
+                $this->logCalledCodeFailure('info', 'Prompt rejected the request', ['prompt' => $name], $exception);
+                throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['prompt' => $name]);
+            }
+
+            throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, [
                 'prompt' => $name,
                 'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
-                'validation_message' => $exception->getMessage(),
+                'validation_message' => sprintf('Argument "%s" is required.', $exception->argumentName),
             ]);
+        } catch (ErrorException $exception) {
+            // Raised by the container or the prompt, not composed here: only its code
+            // reaches the client.
+            $this->logCalledCodeProtocolError('warning', 'Prompt raised a protocol error', ['prompt' => $name], $exception);
+            throw $this->sanitizeCalledCodeError($exception, ['prompt' => $name]);
+        } catch (ValidationException $exception) {
+            // From the container, the prompt's hooks, or its message building (e.g. a
+            // model built from server-side data): still the request being rejected, but
+            // its message may carry an internal value, so it is withheld and logged.
+            $this->logCalledCodeFailure('info', 'Prompt rejected the request', ['prompt' => $name], $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['prompt' => $name]);
         }
     }
 
