@@ -121,6 +121,146 @@ class ToolsTest extends TestCase
         self::assertSame([], $procedure->capabilities());
     }
 
+    public static function functionNameStringProvider(): array
+    {
+        return [
+            'phpinfo' => ['phpinfo'],
+            'date' => ['date'],
+            'strtoupper' => ['strtoupper'],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('functionNameStringProvider')]
+    public function testCallReturnsAStringToolValueThatNamesAPhpFunctionAsContent(string $value): void
+    {
+        // A plain string is callable whenever it names a PHP function; it must still
+        // be treated as static content, never executed with the client's arguments.
+        $this->repository->method('get')->willReturn($value);
+
+        ob_start();
+        try {
+            $result = $this->procedure->call('search', ['string' => 'hello']);
+        } finally {
+            $output = ob_get_clean();
+        }
+
+        self::assertSame('', $output);
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent($value)],
+            'isError' => false,
+        ], $result->jsonSerialize());
+    }
+
+    public static function invokableToolProvider(): array
+    {
+        return [
+            'closure' => [fn (string $q): string => 'closure:' . $q, 'closure:hello'],
+            'invokable object' => [new ScalarReturningToolFixture(), 'hello'],
+            'instance method pair' => [[new InvokableMethodsToolFixture(), 'instanceRun'], 'instance:hello'],
+            'static method on an object pair' => [[new InvokableMethodsToolFixture(), 'staticRun'], 'static:hello'],
+            'static method pair' => [[InvokableMethodsToolFixture::class, 'staticRun'], 'static:hello'],
+            'first-class static callable' => [InvokableMethodsToolFixture::staticRun(...), 'static:hello'],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('invokableToolProvider')]
+    public function testCallStillInvokesUnambiguousCallables(mixed $tool, string $expected): void
+    {
+        $this->repository->method('get')->willReturn($tool);
+
+        $result = $this->procedure->call('search', ['q' => 'hello']);
+
+        self::assertEquals([new TextContent($expected)], $result->jsonSerialize()['content']);
+    }
+
+    public static function magicPairProvider(): array
+    {
+        return [
+            'object pair reachable only via __call' => [[new CallMagicToolFixture(), 'statement']],
+            'object pair naming __call itself' => [[new CallMagicToolFixture(), '__call']],
+            'class pair naming __callStatic itself' => [[CallStaticToolFixture::class, '__callStatic']],
+            'relative parent:: name' => [[InheritingInvokableMethodsToolFixture::class, 'parent::staticRun']],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('magicPairProvider')]
+    public function testCallReturnsAMagicOrRelativeMethodPairAsContent(array $pair): void
+    {
+        CallStaticToolFixture::$called = false;
+        CallMagicToolFixture::$called = false;
+        $this->repository->method('get')->willReturn($pair);
+
+        $result = $this->procedure->call('search', ['q' => 'DROP TABLE users']);
+
+        self::assertFalse(CallStaticToolFixture::$called);
+        self::assertFalse(CallMagicToolFixture::$called);
+        self::assertSame($pair, $result->jsonSerialize()['structuredContent']);
+    }
+
+    public static function classMethodStringProvider(): array
+    {
+        return [
+            'callable Class::method' => [InvokableMethodsToolFixture::class . '::staticRun'],
+            '__callStatic name' => [CallStaticToolFixture::class . '::statement'],
+            'not callable' => ['See App\\Docs::usage for details'],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReturnsAStringPairReachingOnlyCallStaticAsContent(): void
+    {
+        // is_callable() accepts this via __callStatic(), but nothing declares a static
+        // "statement" method, so it is list content -- never run.
+        CallStaticToolFixture::$called = false;
+        $this->repository->method('get')->willReturn([CallStaticToolFixture::class, 'statement']);
+
+        $result = $this->procedure->call('search', ['q' => 'DROP TABLE users']);
+
+        self::assertFalse(CallStaticToolFixture::$called);
+        self::assertSame([CallStaticToolFixture::class, 'statement'], $result->jsonSerialize()['structuredContent']);
+    }
+
+    public static function shadowedByCallStaticProvider(): array
+    {
+        return [
+            'private static method' => ['hidden'],
+            'instance method' => ['instanceOnly'],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('shadowedByCallStaticProvider')]
+    public function testCallReturnsAStringPairNamingANonPublicOrNonStaticMethodAsContent(string $method): void
+    {
+        // Callable only through __callStatic(): the declared method is private or
+        // not static, so this pair is content, not a public static tool.
+        CallStaticToolFixture::$called = false;
+        $this->repository->method('get')->willReturn([CallStaticToolFixture::class, $method]);
+
+        $result = $this->procedure->call('search');
+
+        self::assertFalse(CallStaticToolFixture::$called);
+        self::assertSame([CallStaticToolFixture::class, $method], $result->jsonSerialize()['structuredContent']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('classMethodStringProvider')]
+    public function testCallReturnsAClassMethodShapedStringAsContentEvenWhenCallable(string $value): void
+    {
+        CallStaticToolFixture::$called = false;
+        $this->repository->method('get')->willReturn($value);
+
+        $result = $this->procedure->call('search', ['q' => 'DROP TABLE users']);
+
+        self::assertEquals([new TextContent($value)], $result->jsonSerialize()['content']);
+        self::assertFalse(CallStaticToolFixture::$called);
+    }
+
     #[AllowMockObjectsWithoutExpectations]
     public function testCallWrapsAScalarReturnValueInTextContent(): void
     {
@@ -593,6 +733,19 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
         }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotApplyTheContractsOfAnObjectPairReturnedAsContent(): void
+    {
+        // [$schemaAwareObject, 'missing'] reaches only __call(), so it is content:
+        // the object's input schema (requiring "q") must not reject the call.
+        $pair = [new SchemaAwareCallMagicToolFixture(), 'missing'];
+        $this->repository->method('get')->willReturn($pair);
+
+        $result = $this->procedure->call('search', []);
+
+        self::assertSame($pair, $result->jsonSerialize()['structuredContent']);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1166,7 +1319,6 @@ class ToolsTest extends TestCase
     {
         return [
             'class-string pair' => [[StaticAttributedToolFixture::class, 'handle']],
-            'Class::method string' => [StaticAttributedToolFixture::class . '::handle'],
             'closure from a static method' => [Closure::fromCallable([StaticAttributedToolFixture::class, 'handle'])],
         ];
     }
@@ -1691,5 +1843,64 @@ class ForgingMessageErrorToolFixture
     public function __invoke(): never
     {
         throw new \Error("bad query: x\nPHP Fatal error: forged; literal \\n here");
+    }
+}
+
+class InvokableMethodsToolFixture
+{
+    public function instanceRun(string $q): string
+    {
+        return 'instance:' . $q;
+    }
+
+    public static function staticRun(string $q): string
+    {
+        return 'static:' . $q;
+    }
+}
+
+class CallStaticToolFixture
+{
+    public static bool $called = false;
+
+    public function instanceOnly(): string
+    {
+        return 'instance';
+    }
+
+    public static function __callStatic(string $name, array $arguments): string
+    {
+        self::$called = true;
+
+        return $name;
+    }
+
+    private static function hidden(): string
+    {
+        return 'hidden';
+    }
+}
+
+class CallMagicToolFixture
+{
+    public static bool $called = false;
+
+    public function __call(string $name, array $arguments): string
+    {
+        self::$called = true;
+
+        return $name;
+    }
+}
+
+class InheritingInvokableMethodsToolFixture extends InvokableMethodsToolFixture
+{
+}
+
+class SchemaAwareCallMagicToolFixture extends SchemaAwareToolFixture
+{
+    public function __call(string $name, array $arguments): string
+    {
+        return $name;
     }
 }

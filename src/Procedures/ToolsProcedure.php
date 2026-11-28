@@ -188,7 +188,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $toolInfo = $this->preToolExecution($tool, $arguments);
             try {
-                $content = is_callable($tool) ? $tool(...$arguments) : $tool;
+                $content = $this->isInvokablePrimitive($tool) ? $tool(...$arguments) : $tool;
             } catch (ErrorException $toolError) {
                 // An ErrorException thrown by the tool's OWN code is a tool execution
                 // error, which MCP reports inside the result (isError: true) so the
