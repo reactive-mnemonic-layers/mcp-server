@@ -26,6 +26,10 @@ trait ResolvesPrimitiveObjectTrait
      * `#[RateLimit]` attribute) stand in for $toolInstance, silently discarding the
      * tool's own declared rate limit in favor of the server default or unlimited --
      * defeating the very precedence {@see RateLimitGuard}'s own docblock promises.
+     * Only a closure made from a method is unwrapped this way: a closure literal is
+     * bound to whatever object it was written inside (e.g. the container's own
+     * `get()`), which is not the tool, so it resolves to null instead -- the same "no
+     * resolvable object" a closure has always effectively been here.
      * `getClosureThis()` returns null for a closure with no bound instance (a static
      * closure, or one wrapping a plain function or static method) -- correctly treated
      * the same as "no resolvable object" below, since there is no instance to check
@@ -40,7 +44,19 @@ trait ResolvesPrimitiveObjectTrait
     private function resolvePrimitiveObject(mixed $primitive): ?object
     {
         if ($primitive instanceof \Closure) {
-            return (new \ReflectionFunction($primitive))->getClosureThis();
+            $reflection = new \ReflectionFunction($primitive);
+
+            // Only a closure created FROM a method (`Closure::fromCallable([$obj,
+            // 'method'])` or `$obj->method(...)`) wraps $obj as the tool itself. A
+            // closure literal (`fn () => ...` / `function () {...}`, reflected under a
+            // `{closure...}` name) merely captures whatever `$this` it was written in --
+            // typically the container or factory that built it -- so unwrapping it would
+            // apply that unrelated object's contracts, schema and #[RateLimit] to the tool.
+            if (str_starts_with($reflection->getName(), '{closure')) {
+                return null;
+            }
+
+            return $reflection->getClosureThis();
         }
 
         if (is_object($primitive)) {

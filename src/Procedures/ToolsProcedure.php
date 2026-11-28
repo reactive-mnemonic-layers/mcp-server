@@ -158,10 +158,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // lived): a tool that is both SelfRateLimited/ProvideRateLimit AND a
             // MultiRoundTripRequest (or RequireMeta) needs its own
             // requestState/inputResponses/_meta already set by the time
-            // checkRateLimit()/getRateLimit() runs, so it can "validate its own
-            // requestState itself" the way docs/rate-limiting-plan.md's own
-            // multi-round-trip rationale says it is free to -- a promise the previous
-            // call order never actually honored, since the tool had nothing to read yet.
+            // checkRateLimit()/getRateLimit() runs, so it can treat its own
+            // continuations specially (e.g. not counting a continuation of an
+            // already-admitted call against its limit) by validating its own
+            // requestState itself -- which the previous call order made impossible,
+            // since the tool had nothing to read yet.
             $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $toolInfo = $this->preToolExecution($tool, $arguments);

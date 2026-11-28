@@ -871,10 +871,8 @@ class ToolsTest extends TestCase
         // Before the fix, wireMultiRoundTripRequest() ran inside preToolExecution(),
         // which runs AFTER enforceRateLimit() -- so a tool that is both
         // SelfRateLimited and a MultiRoundTripRequest had no way to see the current
-        // call's requestState when making its rate-limit decision, contradicting
-        // docs/rate-limiting-plan.md's own stated rationale that such a tool "remains
-        // free to treat its own continuations specially, since it owns the whole
-        // decision and can validate its own requestState itself."
+        // call's requestState when making its rate-limit decision, so it could not
+        // treat its own continuations specially by validating that requestState.
         // The store/keyResolver below are never actually consulted for a
         // SelfRateLimited tool (RateLimitGuard::check() short-circuits to it first),
         // but RateLimitGuard's constructor still requires them.

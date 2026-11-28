@@ -75,6 +75,24 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
 
         self::assertNull($this->subject()->resolve($closure));
     }
+
+    public function testReturnsTheBoundInstanceOfAFirstClassCallable(): void
+    {
+        $object = new ClosureBindableFixture();
+
+        self::assertSame($object, $this->subject()->resolve($object->method(...)));
+    }
+
+    public function testReturnsNullForAClosureLiteralBoundToAnUnrelatedObject(): void
+    {
+        // A non-static closure literal written inside some other object's method
+        // (e.g. a ToolsContainer::get() returning `fn () => ...`) is bound to THAT
+        // object, which is not the tool -- unwrapping it would apply the container's
+        // own contracts/#[RateLimit] to every tool it serves.
+        $closure = (new ClosureBindableFixture())->makeClosureLiteral();
+
+        self::assertNull($this->subject()->resolve($closure));
+    }
 }
 
 class ClosureBindableFixture
@@ -82,5 +100,10 @@ class ClosureBindableFixture
     public function method(): string
     {
         return 'ok';
+    }
+
+    public function makeClosureLiteral(): Closure
+    {
+        return fn (): string => $this->method();
     }
 }
