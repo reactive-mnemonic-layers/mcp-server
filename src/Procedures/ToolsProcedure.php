@@ -179,7 +179,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $toolInfo = $this->preToolExecution($tool, $arguments);
             try {
-                $content = is_callable($tool) ? $tool(...$arguments) : $tool;
+                $content = $this->isInvokableTool($tool) ? $tool(...$arguments) : $tool;
             } catch (ErrorException $toolError) {
                 // An ErrorException thrown by the tool's OWN code is a tool execution
                 // error, which MCP reports inside the result (isError: true) so the
@@ -443,6 +443,29 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             'limit' => $status->limit,
             'resetAt' => $status->resetAt,
         ];
+    }
+
+    /**
+     * Whether a resolved tool value is code to run rather than content to return.
+     *
+     * Deliberately narrower than {@see is_callable()}: a plain string is callable
+     * whenever it happens to name a PHP function, so static text content such as
+     * `'date'` or `'phpinfo'` would otherwise be executed -- with the client's
+     * arguments -- instead of returned. Only unambiguous callables are invoked: a
+     * `Closure`, an invokable object, an `[$objectOrClass, 'method']` array, and an
+     * explicit `'Class::method'` string. Any other string is content.
+     *
+     * @param mixed $tool The value resolved from the tools container.
+     *
+     * @return bool
+     */
+    private function isInvokableTool(mixed $tool): bool
+    {
+        if (is_string($tool) && !str_contains($tool, '::')) {
+            return false;
+        }
+
+        return is_callable($tool);
     }
 
     /**

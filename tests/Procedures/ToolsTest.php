@@ -121,6 +121,70 @@ class ToolsTest extends TestCase
         self::assertSame([], $procedure->capabilities());
     }
 
+    public static function functionNameStringProvider(): array
+    {
+        return [
+            'phpinfo' => ['phpinfo'],
+            'date' => ['date'],
+            'strtoupper' => ['strtoupper'],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('functionNameStringProvider')]
+    public function testCallReturnsAStringToolValueThatNamesAPhpFunctionAsContent(string $value): void
+    {
+        // A plain string is callable whenever it names a PHP function; it must still
+        // be treated as static content, never executed with the client's arguments.
+        $this->repository->method('get')->willReturn($value);
+
+        ob_start();
+        $result = $this->procedure->call('search', ['string' => 'hello']);
+        $output = ob_get_clean();
+
+        self::assertSame('', $output);
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent($value)],
+            'isError' => false,
+        ], $result->jsonSerialize());
+    }
+
+    public static function invokableToolProvider(): array
+    {
+        return [
+            'closure' => [fn (string $q): string => 'closure:' . $q],
+            'invokable object' => [new ScalarReturningToolFixture()],
+            'instance method pair' => [[new InvokableMethodsToolFixture(), 'instanceRun']],
+            'static method pair' => [[InvokableMethodsToolFixture::class, 'staticRun']],
+            'Class::method string' => [InvokableMethodsToolFixture::class . '::staticRun'],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('invokableToolProvider')]
+    public function testCallStillInvokesUnambiguousCallables(mixed $tool): void
+    {
+        $this->repository->method('get')->willReturn($tool);
+
+        $result = $this->procedure->call('search', ['q' => 'hello']);
+
+        $text = $result->jsonSerialize()['content'][0]->jsonSerialize()['text'];
+        self::assertStringEndsWith('hello', $text);
+        self::assertNotSame(InvokableMethodsToolFixture::class . '::staticRun', $text);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReturnsANonCallableClassMethodStringAsContent(): void
+    {
+        $this->repository->method('get')->willReturn('See App\\Docs::usage for details');
+
+        $result = $this->procedure->call('search');
+
+        self::assertEquals([new TextContent('See App\\Docs::usage for details')], $result->jsonSerialize()['content']);
+    }
+
     #[AllowMockObjectsWithoutExpectations]
     public function testCallWrapsAScalarReturnValueInTextContent(): void
     {
@@ -1297,4 +1361,17 @@ class StaticAttributedToolFixture
 #[RateLimitAttribute(3, 60)]
 class InheritedStaticAttributedToolFixture extends StaticAttributedToolFixture
 {
+}
+
+class InvokableMethodsToolFixture
+{
+    public function instanceRun(string $q): string
+    {
+        return 'instance:' . $q;
+    }
+
+    public static function staticRun(string $q): string
+    {
+        return 'static:' . $q;
+    }
 }
