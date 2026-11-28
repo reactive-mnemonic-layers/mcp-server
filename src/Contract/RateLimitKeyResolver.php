@@ -32,6 +32,12 @@ use Alcedo\Rml\McpServer\RateLimit\RateLimitScope;
  * or `$context->meta` directly instead must apply the same restriction itself
  * — neither property can protect itself the way the `argumentsHash()` method
  * can, since both are plain, readable fields.
+ *
+ * The key names a counter, not a config: {@see RateLimiterStore::consume()}
+ * receives the config alongside the key on every call, and calls consumed
+ * under different configs but the same key share one counter. An
+ * implementation that wants separate budgets per config must put that
+ * distinction into the key itself.
  */
 interface RateLimitKeyResolver
 {

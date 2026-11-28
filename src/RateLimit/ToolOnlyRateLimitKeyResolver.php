@@ -5,8 +5,8 @@ namespace Alcedo\Rml\McpServer\RateLimit;
 use Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver;
 
 /**
- * The key resolver wired in when an application does not provide its own:
- * a safe, inert fallback rather than a correctness trap.
+ * The key resolver {@see RateLimitGuard} uses when an application does not
+ * provide its own: a safe, inert fallback rather than a correctness trap.
  *
  * This package has no notion of caller identity (see {@see RateLimitContext}),
  * so every scope that would otherwise distinguish callers —
@@ -17,6 +17,17 @@ use Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver;
  * callers distinguished (almost always true once more than one client uses
  * the server) must provide its own {@see RateLimitKeyResolver}, sourcing
  * identity from wherever it is authenticated.
+ *
+ * A key names ONE counter, whatever config it is consumed under: every
+ * {@see RateLimitScope::GLOBAL} config shares the single `'global'` counter
+ * (that is what GLOBAL means: one server-wide budget), and every tool-scoped
+ * config for a tool shares `'tool:<name>'` -- including a {@see
+ * \Alcedo\Rml\McpServer\Contract\ProvideRateLimit} tool returning different
+ * configs per call (deliberately, so tightening the limit under load keeps the
+ * calls already counted) and the server default applied while a registered
+ * tool fails to resolve. Use GLOBAL for one server-wide config (typically the
+ * server default), not as a per-tool limit; an application that needs
+ * per-config counters provides its own {@see RateLimitKeyResolver}.
  */
 final class ToolOnlyRateLimitKeyResolver implements RateLimitKeyResolver
 {

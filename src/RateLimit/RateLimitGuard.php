@@ -54,18 +54,22 @@ final class RateLimitGuard
      */
     private static array $attributeConfigCache = [];
 
+    private readonly RateLimitKeyResolver $keyResolver;
+
     /**
      * Constructor method.
      *
      * @param RateLimiterStore $store The persistence backing every config-driven check
      *                                (i.e. every branch except {@see SelfRateLimited}).
-     * @param RateLimitKeyResolver $keyResolver Builds the storage key for a config-driven check.
+     * @param RateLimitKeyResolver|null $keyResolver Builds the storage key for a
+     *                                              config-driven check; defaults to
+     *                                              {@see ToolOnlyRateLimitKeyResolver}.
      */
     public function __construct(
         private readonly RateLimiterStore $store,
-        private readonly RateLimitKeyResolver $keyResolver
+        ?RateLimitKeyResolver $keyResolver = null
     ) {
-        // ...
+        $this->keyResolver = $keyResolver ?? new ToolOnlyRateLimitKeyResolver();
     }
 
     /**
