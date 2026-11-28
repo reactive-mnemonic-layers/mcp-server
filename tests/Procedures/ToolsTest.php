@@ -349,22 +349,69 @@ class ToolsTest extends TestCase
     public static function toolBodyExceptionProvider(): array
     {
         return [
+            'ValidationException from the tool body' => [new ValidationThrowingToolFixture()],
             'ErrorException from the tool body' => [new ErrorExceptionThrowingToolFixture()],
             'container exception from the tool\'s own service lookup' => [new ServiceLocatorFailureToolFixture()],
         ];
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallReportsAToolThrownValidationExceptionAsInvalidParamsWithItsMessage(): void
+    public function testCallDoesNotExposeAModelValidationMessageFromTheToolBody(): void
     {
-        $this->repository->method('get')->willReturn(new ValidationThrowingToolFixture());
+        // This package's own model constructors throw ValidationException with the
+        // offending value -- here an internal URI the tool loaded server-side.
+        $this->repository->method('get')->willReturn(new InternalUriValidationToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        $payload = json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES) ?: '';
+        self::assertStringNotContainsString('10.0.3.7', $payload);
+        self::assertEquals([new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)], $result->jsonSerialize()['content']);
+    }
+
+    public static function hookErrorExceptionProvider(): array
+    {
+        return [
+            'ProvideMeta::getMeta()' => [new ErrorExceptionMetaToolFixture()],
+            'MultiRoundTripRequest::setRequestState()' => [new ErrorExceptionStateToolFixture()],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('hookErrorExceptionProvider')]
+    public function testCallReportsAnErrorExceptionFromAToolHookAsAGenericLoggedResult(object $tool): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn($tool);
+
+        $result = $procedure->call('search', requestState: 'state');
+
+        $payload = json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES) ?: '';
+        self::assertStringNotContainsString('billing.internal', $payload);
+        self::assertEquals([new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)], $result->jsonSerialize()['content']);
+        self::assertSame('Tool hook or contract method failed', (string) $logger->records[0][1]);
+        self::assertSame('warning', $logger->records[0][0]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallAsksHasOnlyOnceForAFailedResolutionWithARateLimiter(): void
+    {
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 2))),
+            new \Psr\Log\NullLogger()
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(2, 60)));
+        $this->repository->expects(self::once())->method('has')->willReturn(true);
+        $this->repository->method('get')->willThrowException(new RuntimeException('constructor failed'));
 
         try {
-            $this->procedure->call('search');
+            $procedure->call('search');
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException $exception) {
-            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
-            self::assertArrayHasKey('validation_message', $exception->toError()->data());
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
         }
     }
 
@@ -1815,6 +1862,42 @@ class StateRejectingToolFixture implements \Alcedo\Rml\McpServer\Contract\MultiR
     public function setRequestState(string $requestState): void
     {
         throw new RuntimeException('Request state signature mismatch');
+    }
+
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+}
+
+class InternalUriValidationToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new ValidationException('Invalid URI "http://10.0.3.7/internal/records"');
+    }
+}
+
+class ErrorExceptionMetaToolFixture implements ProvideMeta
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function getMeta(): array
+    {
+        throw new ErrorException('upstream http://billing.internal:9000 timeout', -32000, null, ['url' => 'http://billing.internal:9000']);
+    }
+}
+
+class ErrorExceptionStateToolFixture implements \Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest
+{
+    use \Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
+
+    public function setRequestState(string $requestState): void
+    {
+        throw new ErrorException('state store http://billing.internal:9000 unavailable', -32000);
     }
 
     public function __invoke(): string

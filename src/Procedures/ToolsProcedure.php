@@ -164,12 +164,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // $exception (the real resolution failure) with itself, nor skip
                 // enforceRateLimit() outright; it just falls back to the same
                 // conservative "unverified" treatment a non-conforming get() already gets.
+                $toolExists = null;
                 if ($this->rateLimitGuard !== null) {
-                    try {
-                        $toolExists = $this->toolsContainer->has($name);
-                    } catch (\Throwable) {
-                        $toolExists = false;
-                    }
+                    $toolExists = $this->toolExistsSafely($name);
 
                     try {
                         $this->enforceRateLimit(null, $toolExists, $name, $arguments, $_meta, $meta, $exception);
@@ -200,12 +197,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     || $exception instanceof ToolExecutionException
                     || $exception instanceof ValidationException
                     || $exception instanceof Error)) {
-                    try {
-                        $registered = $this->toolsContainer->has($name);
-                    } catch (\Throwable) {
-                        $registered = false;
-                    }
-                    if ($registered) {
+                    // Computed once and shared with the rate limiter above, so the bucket
+                    // and the log destination can never disagree about this name.
+                    $toolExists ??= $this->toolExistsSafely($name);
+                    if ($toolExists) {
                         $this->logInternalError('Tool could not be resolved', $name, $exception);
                     } else {
                         $this->logToConfiguredLogger('error', 'Tool could not be resolved', $name, $exception);
@@ -228,9 +223,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // even for a call that is then denied, so a shared (singleton) tool keeps
             // that denied call's requestState/_meta until its next call overwrites it;
             // only call()'s own flow should read that state.
-            $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
+            $this->runToolHook(fn () => $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta));
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
-            $toolInfo = $this->preToolExecution($tool, $arguments);
+            $toolInfo = $this->runToolHook(fn (): array => $this->preToolExecution($tool, $arguments));
             try {
                 $content = $this->isInvokablePrimitive($tool) ? $tool(...$arguments) : $tool;
             } catch (ToolExecutionException $toolError) {
@@ -243,22 +238,19 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     isError: true,
                     meta: $meta
                 );
-            } catch (ValidationException $toolError) {
-                // This package's own "the input is invalid" type: a tool throwing it is
-                // deliberately rejecting the client's arguments, so it keeps reaching the
-                // INVALID_PARAMS branch below, message included.
-                throw $toolError;
             } catch (Exception $toolError) {
                 // Any other exception the tool body raises -- its own or one from its
                 // dependencies (a database, cache, HTTP or JSON-RPC client, a service
-                // locator), this package's ErrorException or a PSR container exception
-                // included -- is still a tool execution error (isError: true), but its
+                // locator), this package's ErrorException, ValidationException (which
+                // its model constructors and schema validator throw with the offending,
+                // possibly internal, value) or a PSR container exception included -- is
+                // still a tool execution error (isError: true), but its
                 // message may carry infrastructure details, so the client only learns
                 // that the tool failed. Logged to a configured logger only, never to the
                 // error_log() fallback: tools routinely throw these for ordinary,
                 // client-triggerable failures ("not found"), which would otherwise let
                 // any client flood it.
-                $this->logToConfiguredLogger('warning', 'Tool call failed with an exception', $name, $toolError);
+                $this->logToConfiguredLogger('warning', 'Tool body threw an exception', $name, $toolError);
 
                 return new Tool(
                     'complete',
@@ -306,7 +298,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
             $preparedContent = $this->prepareContent($content);
             $isStructuredContent = is_array($content) || (is_object($content) && !($content instanceof ContentBlock));
-            $this->postToolExecution($tool, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
+            $this->runToolHook(function () use ($tool, $isStructuredContent, $content, $preparedContent, $toolInfo, &$meta): void {
+                $this->postToolExecution($tool, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
+            });
 
             return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
         } catch (ErrorException $exception) {
@@ -373,7 +367,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // or _meta they are handed. Withheld from the client, and logged to a
             // configured logger only: those hooks receive client input, so a client
             // could otherwise flood the error_log() fallback with crafted state.
-            $this->logToConfiguredLogger('error', 'Tool call failed with an exception', $name, $exception);
+            $this->logToConfiguredLogger('warning', 'Tool hook or contract method failed', $name, $exception);
 
             return new Tool(
                 'complete',
@@ -595,6 +589,48 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
         } catch (\Throwable) {
             // Deliberately ignored, see above.
+        }
+    }
+
+    /**
+     * Runs one of the tool's hooks or contract methods (multi-round-trip/meta wiring,
+     * schema lookup and validation, ProvideMeta). An ErrorException raised there is
+     * the TOOL's code passing on some dependency's error, not one this package chose
+     * to surface, so it is converted into a plain exception: it then reaches the
+     * generic, logged branch of call() instead of the client unchanged. This package's
+     * own ValidationException from schema validation passes through untouched.
+     *
+     * @template T
+     *
+     * @param callable(): T $hook The hook invocation.
+     *
+     * @return T
+     */
+    private function runToolHook(callable $hook): mixed
+    {
+        try {
+            return $hook();
+        } catch (ErrorException $exception) {
+            throw new \RuntimeException('A tool hook raised an ErrorException', 0, $exception);
+        }
+    }
+
+    /**
+     * PSR-11's authoritative "is this tool registered?", treating a non-conforming
+     * container whose has() itself throws as "not registered" -- the conservative
+     * answer, since it decides both a rate-limit bucket and whether a failure may use
+     * the error_log() fallback.
+     *
+     * @param string $name The tool name.
+     *
+     * @return bool
+     */
+    private function toolExistsSafely(string $name): bool
+    {
+        try {
+            return $this->toolsContainer->has($name);
+        } catch (\Throwable) {
+            return false;
         }
     }
 
