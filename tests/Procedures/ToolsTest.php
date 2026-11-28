@@ -346,14 +346,104 @@ class ToolsTest extends TestCase
         self::assertSame(1, $store->consumeCalls);
     }
 
-    #[AllowMockObjectsWithoutExpectations]
     public static function toolBodyExceptionProvider(): array
     {
         return [
-            'ValidationException from the tool body' => [new ValidationThrowingToolFixture()],
             'ErrorException from the tool body' => [new ErrorExceptionThrowingToolFixture()],
             'container exception from the tool\'s own service lookup' => [new ServiceLocatorFailureToolFixture()],
         ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAToolThrownValidationExceptionAsInvalidParamsWithItsMessage(): void
+    {
+        $this->repository->method('get')->willReturn(new ValidationThrowingToolFixture());
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+            self::assertArrayHasKey('validation_message', $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallShowsAToolExecutionExceptionFromAContractMethod(): void
+    {
+        $this->repository->method('get')->willReturn(new ClientFacingMetaFailureToolFixture());
+
+        $result = $this->procedure->call('search');
+
+        self::assertEquals([new TextContent('Quota exceeded for this workspace')], $result->jsonSerialize()['content']);
+        self::assertTrue($result->jsonSerialize()['isError']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallShowsAToolExecutionExceptionFromTheContainer(): void
+    {
+        $this->repository->method('get')->willThrowException(new ToolExecutionException('This tool is disabled for your workspace'));
+
+        $result = $this->procedure->call('search');
+
+        self::assertEquals([new TextContent('This tool is disabled for your workspace')], $result->jsonSerialize()['content']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallNeverWritesAnUnresolvableToolToTheErrorLogFallback(): void
+    {
+        [$log, $previous] = $this->captureErrorLog();
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willThrowException(new \InvalidArgumentException('Invalid service id "../x"'));
+
+        try {
+            $procedure->call('../x');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+        } finally {
+            ini_set('error_log', $previous);
+        }
+
+        self::assertSame('', $this->readAndRemove($log));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReturnsTheToolBodysResultEvenWhenTheLoggerFails(): void
+    {
+        $procedure = new ToolsProcedure($this->repository, logger: new FailingLoggerFixture());
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new DatabaseFailureToolFixture());
+
+        $result = $procedure->call('search');
+
+        self::assertEquals([new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)], $result->jsonSerialize()['content']);
+    }
+
+    /**
+     * Points error_log at a fresh temp file, failing the test if that cannot be done
+     * (so an assertion about what was -- or was not -- written cannot pass vacuously).
+     *
+     * @return array{0: string, 1: string} The temp file and the previous error_log value.
+     */
+    private function captureErrorLog(): array
+    {
+        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
+        self::assertIsString($log);
+        $previous = ini_set('error_log', $log);
+        self::assertNotFalse($previous);
+        self::assertSame($log, ini_get('error_log'));
+
+        return [$log, (string) $previous];
+    }
+
+    private function readAndRemove(string $log): string
+    {
+        $written = (string) file_get_contents($log);
+        unlink($log);
+
+        return $written;
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -400,8 +490,7 @@ class ToolsTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testCallNeverWritesAToolBodyExceptionToTheErrorLogFallback(): void
     {
-        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
-        $previous = ini_set('error_log', (string) $log);
+        [$log, $previous] = $this->captureErrorLog();
         $procedure = new ToolsProcedure($this->repository);
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new DatabaseFailureToolFixture());
@@ -409,11 +498,10 @@ class ToolsTest extends TestCase
         try {
             $result = $procedure->call('search');
         } finally {
-            ini_set('error_log', (string) $previous);
+            ini_set('error_log', $previous);
         }
 
-        $written = (string) file_get_contents((string) $log);
-        unlink((string) $log);
+        $written = $this->readAndRemove($log);
         self::assertTrue($result->jsonSerialize()['isError']);
         self::assertSame('', $written);
     }
@@ -541,8 +629,7 @@ class ToolsTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testCallFallsBackToPhpsErrorLogWithoutALogger(): void
     {
-        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
-        $previous = ini_set('error_log', (string) $log);
+        [$log, $previous] = $this->captureErrorLog();
         $procedure = new ToolsProcedure($this->repository);
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new InternalDetailErrorThrowingToolFixture());
@@ -552,11 +639,10 @@ class ToolsTest extends TestCase
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException) {
         } finally {
-            ini_set('error_log', (string) $previous);
+            ini_set('error_log', $previous);
         }
 
-        $written = (string) file_get_contents((string) $log);
-        unlink((string) $log);
+        $written = $this->readAndRemove($log);
         self::assertStringContainsString('[tool: search]', $written);
         self::assertStringContainsString('/srv/app', $written);
     }
@@ -564,8 +650,7 @@ class ToolsTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testCallEscapesControlCharactersInTheToolNameInTheErrorLogFallback(): void
     {
-        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
-        $previous = ini_set('error_log', (string) $log);
+        [$log, $previous] = $this->captureErrorLog();
         $procedure = new ToolsProcedure($this->repository, new RateLimitGuard(new FailingRateLimiterStoreFixture()));
         $procedure->setServer(new Server('test-server', '1.0.0', defaultRateLimit: new RateLimitConfig(1, 60)));
         $this->repository->method('get')->willThrowException(new FakeNotFoundException('missing'));
@@ -575,11 +660,10 @@ class ToolsTest extends TestCase
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException) {
         } finally {
-            ini_set('error_log', (string) $previous);
+            ini_set('error_log', $previous);
         }
 
-        $written = (string) file_get_contents((string) $log);
-        unlink((string) $log);
+        $written = $this->readAndRemove($log);
         self::assertStringContainsString('[tool: x]: ok\\nPHP Fatal error', $written);
         self::assertStringNotContainsString("\nPHP Fatal error: forged", $written);
     }
@@ -587,8 +671,7 @@ class ToolsTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testCallEscapesTheWholeEntryIncludingTheExceptionInTheErrorLogFallback(): void
     {
-        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
-        $previous = ini_set('error_log', (string) $log);
+        [$log, $previous] = $this->captureErrorLog();
         $procedure = new ToolsProcedure($this->repository);
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new ForgingMessageErrorToolFixture());
@@ -598,11 +681,10 @@ class ToolsTest extends TestCase
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException) {
         } finally {
-            ini_set('error_log', (string) $previous);
+            ini_set('error_log', $previous);
         }
 
-        $written = (string) file_get_contents((string) $log);
-        unlink((string) $log);
+        $written = $this->readAndRemove($log);
         // error_log() itself appends exactly one newline: the entry is a single line.
         self::assertSame(1, substr_count(rtrim($written, "\n"), "\n") + 1);
         self::assertStringContainsString('bad query: x\\nPHP Fatal error: forged', $written);
@@ -612,8 +694,7 @@ class ToolsTest extends TestCase
     #[AllowMockObjectsWithoutExpectations]
     public function testCallNeverWritesABindingErrorToTheErrorLogFallback(): void
     {
-        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
-        $previous = ini_set('error_log', (string) $log);
+        [$log, $previous] = $this->captureErrorLog();
         $procedure = new ToolsProcedure($this->repository);
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new TypedParameterToolFixture());
@@ -624,11 +705,10 @@ class ToolsTest extends TestCase
         } catch (ErrorException $exception) {
             self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
         } finally {
-            ini_set('error_log', (string) $previous);
+            ini_set('error_log', $previous);
         }
 
-        $written = (string) file_get_contents((string) $log);
-        unlink((string) $log);
+        $written = $this->readAndRemove($log);
         self::assertSame('', $written);
     }
 
@@ -1640,6 +1720,19 @@ class BrokenSchemaToolFixture implements SchemaAwareClass
     public static function getOutputSchema(): array
     {
         return [];
+    }
+}
+
+class ClientFacingMetaFailureToolFixture implements ProvideMeta
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function getMeta(): array
+    {
+        throw new ToolExecutionException('Quota exceeded for this workspace');
     }
 }
 
