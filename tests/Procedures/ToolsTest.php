@@ -139,8 +139,11 @@ class ToolsTest extends TestCase
         $this->repository->method('get')->willReturn($value);
 
         ob_start();
-        $result = $this->procedure->call('search', ['string' => 'hello']);
-        $output = ob_get_clean();
+        try {
+            $result = $this->procedure->call('search', ['string' => 'hello']);
+        } finally {
+            $output = ob_get_clean();
+        }
 
         self::assertSame('', $output);
         self::assertEquals([
@@ -171,8 +174,7 @@ class ToolsTest extends TestCase
         $result = $this->procedure->call('search', ['q' => 'hello']);
 
         $text = $result->jsonSerialize()['content'][0]->jsonSerialize()['text'];
-        self::assertStringEndsWith('hello', $text);
-        self::assertNotSame(InvokableMethodsToolFixture::class . '::staticRun', $text);
+        self::assertMatchesRegularExpression('/^(closure|instance|static):hello$|^hello$/', $text);
     }
 
     public static function classMethodStringProvider(): array
@@ -182,6 +184,43 @@ class ToolsTest extends TestCase
             '__callStatic name' => [CallStaticToolFixture::class . '::statement'],
             'not callable' => ['See App\\Docs::usage for details'],
         ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReturnsAStringPairReachingOnlyCallStaticAsContent(): void
+    {
+        // is_callable() accepts this via __callStatic(), but nothing declares a static
+        // "statement" method, so it is list content -- never run.
+        CallStaticToolFixture::$called = false;
+        $this->repository->method('get')->willReturn([CallStaticToolFixture::class, 'statement']);
+
+        $result = $this->procedure->call('search', ['q' => 'DROP TABLE users']);
+
+        self::assertFalse(CallStaticToolFixture::$called);
+        self::assertSame([CallStaticToolFixture::class, 'statement'], $result->jsonSerialize()['structuredContent']);
+    }
+
+    public static function shadowedByCallStaticProvider(): array
+    {
+        return [
+            'private static method' => ['hidden'],
+            'instance method' => ['instanceOnly'],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('shadowedByCallStaticProvider')]
+    public function testCallReturnsAStringPairNamingANonPublicOrNonStaticMethodAsContent(string $method): void
+    {
+        // Callable only through __callStatic(): the declared method is private or
+        // not static, so this pair is content, not a public static tool.
+        CallStaticToolFixture::$called = false;
+        $this->repository->method('get')->willReturn([CallStaticToolFixture::class, $method]);
+
+        $result = $this->procedure->call('search');
+
+        self::assertFalse(CallStaticToolFixture::$called);
+        self::assertSame([CallStaticToolFixture::class, $method], $result->jsonSerialize()['structuredContent']);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1391,10 +1430,20 @@ class CallStaticToolFixture
 {
     public static bool $called = false;
 
+    public function instanceOnly(): string
+    {
+        return 'instance';
+    }
+
     public static function __callStatic(string $name, array $arguments): string
     {
         self::$called = true;
 
         return $name;
+    }
+
+    private static function hidden(): string
+    {
+        return 'hidden';
     }
 }
