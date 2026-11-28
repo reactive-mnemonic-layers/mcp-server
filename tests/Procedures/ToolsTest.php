@@ -231,6 +231,24 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallDoesNotExposeAPhpErrorsRawMessageToTheClient(): void
+    {
+        $this->repository->method('get')->willReturn(new InternalDetailErrorThrowingToolFixture());
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            $error = $exception->toError();
+            self::assertSame(['tool' => 'search'], $error->data());
+            self::assertStringNotContainsString('/srv/app', json_encode($error->jsonSerialize()) ?: '');
+            self::assertStringNotContainsString('InvoiceService', $exception->getMessage());
+            self::assertInstanceOf(TypeError::class, $exception->getPrevious());
+            self::assertStringContainsString('/srv/app', $exception->getPrevious()->getMessage());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallWrapsAContainerExceptionAsAMethodNotFoundError(): void
     {
         $this->repository->method('get')->willThrowException(new FakeContainerException('missing'));
@@ -1023,6 +1041,18 @@ class ValidationThrowingToolFixture
     public function __invoke(): never
     {
         throw new ValidationException('bad input');
+    }
+}
+
+class InternalDetailErrorThrowingToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new TypeError(
+            'App\\Internal\\Billing\\InvoiceService::charge(): Argument #1 ($customer) must be of type '
+            . 'App\\Internal\\Billing\\Customer, string given, called in /srv/app/src/Tools/ChargeTool.php on line 42',
+            7
+        );
     }
 }
 

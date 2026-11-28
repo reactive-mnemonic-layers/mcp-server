@@ -248,9 +248,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 'validation_message' => $exception->getMessage(),
             ]);
         } catch (Error $exception) {
+            // The raw \Error message/code are deliberately NOT echoed into the
+            // client-visible data: they are written for developers and routinely carry
+            // internal class/method names, argument types and file paths. The original
+            // \Error stays available server-side as this error's $previous -- the same
+            // treatment enforceRateLimit() gives a limiter failure.
             throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
-                'message' => $exception->getMessage(),
-                'code' => $exception->getCode(),
+                'tool' => $name,
             ]);
         } catch (ContainerExceptionInterface $exception) {
             throw ErrorException::fromErrorCode(ErrorCodes::METHOD_NOT_FOUND, $exception, [
