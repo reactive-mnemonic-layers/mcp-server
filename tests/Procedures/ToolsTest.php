@@ -347,16 +347,75 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallWrapsAValidationExceptionAsAnInvalidParamsError(): void
+    public static function toolBodyExceptionProvider(): array
     {
-        $this->repository->method('get')->willReturn(new ValidationThrowingToolFixture());
+        return [
+            'ValidationException from the tool body' => [new ValidationThrowingToolFixture()],
+            'ErrorException from the tool body' => [new ErrorExceptionThrowingToolFixture()],
+            'container exception from the tool\'s own service lookup' => [new ServiceLocatorFailureToolFixture()],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('toolBodyExceptionProvider')]
+    public function testCallReportsAnyNonClientFacingExceptionFromTheToolBodyAsAGenericLoggedResult(object $tool): void
+    {
+        // Not INVALID_PARAMS / METHOD_NOT_FOUND / the raw message: the tool ran and
+        // failed, so it is a tool result -- but only ToolExecutionException is shown.
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn($tool);
+
+        $result = $procedure->call('search');
+
+        self::assertEquals([
+            'resultType' => 'complete',
+            '_meta' => $this->expectedServerMeta(),
+            'content' => [new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)],
+            'isError' => true,
+        ], $result->jsonSerialize());
+        self::assertCount(1, $logger->records);
+        self::assertSame('error', $logger->records[0][0]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAFailingToolContractMethodAsAGenericLoggedResult(): void
+    {
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new BrokenSchemaToolFixture());
+
+        $result = $procedure->call('search', ['q' => 'x']);
+
+        self::assertEquals(
+            [new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)],
+            $result->jsonSerialize()['content']
+        );
+        self::assertTrue($result->jsonSerialize()['isError']);
+        self::assertStringContainsString('schema-registry.internal', $logger->records[0][2]['exception']->getMessage());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallNeverWritesAToolBodyExceptionToTheErrorLogFallback(): void
+    {
+        $log = tempnam(sys_get_temp_dir(), 'mcp-error-log');
+        $previous = ini_set('error_log', (string) $log);
+        $procedure = new ToolsProcedure($this->repository);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new DatabaseFailureToolFixture());
 
         try {
-            $this->procedure->call('search');
-            self::fail('Expected ErrorException was not thrown.');
-        } catch (ErrorException $exception) {
-            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+            $result = $procedure->call('search');
+        } finally {
+            ini_set('error_log', (string) $previous);
         }
+
+        $written = (string) file_get_contents((string) $log);
+        unlink((string) $log);
+        self::assertTrue($result->jsonSerialize()['isError']);
+        self::assertSame('', $written);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -722,24 +781,32 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallReturnsAGenericErrorResultForAPlainExceptionFromTheContainer(): void
+    public function testCallReportsAPlainExceptionFromTheContainerAsALoggedInternalError(): void
     {
-        // Not a ContainerExceptionInterface, so it reaches the catch-all branch.
+        // Not a ContainerExceptionInterface, but still a failure to RESOLVE the tool:
+        // a protocol error, with the message withheld and logged.
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willThrowException(new RuntimeException('redis://:secret@cache:6379 unreachable'));
 
-        $result = $this->procedure->call('search');
-
-        self::assertEquals(
-            [new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)],
-            $result->jsonSerialize()['content']
-        );
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        }
+        self::assertCount(1, $logger->records);
+        self::assertStringContainsString('secret', $logger->records[0][2]['exception']->getMessage());
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallReportsAToolThrownErrorExceptionAsASoftErrorResult(): void
+    public function testCallReportsAToolThrownErrorExceptionAsASoftErrorResultWithoutItsMessage(): void
     {
         // A tool execution error belongs in the result (isError: true), per MCP --
-        // even when the tool throws this package's own ErrorException.
+        // even when the tool throws this package's own ErrorException, whose message
+        // may come from a dependency (e.g. a JSON-RPC client) and is withheld.
         $this->repository->method('get')->willReturn(new ErrorExceptionThrowingToolFixture());
 
         $result = $this->procedure->call('search');
@@ -747,7 +814,7 @@ class ToolsTest extends TestCase
         self::assertEquals([
             'resultType' => 'complete',
             '_meta' => $this->expectedServerMeta(),
-            'content' => [new TextContent('custom tool error')],
+            'content' => [new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)],
             'isError' => true,
         ], $result->jsonSerialize());
     }
@@ -1555,6 +1622,32 @@ class ErrorThrowingToolFixture
     public function __invoke(): never
     {
         throw new TypeError('type error');
+    }
+}
+
+class BrokenSchemaToolFixture implements SchemaAwareClass
+{
+    public function __invoke(string $q = ''): string
+    {
+        return $q;
+    }
+
+    public static function getInputSchema(): array
+    {
+        throw new RuntimeException('schema-registry.internal:8081 unreachable');
+    }
+
+    public static function getOutputSchema(): array
+    {
+        return [];
+    }
+}
+
+class ServiceLocatorFailureToolFixture
+{
+    public function __invoke(): never
+    {
+        throw new FakeNotFoundException('Service "missing.service" not found');
     }
 }
 

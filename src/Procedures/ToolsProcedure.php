@@ -46,8 +46,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
     /**
      * The result content reported for a tool failure whose own message is withheld from
-     * the client (anything but a {@see ToolExecutionException} or a tool-thrown
-     * {@see ErrorException}).
+     * the client: anything a tool throws other than a {@see ToolExecutionException}.
      */
     public const string GENERIC_TOOL_ERROR_MESSAGE = 'The tool failed to complete the request.';
 
@@ -177,6 +176,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     }
                 }
 
+                // A PSR-11 container exception (METHOD_NOT_FOUND), a deliberate
+                // ErrorException and a PHP \Error (INTERNAL_ERROR, logged) each have their
+                // own handling below. Anything else get() throws is still a failure to
+                // RESOLVE the tool -- a protocol error, not a tool result -- and its
+                // message may carry infrastructure details, so it is logged and withheld.
+                if (!($exception instanceof ContainerExceptionInterface
+                    || $exception instanceof ErrorException
+                    || $exception instanceof Error)) {
+                    $this->logInternalError('Tool could not be resolved', $name, $exception);
+                    throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
+                }
+
                 throw $exception;
             }
             // Wired here, ahead of enforceRateLimit(), rather than inside
@@ -197,16 +208,31 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $toolInfo = $this->preToolExecution($tool, $arguments);
             try {
                 $content = $this->isInvokablePrimitive($tool) ? $tool(...$arguments) : $tool;
-            } catch (ErrorException $toolError) {
-                // An ErrorException thrown by the tool's OWN code is a tool execution
-                // error, which MCP reports inside the result (isError: true) so the
-                // model can see and react to it -- exactly what it was before rate
-                // limiting existed (it extends Exception, so the catch-all below took
-                // it). Only the ErrorExceptions raised around the tool (rate limiting,
-                // resolution, this package's own validation) are protocol errors.
+            } catch (ToolExecutionException $toolError) {
+                // Explicitly client-facing: a tool execution error is reported in the
+                // result (isError: true) so the model can see and react to it, as MCP
+                // recommends.
                 return new Tool(
                     'complete',
                     [$this->prepareContent($toolError->getMessage())],
+                    isError: true,
+                    meta: $meta
+                );
+            } catch (Exception $toolError) {
+                // Any other exception the tool body raises -- its own or one from its
+                // dependencies (a database, cache, HTTP or JSON-RPC client, a service
+                // locator, a validator), this package's ErrorException,
+                // ValidationException or a PSR container exception included -- is still
+                // a tool execution error (isError: true), but its message may carry
+                // infrastructure details, so the client only learns that the tool
+                // failed. Logged to a configured logger only, never to the error_log()
+                // fallback: tools routinely throw these for ordinary, client-triggerable
+                // failures ("not found"), which would otherwise let any client flood it.
+                $this->logger?->error('Tool call failed with an exception', ['tool' => $name, 'exception' => $toolError]);
+
+                return new Tool(
+                    'complete',
+                    [$this->prepareContent(self::GENERIC_TOOL_ERROR_MESSAGE)],
                     isError: true,
                     meta: $meta
                 );
@@ -299,19 +325,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 'tool' => $name,
                 'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
             ]);
-        } catch (ToolExecutionException $exception) {
-            // Explicitly client-facing: reported in the result (isError: true) so the
-            // model can see and react to it.
-            return new Tool(
-                'complete',
-                [$this->prepareContent($exception->getMessage())],
-                isError: true,
-                meta: $meta
-            );
         } catch (Exception $exception) {
-            // Any other exception -- often from the tool's dependencies (a database,
-            // cache or HTTP client) -- may carry infrastructure details in its message,
-            // so the client only learns that the tool failed; the original is logged.
+            // Reached by an exception from the processing AROUND the tool body (whose
+            // own exceptions are handled where it is invoked, above) -- e.g. a tool's
+            // SchemaAwareClass::getInputSchema() or ProvideMeta::getMeta() failing: a
+            // server-side fault, not a client-triggerable one, so logged (with the
+            // error_log() fallback) and withheld from the client.
             $this->logInternalError('Tool call failed with an exception', $name, $exception);
 
             return new Tool(
