@@ -379,20 +379,58 @@ class ToolsTest extends TestCase
 
     #[AllowMockObjectsWithoutExpectations]
     #[\PHPUnit\Framework\Attributes\DataProvider('hookErrorExceptionProvider')]
-    public function testCallReportsAnErrorExceptionFromAToolHookAsAGenericLoggedResult(object $tool): void
+    public function testCallSanitizesAnErrorExceptionFromAToolHookToItsCode(object $tool): void
     {
+        // A hook may still reject the request with a protocol error of its choosing
+        // (here a -32000 server error), but its message and data never reach the
+        // client.
         $logger = new RecordingLoggerFixture();
         $procedure = new ToolsProcedure($this->repository, logger: $logger);
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn($tool);
 
-        $result = $procedure->call('search', requestState: 'state');
-
-        $payload = json_encode($result->jsonSerialize(), JSON_UNESCAPED_SLASHES) ?: '';
-        self::assertStringNotContainsString('billing.internal', $payload);
-        self::assertEquals([new TextContent(ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE)], $result->jsonSerialize()['content']);
-        self::assertSame('Tool hook or contract method failed', (string) $logger->records[0][1]);
+        try {
+            $procedure->call('search', requestState: 'state');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32000, $exception->getCode());
+            $payload = json_encode($exception->toError()->jsonSerialize(), JSON_UNESCAPED_SLASHES) ?: '';
+            self::assertStringNotContainsString('billing.internal', $payload);
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        }
+        self::assertSame('Tool code raised a protocol error', (string) $logger->records[0][1]);
         self::assertSame('warning', $logger->records[0][0]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAValidationExceptionFromAToolHookAsInvalidParamsWithoutItsMessage(): void
+    {
+        $this->repository->method('get')->willReturn(new ValidationRejectingMetaToolFixture());
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallShowsAToolExecutionExceptionFromASelfRateLimitedCheck(): void
+    {
+        $procedure = new ToolsProcedure(
+            $this->repository,
+            new RateLimitGuard(new RecordingRateLimiterStoreFixture(new RateLimitStatus(true, 1, 2))),
+            new \Psr\Log\NullLogger()
+        );
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->repository->method('get')->willReturn(new QuotaRejectingSelfRateLimitedToolFixture());
+
+        $result = $procedure->call('search');
+
+        self::assertEquals([new TextContent('Quota exceeded for this workspace')], $result->jsonSerialize()['content']);
+        self::assertTrue($result->jsonSerialize()['isError']);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1019,17 +1057,14 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallPropagatesAnErrorExceptionThrownDuringResolutionItselfVerbatim(): void
+    public function testCallHonorsTheCodeOfAnErrorExceptionThrownDuringResolutionButNotItsMessageOrData(): void
     {
-        // Deliberately not narrowed to only a tool callable throwing ErrorException
-        // (the test above): a container that wants precise control over the
-        // JSON-RPC error a resolution failure surfaces -- a specific code/data for
-        // "tool disabled," say, rather than a generic METHOD_NOT_FOUND -- has
-        // exactly the same reason to throw this package's own ErrorException
-        // directly from get() itself, and it must be honored the same way, not
-        // overwritten by the ContainerExceptionInterface branch's own METHOD_NOT_FOUND.
+        // A container may still choose the JSON-RPC code a resolution failure surfaces
+        // (rather than a generic METHOD_NOT_FOUND) -- but get() also constructs the
+        // tool, whose dependencies may throw ErrorException with internal details, so
+        // only the code survives.
         $this->repository->method('get')->willThrowException(
-            new ErrorException('tool disabled', ErrorCodes::INVALID_PARAMS->value, data: ['reason' => 'maintenance'])
+            new ErrorException('upstream http://billing.internal:9000 down', ErrorCodes::INVALID_PARAMS->value, data: ['url' => 'http://billing.internal:9000'])
         );
 
         try {
@@ -1037,8 +1072,34 @@ class ToolsTest extends TestCase
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException $exception) {
             self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
-            self::assertSame('tool disabled', $exception->getMessage());
-            self::assertSame(['reason' => 'maintenance'], $exception->toError()->data());
+            self::assertSame('Invalid params', $exception->getMessage());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
+        }
+    }
+
+    public static function sanitizedCodeProvider(): array
+    {
+        return [
+            'standard JSON-RPC code' => [ErrorCodes::METHOD_NOT_FOUND->value, ErrorCodes::METHOD_NOT_FOUND->value, 'Method not found'],
+            'implementation-defined server code' => [-32050, -32050, 'Server error'],
+            'MCP code' => [McpErrorCodes::RATE_LIMITED->value, McpErrorCodes::RATE_LIMITED->value, 'Server error'],
+            'arbitrary code' => [500, ErrorCodes::INTERNAL_ERROR->value, 'Internal error'],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('sanitizedCodeProvider')]
+    public function testCallSanitizesAToolCodeErrorExceptionToItsCodeOnly(int $thrown, int $expected, string $message): void
+    {
+        $this->repository->method('get')->willThrowException(new ErrorException('secret detail', $thrown, data: ['secret' => 1]));
+
+        try {
+            $this->procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame($expected, $exception->getCode());
+            self::assertSame($message, $exception->getMessage());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
         }
     }
 
@@ -1084,16 +1145,23 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallValidatesStructuredContentAgainstTheToolsOutputSchema(): void
+    public function testCallReportsAResultBreakingTheToolsOutputSchemaAsAnInternalError(): void
     {
+        // The tool breaking its own declared contract is a server-side fault, not the
+        // client's invalid params; the details are logged, not shown.
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->repository->method('get')->willReturn(new OutputSchemaAwareToolFixture());
 
         try {
-            $this->procedure->call('search');
+            $procedure->call('search');
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException $exception) {
-            self::assertSame(ErrorCodes::INVALID_PARAMS->value, $exception->getCode());
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame(['tool' => 'search'], $exception->toError()->data());
         }
+        self::assertSame('error', $logger->records[0][0]);
     }
 
     #[AllowMockObjectsWithoutExpectations]
@@ -1903,6 +1971,32 @@ class ErrorExceptionStateToolFixture implements \Alcedo\Rml\McpServer\Contract\M
     public function __invoke(): string
     {
         return 'ok';
+    }
+}
+
+class ValidationRejectingMetaToolFixture implements ProvideMeta
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function getMeta(): array
+    {
+        throw new ValidationException('Invalid URI "http://10.0.3.7/internal"');
+    }
+}
+
+class QuotaRejectingSelfRateLimitedToolFixture implements SelfRateLimited
+{
+    public function __invoke(): string
+    {
+        return 'ok';
+    }
+
+    public function checkRateLimit(RateLimitContext $context): RateLimitStatus
+    {
+        throw new ToolExecutionException('Quota exceeded for this workspace');
     }
 }
 

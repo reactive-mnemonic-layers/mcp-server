@@ -9,6 +9,7 @@ use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
 use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
@@ -205,7 +206,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     } else {
                         $this->logToConfiguredLogger('error', 'Tool could not be resolved', $name, $exception);
                     }
-                    throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
+                    throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
                 }
 
                 throw $exception;
@@ -223,9 +224,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // even for a call that is then denied, so a shared (singleton) tool keeps
             // that denied call's requestState/_meta until its next call overwrites it;
             // only call()'s own flow should read that state.
-            $this->runToolHook(fn () => $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta));
+            $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
-            $toolInfo = $this->runToolHook(fn (): array => $this->preToolExecution($tool, $arguments));
+            $toolInfo = $this->preToolExecution($tool, $name, $arguments);
             try {
                 $content = $this->isInvokablePrimitive($tool) ? $tool(...$arguments) : $tool;
             } catch (ToolExecutionException $toolError) {
@@ -274,7 +275,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // so it goes to a configured logger at info level -- never to the
                 // error_log() fallback, which any client could otherwise flood.
                 $this->logToConfiguredLogger('info', 'Tool arguments did not bind to its parameters', $name, $bindingError);
-                throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $bindingError, [
+                throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $bindingError, [
                     'tool' => $name,
                     'validation_message' => "The arguments do not match the tool's parameters",
                 ]);
@@ -298,42 +299,42 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
             $preparedContent = $this->prepareContent($content);
             $isStructuredContent = is_array($content) || (is_object($content) && !($content instanceof ContentBlock));
-            $this->runToolHook(function () use ($tool, $isStructuredContent, $content, $preparedContent, $toolInfo, &$meta): void {
-                $this->postToolExecution($tool, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
-            });
+            $this->postToolExecution($tool, $name, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
 
             return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
-        } catch (ErrorException $exception) {
-            // Already a well-formed protocol error -- the rate-limit denial or
-            // INTERNAL_ERROR this method's own code can throw, or one thrown by
-            // $this->toolsContainer->get($name) itself: a container implementation
-            // that wants precise control over the JSON-RPC error a resolution failure
-            // surfaces (e.g. a specific code/message for "tool disabled" rather than a
-            // generic METHOD_NOT_FOUND) is honored as-is. (One thrown by the tool
-            // callable itself never reaches here: it is reported as an isError result
-            // where the tool is invoked, above.) Rethrown as-is rather than
-            // falling into the catch-all Exception branch below, which would
-            // otherwise mask its code/data behind a soft isError: true tool result,
-            // or the ContainerExceptionInterface branch, which would otherwise
-            // overwrite its deliberately-chosen code/data with a generic
-            // METHOD_NOT_FOUND one -- either would defeat the whole point of a
-            // container choosing to throw this specific type.
+        } catch (DeliberateErrorException $exception) {
+            // Composed by this package (rate limiting, argument binding and input
+            // validation, resolution, internal errors): passed to the client as-is.
             throw $exception;
+        } catch (ToolExecutionException $exception) {
+            // Client-facing wherever tool code raised it -- its body (handled above),
+            // a hook or contract method such as ProvideMeta::getMeta() or
+            // SelfRateLimited::checkRateLimit(), or its construction in get().
+            return new Tool(
+                'complete',
+                [$this->prepareContent($exception->getMessage())],
+                isError: true,
+                meta: $meta
+            );
+        } catch (ErrorException $exception) {
+            // Raised by code this package CALLS -- the container's get() (including
+            // the tool's construction), a tool hook or contract method, a
+            // SelfRateLimited/ProvideRateLimit check -- not composed here. Its code is
+            // honored, so a container or hook can still choose e.g. INVALID_PARAMS or
+            // METHOD_NOT_FOUND, but its message and data, which may be a dependency's
+            // (an internal URL, a DSN), never reach the client. Logged to a configured
+            // logger only: hooks receive client input, so this is client-triggerable.
+            $this->logToConfiguredLogger('warning', 'Tool code raised a protocol error', $name, $exception);
+            throw $this->sanitizedProtocolError($exception, $name);
         } catch (ValidationException $exception) {
-            // A rate-limited call that then fails here (e.g. schema validation, after
-            // a token was already consumed) does not surface the remaining allowance
-            // enforceRateLimit() may have already written into $meta -- a known,
-            // pre-existing asymmetry (an error response's `data` bag has never carried
-            // a successful result's `_meta` here, with or without rate limiting) and
-            // not something worth a new, bespoke data shape to close for this one
-            // narrow, informational case; the client learns its current allowance from
-            // any successful call, or from a RATE_LIMITED denial's own data once it is
-            // actually exhausted.
-            throw ErrorException::fromErrorCode(ErrorCodes::INVALID_PARAMS, $exception, [
-                'tool' => $name,
-                'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
-                'validation_message' => $exception->getMessage(),
-            ]);
+            // Likewise raised by code this package calls (a tool hook, the tool's
+            // construction, a container rejecting a malformed name): this package's
+            // own input-schema validation is reported where it runs, as a
+            // DeliberateErrorException. Still the client's request being rejected, so
+            // INVALID_PARAMS -- but without the message, which may hold an internal
+            // value (e.g. a model constructor rejecting a stored URI).
+            $this->logToConfiguredLogger('warning', 'Tool code rejected the request', $name, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['tool' => $name]);
         } catch (Error $exception) {
             // The raw \Error message/code are deliberately NOT echoed into the
             // client-visible data: they are written for developers and routinely carry
@@ -341,30 +342,20 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // recorded through the logger instead -- the same treatment
             // enforceRateLimit() gives a limiter failure.
             $this->logInternalError('Tool call failed with an internal error', $name, $exception);
-            throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
             ]);
         } catch (ContainerExceptionInterface $exception) {
-            throw ErrorException::fromErrorCode(ErrorCodes::METHOD_NOT_FOUND, $exception, [
+            throw DeliberateErrorException::of(ErrorCodes::METHOD_NOT_FOUND, $exception, [
                 'tool' => $name,
                 'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
             ]);
-        } catch (ToolExecutionException $exception) {
-            // Client-facing wherever the tool raised it -- its body (handled above),
-            // a contract method such as ProvideMeta::getMeta(), or its construction
-            // inside the container's get().
-            return new Tool(
-                'complete',
-                [$this->prepareContent($exception->getMessage())],
-                isError: true,
-                meta: $meta
-            );
         } catch (Exception $exception) {
-            // Reached by an exception from the processing AROUND the tool body (whose
-            // own exceptions are handled where it is invoked, above) -- e.g. a tool's
-            // SchemaAwareClass::getInputSchema() or ProvideMeta::getMeta() failing, or
-            // its MultiRoundTripRequest/RequireMeta hooks rejecting the request state
-            // or _meta they are handed. Withheld from the client, and logged to a
+            // Reached by any other exception from the processing AROUND the tool body
+            // (whose own exceptions are handled where it is invoked, above) -- e.g. a
+            // tool's getInputSchema() or getMeta() failing, or its
+            // MultiRoundTripRequest/RequireMeta hooks rejecting the request state or
+            // _meta they are handed. Withheld from the client, and logged to a
             // configured logger only: those hooks receive client input, so a client
             // could otherwise flood the error_log() fallback with crafted state.
             $this->logToConfiguredLogger('warning', 'Tool hook or contract method failed', $name, $exception);
@@ -376,6 +367,38 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 meta: $meta
             );
         }
+    }
+
+    /**
+     * Rebuilds an ErrorException raised by code this package calls so that only its
+     * code survives: a standard JSON-RPC code keeps its meaning, and an
+     * implementation-defined server-error code (-32000 to -32099, which includes every
+     * MCP-specific code such as RATE_LIMITED) is kept as-is -- each
+     * with this package's own message and only the tool name as data. Anything else
+     * becomes INTERNAL_ERROR. The original stays as the previous exception, server-side.
+     *
+     * @param ErrorException $exception The error raised by tool or container code.
+     * @param string $tool The tool being called.
+     *
+     * @return DeliberateErrorException
+     */
+    private function sanitizedProtocolError(ErrorException $exception, string $tool): DeliberateErrorException
+    {
+        if (ErrorCodes::isServerError($exception->getCode())) {
+            return new DeliberateErrorException(
+                ErrorCodes::CUSTOM_SERVER_ERROR->message(),
+                $exception->getCode(),
+                $exception,
+                ['tool' => $tool]
+            );
+        }
+
+        $code = ErrorCodes::fromValue($exception->getCode());
+        if ($code !== null && $code !== ErrorCodes::CUSTOM_SERVER_ERROR) {
+            return DeliberateErrorException::of($code, $exception, ['tool' => $tool]);
+        }
+
+        return DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $tool]);
     }
 
     /**
@@ -512,10 +535,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 $context,
                 $this->getServer()->defaultRateLimit()
             );
-        } catch (ErrorException $exception) {
-            // Already a well-formed protocol error (e.g. a SelfRateLimited tool
-            // signaling a specific condition itself) -- propagate it as-is rather
-            // than masking its code/data behind a generic INTERNAL_ERROR below.
+        } catch (ErrorException|ToolExecutionException $exception) {
+            // Propagated for call() to classify: a ToolExecutionException from a
+            // SelfRateLimited/ProvideRateLimit tool is shown to the client, and any
+            // other ErrorException a tool raises here is sanitized there (only this
+            // package's own DeliberateErrorExceptions reach the client unchanged).
             throw $exception;
         } catch (\Throwable $exception) {
             // \Throwable, not just Exception: a misbehaving store/tool implementation
@@ -528,7 +552,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // hostname, a DSN, even credentials). It is recorded through the logger
             // instead (see logInternalError()).
             $this->logInternalError('Rate limit enforcement failed', $name, $exception);
-            throw ErrorException::fromErrorCode(ErrorCodes::INTERNAL_ERROR, $exception, [
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, [
                 'tool' => $name,
             ]);
         }
@@ -537,16 +561,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         }
 
         if (!$status->allowed) {
-            throw new ErrorException(
-                sprintf('Rate limit exceeded for tool "%s"', $name),
-                McpErrorCodes::RATE_LIMITED->value,
+            throw DeliberateErrorException::of(
+                McpErrorCodes::RATE_LIMITED,
                 $previous,
                 [
                     'tool' => $name,
                     'limit' => $status->limit,
                     'retryAfterSeconds' => $status->retryAfterSeconds,
                     'resetAt' => $status->resetAt,
-                ]
+                ],
+                sprintf('Rate limit exceeded for tool "%s"', $name)
             );
         }
 
@@ -589,29 +613,6 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
         } catch (\Throwable) {
             // Deliberately ignored, see above.
-        }
-    }
-
-    /**
-     * Runs one of the tool's hooks or contract methods (multi-round-trip/meta wiring,
-     * schema lookup and validation, ProvideMeta). An ErrorException raised there is
-     * the TOOL's code passing on some dependency's error, not one this package chose
-     * to surface, so it is converted into a plain exception: it then reaches the
-     * generic, logged branch of call() instead of the client unchanged. This package's
-     * own ValidationException from schema validation passes through untouched.
-     *
-     * @template T
-     *
-     * @param callable(): T $hook The hook invocation.
-     *
-     * @return T
-     */
-    private function runToolHook(callable $hook): mixed
-    {
-        try {
-            return $hook();
-        } catch (ErrorException $exception) {
-            throw new \RuntimeException('A tool hook raised an ErrorException', 0, $exception);
         }
     }
 
@@ -728,13 +729,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * wiring stayed here instead.
      *
      * @param mixed $tool The tool resolved from the container (an object or a [$object, $method] pair).
+     * @param string $name The tool name.
      * @param array $arguments The arguments the tool will be called with.
      *
      * @return array A map with "isMetaProvider" and "isSchemaAware" flags describing the tool.
      *
-     * @throws ValidationException If the arguments do not satisfy the tool's input schema.
+     * @throws DeliberateErrorException INVALID_PARAMS if the arguments do not satisfy the
+     *                                   tool's input schema.
      */
-    private function preToolExecution(mixed $tool, array $arguments): array
+    private function preToolExecution(mixed $tool, string $name, array $arguments): array
     {
         $isMetaProvider = false;
         $isSchemaAware = false;
@@ -749,7 +752,20 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // `if ($theTool)` block a few lines up, so it being true already
             // guarantees $theTool was truthy.
             $inputSchema = call_user_func([get_class($theTool), 'getInputSchema']);
-            $this->schemaValidator->validateSchema($arguments, $inputSchema);
+            try {
+                $this->schemaValidator->validateSchema($arguments, $inputSchema);
+            } catch (ValidationException $exception) {
+                // This package's own check of the CLIENT's arguments: its message
+                // describes their mismatch with the declared schema, so it is shown.
+                // (A rate-limited call that fails here does not surface the remaining
+                // allowance enforceRateLimit() may already have written into $meta --
+                // an error's data has never carried a result's _meta.)
+                throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, [
+                    'tool' => $name,
+                    'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
+                    'validation_message' => $exception->getMessage(),
+                ]);
+            }
         }
 
         return [
@@ -764,15 +780,17 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * tool contributes into the result's `_meta` bag.
      *
      * @param mixed $tool The tool resolved from the container.
+     * @param string $name The tool name.
      * @param mixed $content The tool's result (a content block or the raw structured value).
      * @param array $toolInfo The flags returned by {@see self::preToolExecution()}.
      * @param array $meta The result's `_meta` bag, updated in place.
      *
      * @return void
      *
-     * @throws ValidationException If the result does not satisfy the tool's output schema.
+     * @throws DeliberateErrorException INTERNAL_ERROR if the result does not satisfy the
+     *                                   tool's own output schema.
      */
-    private function postToolExecution(mixed $tool, mixed $content, array $toolInfo, array &$meta): void
+    private function postToolExecution(mixed $tool, string $name, mixed $content, array $toolInfo, array &$meta): void
     {
         $theTool = $this->resolvePrimitiveObject($tool);
         // $theTool && is redundant on both branches below (not just defensive):
@@ -781,7 +799,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         // either flag being true there already guarantees $theTool is truthy here.
         if ($toolInfo['isSchemaAware']) {
             $outputSchema = call_user_func([get_class($theTool), 'getOutputSchema']);
-            $this->schemaValidator->validateSchema($content, $outputSchema);
+            try {
+                $this->schemaValidator->validateSchema($content, $outputSchema);
+            } catch (ValidationException $exception) {
+                // The TOOL's result breaking its own declared contract is a server-side
+                // fault, not the client's: INTERNAL_ERROR, with the details (which
+                // describe the tool's output) logged rather than shown.
+                $this->logToConfiguredLogger('error', 'Tool result does not match its output schema', $name, $exception);
+                throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
+            }
         }
 
         if ($toolInfo['isMetaProvider']) {
