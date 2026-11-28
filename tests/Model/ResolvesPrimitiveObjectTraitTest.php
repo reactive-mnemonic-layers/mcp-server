@@ -123,6 +123,8 @@ class ResolvesPrimitiveObjectTraitTest extends TestCase
             'static closure literal' => [ClosureBindableFixture::makeStaticClosureLiteral()],
             'plain function' => [strlen(...)],
             'unknown class pair' => [['No\\Such\\Klass', 'run']],
+            'class pair reachable only via __callStatic' => [[CallStaticOnlyFixture::class, 'anything']],
+            'class pair naming an instance method' => [[ClosureBindableFixture::class, 'method']],
             'known class, no such method' => [[ClosureBindableFixture::class, 'noSuchMethod']],
             'data string containing ::' => ['See ' . ClosureBindableFixture::class . '::staticMethod for details'],
             'unknown class string' => ['No\\Such\\Klass::run'],
@@ -159,5 +161,13 @@ class ClosureBindableFixture
     public static function makeStaticClosureLiteral(): Closure
     {
         return static fn (): string => self::staticMethod();
+    }
+}
+
+class CallStaticOnlyFixture
+{
+    public static function __callStatic(string $name, array $arguments): string
+    {
+        return $name;
     }
 }

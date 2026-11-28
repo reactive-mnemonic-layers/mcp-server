@@ -157,24 +157,49 @@ class ToolsTest extends TestCase
     public static function invokableToolProvider(): array
     {
         return [
-            'closure' => [fn (string $q): string => 'closure:' . $q],
-            'invokable object' => [new ScalarReturningToolFixture()],
-            'instance method pair' => [[new InvokableMethodsToolFixture(), 'instanceRun']],
-            'static method pair' => [[InvokableMethodsToolFixture::class, 'staticRun']],
-            'first-class static callable' => [InvokableMethodsToolFixture::staticRun(...)],
+            'closure' => [fn (string $q): string => 'closure:' . $q, 'closure:hello'],
+            'invokable object' => [new ScalarReturningToolFixture(), 'hello'],
+            'instance method pair' => [[new InvokableMethodsToolFixture(), 'instanceRun'], 'instance:hello'],
+            'static method on an object pair' => [[new InvokableMethodsToolFixture(), 'staticRun'], 'static:hello'],
+            'static method pair' => [[InvokableMethodsToolFixture::class, 'staticRun'], 'static:hello'],
+            'first-class static callable' => [InvokableMethodsToolFixture::staticRun(...), 'static:hello'],
         ];
     }
 
     #[AllowMockObjectsWithoutExpectations]
     #[\PHPUnit\Framework\Attributes\DataProvider('invokableToolProvider')]
-    public function testCallStillInvokesUnambiguousCallables(mixed $tool): void
+    public function testCallStillInvokesUnambiguousCallables(mixed $tool, string $expected): void
     {
         $this->repository->method('get')->willReturn($tool);
 
         $result = $this->procedure->call('search', ['q' => 'hello']);
 
-        $text = $result->jsonSerialize()['content'][0]->jsonSerialize()['text'];
-        self::assertMatchesRegularExpression('/^(closure|instance|static):hello$|^hello$/', $text);
+        self::assertEquals([new TextContent($expected)], $result->jsonSerialize()['content']);
+    }
+
+    public static function magicPairProvider(): array
+    {
+        return [
+            'object pair reachable only via __call' => [[new CallMagicToolFixture(), 'statement']],
+            'object pair naming __call itself' => [[new CallMagicToolFixture(), '__call']],
+            'class pair naming __callStatic itself' => [[CallStaticToolFixture::class, '__callStatic']],
+            'relative parent:: name' => [[InheritingInvokableMethodsToolFixture::class, 'parent::staticRun']],
+        ];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    #[\PHPUnit\Framework\Attributes\DataProvider('magicPairProvider')]
+    public function testCallReturnsAMagicOrRelativeMethodPairAsContent(array $pair): void
+    {
+        CallStaticToolFixture::$called = false;
+        CallMagicToolFixture::$called = false;
+        $this->repository->method('get')->willReturn($pair);
+
+        $result = @$this->procedure->call('search', ['q' => 'DROP TABLE users']);
+
+        self::assertFalse(CallStaticToolFixture::$called);
+        self::assertFalse(CallMagicToolFixture::$called);
+        self::assertSame($pair, $result->jsonSerialize()['structuredContent']);
     }
 
     public static function classMethodStringProvider(): array
@@ -1446,4 +1471,20 @@ class CallStaticToolFixture
     {
         return 'hidden';
     }
+}
+
+class CallMagicToolFixture
+{
+    public static bool $called = false;
+
+    public function __call(string $name, array $arguments): string
+    {
+        self::$called = true;
+
+        return $name;
+    }
+}
+
+class InheritingInvokableMethodsToolFixture extends InvokableMethodsToolFixture
+{
 }

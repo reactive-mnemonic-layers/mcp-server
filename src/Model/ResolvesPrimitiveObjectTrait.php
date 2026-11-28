@@ -103,17 +103,60 @@ trait ResolvesPrimitiveObjectTrait
             return ($reflection->getClosureCalledClass() ?? $reflection->getClosureScopeClass())?->getName();
         }
 
-        // Only a genuine callable array: one that merely starts with a class name is
-        // data, not a static tool. A string is never a tool (it is always returned as
-        // content -- see ToolsProcedure::isInvokableTool()), so it has no class either.
-        if (!is_array($primitive) || !is_callable($primitive)) {
-            return null;
-        }
-
-        if (is_string($primitive[0] ?? null) && class_exists($primitive[0])) {
+        // Only an array the call path will actually RUN (see isInvokablePrimitive()):
+        // anything else -- a string, a pair reachable only via __callStatic() -- is
+        // returned as content, so it must not pick up a class's rate limit either.
+        if (is_array($primitive) && is_string($primitive[0] ?? null) && $this->isInvokablePrimitive($primitive)) {
             return $primitive[0];
         }
 
         return null;
+    }
+
+    /**
+     * Whether a resolved primitive is code to RUN rather than content to return --
+     * the single rule shared by the tool call path and {@see self::resolvePrimitiveClass()},
+     * so a value is never throttled as a tool while being returned as content.
+     *
+     * Deliberately narrower than {@see is_callable()}, which also accepts any string
+     * naming a function or a `Class::method`, and any `[$target, 'name']` pair that
+     * only resolves through `__call()`/`__callStatic()` (e.g. a facade alias such as
+     * `['DB', 'statement']`) -- all just as likely to be plain content, and all of
+     * which would otherwise run with the client's arguments. Invoked only:
+     *
+     * - a `Closure`, or an invokable object;
+     * - a `[$object, 'method']` pair naming a declared public method;
+     * - a `[ClassName::class, 'method']` pair naming a declared public STATIC method.
+     *
+     * Never invoked: any string; a pair naming a magic method (`__call`,
+     * `__callStatic`) or one resolvable only through it; and a relative name such as
+     * `[Child::class, 'parent::run']` (deprecated by PHP; use `[Base::class, 'run']`).
+     *
+     * @param mixed $primitive The value resolved from the container.
+     *
+     * @return bool
+     */
+    private function isInvokablePrimitive(mixed $primitive): bool
+    {
+        if (is_string($primitive) || !is_callable($primitive)) {
+            return false;
+        }
+
+        if (!is_array($primitive)) {
+            return true;
+        }
+
+        [$target, $name] = $primitive;
+        if (in_array(strtolower($name), ['__call', '__callstatic'], true)) {
+            return false;
+        }
+
+        try {
+            $method = new \ReflectionMethod($target, $name);
+        } catch (\ReflectionException) {
+            return false;
+        }
+
+        return $method->isPublic() && (is_object($target) || $method->isStatic());
     }
 }

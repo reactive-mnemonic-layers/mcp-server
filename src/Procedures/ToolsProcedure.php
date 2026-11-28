@@ -179,7 +179,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $toolInfo = $this->preToolExecution($tool, $arguments);
             try {
-                $content = $this->isInvokableTool($tool) ? $tool(...$arguments) : $tool;
+                $content = $this->isInvokablePrimitive($tool) ? $tool(...$arguments) : $tool;
             } catch (ErrorException $toolError) {
                 // An ErrorException thrown by the tool's OWN code is a tool execution
                 // error, which MCP reports inside the result (isError: true) so the
@@ -443,45 +443,6 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             'limit' => $status->limit,
             'resetAt' => $status->resetAt,
         ];
-    }
-
-    /**
-     * Whether a resolved tool value is code to run rather than content to return.
-     *
-     * Deliberately narrower than {@see is_callable()}: a string is NEVER invoked. A
-     * string is callable whenever it happens to name a PHP function or a
-     * `Class::method` (including any name a `__callStatic()` class accepts), so
-     * static text content such as `'phpinfo'` or `'DB::statement'` would otherwise be
-     * executed -- with the client's arguments -- instead of returned. Only a
-     * `Closure`, an invokable object, or an `[$objectOrClass, 'method']` array is
-     * invoked; a container that wants a function or static method run returns it as
-     * a first-class callable (`search(...)`, `Tool::run(...)`) or an array pair. A
-     * `[ClassName::class, 'method']` pair of strings is invoked only when the class
-     * really declares that public static method: `is_callable()` also accepts any
-     * name a `__callStatic()` class (e.g. a facade alias such as `['DB',
-     * 'statement']`) would take, which is just as likely to be plain list content.
-     *
-     * @param mixed $tool The value resolved from the tools container.
-     *
-     * @return bool
-     */
-    private function isInvokableTool(mixed $tool): bool
-    {
-        if (is_string($tool) || !is_callable($tool)) {
-            return false;
-        }
-
-        if (is_array($tool) && is_string($tool[0])) {
-            try {
-                $method = new \ReflectionMethod($tool[0], $tool[1]);
-            } catch (\ReflectionException) {
-                return false;
-            }
-
-            return $method->isStatic() && $method->isPublic();
-        }
-
-        return true;
     }
 
     /**
