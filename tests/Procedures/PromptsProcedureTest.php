@@ -266,6 +266,42 @@ class PromptsProcedureTest extends TestCase
         }
     }
 
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetReportsAnUnknownPromptAsInvalidParamsWhenTheContainerReturnsNull(): void
+    {
+        $this->promptsContainer->method('get')->willReturn(null);
+        $logger = new RecordingLogger();
+        $procedure = new PromptsProcedure($this->promptsContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('missing');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Invalid params', $exception->getMessage());
+            self::assertSame([
+                'prompt' => 'missing',
+                'validation_message' => 'Unknown prompt "missing".',
+            ], $exception->toError()->data());
+        }
+        self::assertSame('info', $logger->records[0][0]);
+        self::assertSame('Prompt not found', $logger->records[0][1]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetReportsAnUnknownPromptWhenTheContainerReturnsSomethingElse(): void
+    {
+        $this->promptsContainer->method('get')->willReturn(['name' => 'summarize']);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        $this->expectException(ErrorException::class);
+        $this->expectExceptionCode(-32602);
+
+        $procedure->get('summarize');
+    }
+
     public function testGetWiresInputResponseAndRequestStateIntoThePrompt(): void
     {
         $prompt = new Prompt('summarize', messages: [new PromptMessage(Role::User, 'hi')]);
