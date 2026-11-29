@@ -7,7 +7,7 @@
 ├── composer.json
 ├── phpunit.xml.dist
 ├── examples/
-│   ├── server.php        # a complete server: tools, prompts, resources, completions, subscriptions
+│   ├── server.php        # a complete server configurations: tools, prompts, resources, completions, subscriptions
 │   ├── stdio.php         # stdio bootstrap: serve() until EOF
 │   └── http.php          # HTTP bootstrap with nyholm/psr7
 ├── src/

@@ -105,7 +105,7 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
         }
 
         if ($procedure instanceof McpPrimitive) {
-            $this->server->addCapability($procedure->name(), $procedure->capabilities());
+            $this->server->addCapability($procedure->name(), (object) $procedure->capabilities());
         }
 
         foreach ($procedure->getProceduresMap($this->getServer()) as $name => $procedure) {

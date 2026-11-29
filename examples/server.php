@@ -31,6 +31,7 @@ use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
 use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Role;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LogLevel;
 
 class ServerRepository implements ServerRepositoryInterface
 {
@@ -39,9 +40,10 @@ class ServerRepository implements ServerRepositoryInterface
         return new ServerModel(
             $name,
             $version,
-            'This is an example of MCP server using the STDIO',
+            'This is an example of MCP server',
             3600000,
-            'public'
+            'public',
+
         );
     }
 
@@ -53,43 +55,49 @@ class ServerRepository implements ServerRepositoryInterface
 
 class ToolsContainer implements ToolRepositoryInterface
 {
+    private const string TEST_TOOL_NAME = 'test_tool';
+
     public function list(string $cursor): array
     {
-        $tool = $this->get('test_tool');
-
-        return [$tool];
+        return [
+            [
+                'name' => self::TEST_TOOL_NAME,
+                'title' => 'Test Tool',
+                'description' => 'This is a tool for testing purposes',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'location' => [
+                            'type' => 'string',
+                            'description' => 'City name or zip code',
+                        ],
+                    ],
+                    'required' => ['location'],
+                ],
+                'annotations' => new ToolAnnotations('Test Tool'),
+                'icons' => [
+                    new Icon(
+                        'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
+                        'image/png',
+                        ['96x96']
+                    )
+                ]
+            ]
+        ];
     }
 
     public function has(string $id): bool
     {
-        return $id === 'test_tool';
+        return $id === self::TEST_TOOL_NAME;
     }
 
-    public function get(string $id): array
+    public function get(string $id): ?callable
     {
-        return [
-            'name' => $id,
-            'title' => 'Test Tool',
-            'description' => 'This is a tool for testing purposes',
-            'inputSchema' => [
-                'type' => 'object',
-                'properties' => [
-                    'location' => [
-                        'type' => 'string',
-                        'description' => 'City name or zip code',
-                    ],
-                ],
-                'required' => ['location'],
-            ],
-            'annotations' => new ToolAnnotations('Test Tool'),
-            'icons' => [
-                new Icon(
-                    'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
-                    'image/png',
-                    ['96x96']
-                )
-            ]
-        ];
+        if ($this->has($id)) {
+            return fn(string $location) => self::TEST_TOOL_NAME . ' :: ' . $location;
+        }
+
+        return null;
     }
 }
 
@@ -295,6 +303,65 @@ $container = new class (
     public function has(string $id): bool
     {
         return array_key_exists($id, $this->procedures);
+    }
+};
+
+$logger = new class implements \Psr\Log\LoggerInterface
+{
+    private $outputStream;
+
+    public function __construct()
+    {
+        $this->outputStream = STDERR;
+    }
+
+    public function log($level, string|\Stringable $message, array $context = []): void
+    {
+        $template = '[%s] %s :: %s' . PHP_EOL . '[%s] Context:' . PHP_EOL . '%s';
+        $now = new DateTime()->format('Y-m-d H:i:s.u');
+        var_export($context, true)
+            |> (fn($x) => sprintf($template, $now, $level, $message, $now, $x))
+            |> (fn($x) => fwrite($this->outputStream, $x));
+    }
+
+    public function emergency(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::EMERGENCY, $message, $context);
+    }
+
+    public function alert(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::ALERT, $message, $context);
+    }
+
+    public function critical(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::CRITICAL, $message, $context);
+    }
+
+    public function error(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::ERROR, $message, $context);
+    }
+
+    public function warning(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::WARNING, $message, $context);
+    }
+
+    public function notice(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::NOTICE, $message, $context);
+    }
+
+    public function info(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::INFO, $message, $context);
+    }
+
+    public function debug(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::DEBUG, $message, $context);
     }
 };
 

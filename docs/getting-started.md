@@ -104,18 +104,35 @@ final class ToolNotFound extends \RuntimeException implements NotFoundExceptionI
 
 final class WeatherTools implements ToolsContainer
 {
+    private array $tools = [];
+    
+    public function __construct()
+    {
+        $this->tools = [
+            'get_forecast' => function (string $city): array {
+                if ($city === '') {
+                    throw new ToolExecutionException('Please name a city');  // shown to the model
+                }
+    
+                return ['city' => $city, 'forecast' => 'sunny', 'high' => 24];
+            }
+        ];
+    }
+    
     public function list(string $cursor): array
     {
-        return [[
-            'name'        => 'get_forecast',
-            'title'       => 'Weather forecast',
-            'description' => 'Returns the forecast for a city',
-            'inputSchema' => [
-                'type'       => 'object',
-                'properties' => ['city' => ['type' => 'string', 'description' => 'City name']],
-                'required'   => ['city'],
-            ],
-        ]];
+        return [
+            [
+                'name'        => 'get_forecast',
+                'title'       => 'Weather forecast',
+                'description' => 'Returns the forecast for a city',
+                'inputSchema' => [
+                    'type'       => 'object',
+                    'properties' => ['city' => ['type' => 'string', 'description' => 'City name']],
+                    'required'   => ['city'],
+                ],
+            ]
+        ];
     }
 
     public function has(string $id): bool
@@ -129,13 +146,7 @@ final class WeatherTools implements ToolsContainer
             throw new ToolNotFound("Unknown tool $id");   // reported as METHOD_NOT_FOUND
         }
 
-        return function (string $city): array {
-            if ($city === '') {
-                throw new ToolExecutionException('Please name a city');  // shown to the model
-            }
-
-            return ['city' => $city, 'forecast' => 'sunny', 'high' => 24];
-        };
+        return $this->tools['get_forecast'];
     }
 }
 ```
@@ -268,7 +279,7 @@ M='"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcont
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{'"$M"'}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_forecast","arguments":{"city":"Sofia"},'"$M"'}}' \
-| php server.php
+| php stdio.php
 ```
 
 `server/discover` returns what the server supports:
@@ -325,7 +336,7 @@ depends on the client, but the entry usually looks like this:
   "mcpServers": {
     "weather": {
       "command": "php",
-      "args": ["/absolute/path/to/server.php"]
+      "args": ["/absolute/path/to/stdio.php"]
     }
   }
 }
