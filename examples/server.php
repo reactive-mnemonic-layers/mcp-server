@@ -3,8 +3,6 @@
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
-use Alcedo\Rml\McpServer\Attribute\McpTool;
-use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\McpProtocol;
@@ -67,13 +65,13 @@ class ToolsContainer implements ToolRepositoryInterface
         return $id === 'test_tool';
     }
 
-    public function get(string $id): ?McpTool
+    public function get(string $id): array
     {
-        return new McpTool(
-            name: $id,
-            title: 'Test Tool',
-            description: 'This is a tool for testing purposes',
-            inputSchema: [
+        return [
+            'name' => $id,
+            'title' => 'Test Tool',
+            'description' => 'This is a tool for testing purposes',
+            'inputSchema' => [
                 'type' => 'object',
                 'properties' => [
                     'location' => [
@@ -83,15 +81,15 @@ class ToolsContainer implements ToolRepositoryInterface
                 ],
                 'required' => ['location'],
             ],
-            annotations: new ToolAnnotations('Test Tool'),
-            icons: [
+            'annotations' => new ToolAnnotations('Test Tool'),
+            'icons' => [
                 new Icon(
                     'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
                     'image/png',
                     ['96x96']
                 )
             ]
-        );
+        ];
     }
 }
 

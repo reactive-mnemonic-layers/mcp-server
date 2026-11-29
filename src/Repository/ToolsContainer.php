@@ -2,11 +2,10 @@
 
 namespace Alcedo\Rml\McpServer\Repository;
 
-use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Psr\Container\ContainerInterface;
 
 /**
- * Interface for looking up MCP {@see McpTool} definitions.
+ * Interface for looking up MCP definitions.
  *
  * What `get()` returns for a tool decides how `tools/call` treats it. RUN with the
  * call's arguments: a `Closure`, an invokable object, an `[$object, 'method']` pair
@@ -24,7 +23,7 @@ interface ToolsContainer extends ContainerInterface
     /**
      * @param string $cursor An opaque cursor identifying the page of tools to return.
      *
-     * @return McpTool[]
+     * @return array Tool descriptions
      */
     public function list(string $cursor): array;
 }

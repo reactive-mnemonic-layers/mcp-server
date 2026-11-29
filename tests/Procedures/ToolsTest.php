@@ -63,7 +63,7 @@ class ToolsTest extends TestCase
 
     public function testListWrapsTheRepositoryToolsInAResult(): void
     {
-        $tools = [new McpTool('search')];
+        $tools = [['name' => 'search']];
         $this->repository->expects(self::once())
             ->method('list')
             ->with(base64_encode('10|1'))
