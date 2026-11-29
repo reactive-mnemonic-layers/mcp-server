@@ -22,8 +22,7 @@ namespace Alcedo\Rml\McpServer\Model;
  * reopen exactly the forgery this trait exists to close.
  *
  * Both methods are `static` (neither reads instance state) specifically so a
- * class with no per-request `$meta` bag to merge into -- e.g. {@see
- * \Alcedo\Rml\McpServer\Attribute\McpTool}, which resolves a "tools/list"
+ * class with no per-request `$meta` bag to merge into, which resolves a "tools/list"
  * descriptor's own `_meta` once from {@see \Alcedo\Rml\McpServer\Contract\MetaAwareClass::getMeta()}
  * via a `static` method of its own -- can still reach {@see self::withoutReservedMetaKeys()}
  * directly, rather than this filter only ever being reachable from an
@@ -47,8 +46,8 @@ trait ReservedMetaTrait
     /**
      * Matches case-insensitively: `_meta` keys are otherwise free-form strings, and
      * nothing requires a contribution to spell this namespace with the exact casing
-     * this package itself happens to use, so a differently-cased lookalike (e.g.
-     * `Com.Alcedo-Rml/rateLimit`) must be caught too, not just an exact match.
+     * this package itself happens to use, so a differently-cased lookalike
+     * must be caught too, not just an exact match.
      *
      * @param array $meta The tool/prompt/resources container's own contributed
      *                     `_meta` entries.

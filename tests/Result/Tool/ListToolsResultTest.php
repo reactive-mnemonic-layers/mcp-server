@@ -2,7 +2,6 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Result\Tool;
 
-use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 use PHPUnit\Framework\TestCase;
 
@@ -22,7 +21,7 @@ class ListToolsResultTest extends TestCase
 
     public function testJsonSerializeIncludesSetFields(): void
     {
-        $tool = new McpTool('search');
+        $tool = ['name' => 'search'];
 
         $result = new ListToolsResult(
             resultType: 'complete',
@@ -45,7 +44,7 @@ class ListToolsResultTest extends TestCase
 
     public function testPropertiesIncludeCachingHintsWhenTtlIsZeroAndMetaIsExposed(): void
     {
-        $tool = new McpTool('search');
+        $tool = ['name' => 'search'];
 
         $result = new ListToolsResult('complete', [$tool], 'cursor-1', meta: ['foo' => 'bar']);
 

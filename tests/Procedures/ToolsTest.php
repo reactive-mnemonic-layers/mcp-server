@@ -5,7 +5,7 @@ namespace Alcedo\Rml\McpServer\Tests\Procedures;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Attribute\McpTool;
-use Alcedo\Rml\McpServer\Attribute\RateLimit as RateLimitAttribute;
+use Alcedo\Rml\McpServer\RateLimit\RateLimit as RateLimitAttribute;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
@@ -63,7 +63,7 @@ class ToolsTest extends TestCase
 
     public function testListWrapsTheRepositoryToolsInAResult(): void
     {
-        $tools = [new McpTool('search')];
+        $tools = [['name' => 'search']];
         $this->repository->expects(self::once())
             ->method('list')
             ->with(base64_encode('10|1'))

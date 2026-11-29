@@ -19,7 +19,7 @@ trait ResolvesPrimitiveObjectTrait
      * relies entirely on this method's result to check a tool's
      * {@see \Alcedo\Rml\McpServer\Contract\SelfRateLimited}/{@see
      * \Alcedo\Rml\McpServer\Contract\ProvideRateLimit} implementation and its
-     * {@see \Alcedo\Rml\McpServer\Attribute\RateLimit} attribute -- a
+     * {@see \Alcedo\Rml\McpServer\RateLimit\RateLimit} attribute -- a
      * `ToolsContainer::get()` implementation resolving a tool as
      * `Closure::fromCallable([$toolInstance, 'method'])` (a common DI pattern) would
      * otherwise make the closure's own class ("Closure", which never carries a
@@ -86,7 +86,7 @@ trait ResolvesPrimitiveObjectTrait
      * {@see self::resolvePrimitiveObject()} to return: a `[ToolClass::class, 'method']`
      * pair, or a closure made from a static method
      * (`Closure::fromCallable([ToolClass::class, 'method'])` / `ToolClass::method(...)`).
-     * Only class-level metadata (e.g. a {@see \Alcedo\Rml\McpServer\Attribute\RateLimit}
+     * Only class-level metadata (e.g. a {@see \Alcedo\Rml\McpServer\RateLimit\RateLimit}
      * attribute) can be read from it -- instance contracts never apply without an
      * instance. A closure literal is excluded for the same reason it is in {@see
      * self::resolvePrimitiveObject()}: its scope is wherever it was written, not the tool.

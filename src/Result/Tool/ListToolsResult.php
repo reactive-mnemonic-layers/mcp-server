@@ -2,7 +2,6 @@
 
 namespace Alcedo\Rml\McpServer\Result\Tool;
 
-use Alcedo\Rml\McpServer\Attribute\McpTool;
 use Alcedo\Rml\McpServer\Contract\Model;
 use Alcedo\Rml\McpServer\Utility\CacheTrait;
 use Alcedo\Rml\McpServer\Result\Result;
@@ -20,7 +19,7 @@ readonly class ListToolsResult extends Result implements Model
      * Constructor method.
      *
      * @param string $resultType The type of the result, as defined by the MCP specification.
-     * @param McpTool[] $tools The tools available on the server.
+     * @param array $tools The tool descriptions available on the server.
      * @param string|null $nextCursor An opaque token representing the pagination position after
      *                                the last returned result. If present, there may be more
      *                                results available.
