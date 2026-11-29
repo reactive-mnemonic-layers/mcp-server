@@ -118,7 +118,7 @@ class StdioTransport extends BaseTransport
             throw new InputReadFailedException($message, previous: $request->error()->originalException());
         }
 
-        $this->log('Bytes read from input: ' . strlen($line), LogLevel::DEBUG);
+        $this->log('Bytes read from input: ' . strlen($line));
         $this->log('Input read successfully', context: $request->jsonSerialize());
 
         return $request;
@@ -168,7 +168,7 @@ class StdioTransport extends BaseTransport
             throw new OutputWriteFailedException($message);
         }
 
-        $encoded = json_encode($response);
+        $encoded = json_encode($response, JSON_UNESCAPED_SLASHES);
         if (json_last_error() !== JSON_ERROR_NONE) {
             $message = 'Cannot serialize output to JSON: ' . json_last_error_msg();
             $this->log($message, LogLevel::ERROR, []);
@@ -184,7 +184,7 @@ class StdioTransport extends BaseTransport
             throw new OutputWriteFailedException($message);
         }
 
-        $this->log(sprintf('Successfully write %d bytes', $bytes), LogLevel::DEBUG, []);
+        $this->log(sprintf('Successfully write %d bytes', $bytes));
 
         return $bytes;
     }

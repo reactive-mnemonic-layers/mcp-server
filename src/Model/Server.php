@@ -25,7 +25,7 @@ class Server implements Model, JsonSerializable
      * @param int $ttlMs The time, in milliseconds, that the response may be cached for.
      * @param string $cacheScope The scope the cached response applies to, e.g. "public" or "private".
      * @param string[] $supportedVersions The MCP protocol versions supported by the server.
-     * @param array $capabilities The MCP capabilities advertised by the server.
+     * @param \stdClass[] $capabilities The MCP capabilities advertised by the server.
      * @param RateLimitConfig|null $defaultRateLimit The rate limit applied to a "tools/call"
      *                                                 invocation whose tool declares none of its
      *                                                 own, via {@see \Alcedo\Rml\McpServer\RateLimit\RateLimitGuard}.
@@ -95,11 +95,11 @@ class Server implements Model, JsonSerializable
      * replacing any capabilities previously stored under that name.
      *
      * @param string $name The primitive's name, e.g. "tools" or "prompts".
-     * @param array $capabilities The capability flags to advertise for that primitive.
+     * @param \stdClass $capabilities The capability flags to advertise for that primitive.
      *
      * @return void
      */
-    public function addCapability(string $name, array $capabilities): void
+    public function addCapability(string $name, \stdClass $capabilities): void
     {
         $this->capabilities[$name] = $capabilities;
     }

@@ -31,6 +31,7 @@ use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
 use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Role;
 use Psr\Container\ContainerInterface;
+use Psr\Log\LogLevel;
 
 class ServerRepository implements ServerRepositoryInterface
 {
@@ -41,7 +42,8 @@ class ServerRepository implements ServerRepositoryInterface
             $version,
             'This is an example of MCP server',
             3600000,
-            'public'
+            'public',
+
         );
     }
 
@@ -301,6 +303,65 @@ $container = new class (
     public function has(string $id): bool
     {
         return array_key_exists($id, $this->procedures);
+    }
+};
+
+$logger = new class implements \Psr\Log\LoggerInterface
+{
+    private $outputStream;
+
+    public function __construct()
+    {
+        $this->outputStream = STDERR;
+    }
+
+    public function log($level, string|\Stringable $message, array $context = []): void
+    {
+        $template = '[%s] %s :: %s' . PHP_EOL . '[%s] Context:' . PHP_EOL . '%s';
+        $now = new DateTime()->format('Y-m-d H:i:s.u');
+        var_export($context, true)
+            |> (fn($x) => sprintf($template, $now, $level, $message, $now, $x))
+            |> (fn($x) => fwrite($this->outputStream, $x));
+    }
+
+    public function emergency(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::EMERGENCY, $message, $context);
+    }
+
+    public function alert(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::ALERT, $message, $context);
+    }
+
+    public function critical(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::CRITICAL, $message, $context);
+    }
+
+    public function error(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::ERROR, $message, $context);
+    }
+
+    public function warning(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::WARNING, $message, $context);
+    }
+
+    public function notice(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::NOTICE, $message, $context);
+    }
+
+    public function info(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::INFO, $message, $context);
+    }
+
+    public function debug(string|\Stringable $message, array $context = []): void
+    {
+        $this->log(LogLevel::DEBUG, $message, $context);
     }
 };
 
