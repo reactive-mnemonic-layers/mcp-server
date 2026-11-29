@@ -79,8 +79,7 @@ class PromptTest extends TestCase
 
     public function testConstructorStripsTheReservedMetaNamespaceFromTheGivenMeta(): void
     {
-        // Mirrors the fix applied to McpTool::resolveMeta() for "tools/list": a
-        // forged com.alcedo-rml/* entry must not reach a client via "prompts/list"
+        // A forged com.alcedo-rml/* entry must not reach a client via "prompts/list"
         // (jsonSerialize(), below) any more than it can via "prompts/get" (which
         // was already safe, through PromptsProcedure's own mergeProvidedMeta()
         // call on getMeta()) -- stripping it once here, at construction, protects
