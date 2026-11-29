@@ -39,7 +39,7 @@ class ServerRepository implements ServerRepositoryInterface
         return new ServerModel(
             $name,
             $version,
-            'This is an example of MCP server using the STDIO',
+            'This is an example of MCP server',
             3600000,
             'public'
         );
@@ -53,43 +53,49 @@ class ServerRepository implements ServerRepositoryInterface
 
 class ToolsContainer implements ToolRepositoryInterface
 {
+    private const string TEST_TOOL_NAME = 'test_tool';
+
     public function list(string $cursor): array
     {
-        $tool = $this->get('test_tool');
-
-        return [$tool];
+        return [
+            [
+                'name' => self::TEST_TOOL_NAME,
+                'title' => 'Test Tool',
+                'description' => 'This is a tool for testing purposes',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'location' => [
+                            'type' => 'string',
+                            'description' => 'City name or zip code',
+                        ],
+                    ],
+                    'required' => ['location'],
+                ],
+                'annotations' => new ToolAnnotations('Test Tool'),
+                'icons' => [
+                    new Icon(
+                        'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
+                        'image/png',
+                        ['96x96']
+                    )
+                ]
+            ]
+        ];
     }
 
     public function has(string $id): bool
     {
-        return $id === 'test_tool';
+        return $id === self::TEST_TOOL_NAME;
     }
 
-    public function get(string $id): array
+    public function get(string $id): ?callable
     {
-        return [
-            'name' => $id,
-            'title' => 'Test Tool',
-            'description' => 'This is a tool for testing purposes',
-            'inputSchema' => [
-                'type' => 'object',
-                'properties' => [
-                    'location' => [
-                        'type' => 'string',
-                        'description' => 'City name or zip code',
-                    ],
-                ],
-                'required' => ['location'],
-            ],
-            'annotations' => new ToolAnnotations('Test Tool'),
-            'icons' => [
-                new Icon(
-                    'https://images.icon-icons.com/2611/PNG/96/videoconference_remote_work_communication_meeting_online_icon_156845.png',
-                    'image/png',
-                    ['96x96']
-                )
-            ]
-        ];
+        if ($this->has($id)) {
+            return fn(string $location) => self::TEST_TOOL_NAME . ' :: ' . $location;
+        }
+
+        return null;
     }
 }
 

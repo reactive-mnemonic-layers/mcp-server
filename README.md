@@ -67,17 +67,28 @@ use Psr\Container\ContainerInterface;
 // 1. Describe and resolve your tools.
 final class Tools implements ToolsContainer
 {
+    private array $tools = [];
+    
+    public function __construct()
+    {
+        $this->tools = [
+            'add' => fn (int $a, int $b): int => $a + $b;   // a Closure is run with the arguments
+        ];
+    }
+    
     public function list(string $cursor): array
     {
-        return [[
-            'name' => 'add',
-            'description' => 'Adds two integers',
-            'inputSchema' => [
-                'type' => 'object',
-                'properties' => ['a' => ['type' => 'integer'], 'b' => ['type' => 'integer']],
-                'required' => ['a', 'b'],
-            ],
-        ]];
+        return [
+            [
+                'name' => 'add',
+                'description' => 'Adds two integers',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => ['a' => ['type' => 'integer'], 'b' => ['type' => 'integer']],
+                    'required' => ['a', 'b'],
+                ],
+            ]
+        ];
     }
 
     public function has(string $id): bool
@@ -87,7 +98,7 @@ final class Tools implements ToolsContainer
 
     public function get(string $id): mixed
     {
-        return fn (int $a, int $b): int => $a + $b;   // a Closure is run with the arguments
+        return $this->has($id) ? $this->tools[$id] : null;
     }
 }
 
