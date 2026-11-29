@@ -15,10 +15,12 @@ use Attribute;
  *
  * Deliberately not repeatable, and not bound to a particular method: it
  * applies uniformly to every tool resolved from the class it decorates.
- * A class whose `#[McpTool]`-tagged methods need different limits from one
- * another should implement {@see \Alcedo\Rml\McpServer\Contract\ProvideRateLimit}
- * instead and branch on the call's tool name, rather than this attribute
- * gaining a second, method-scoped identity to track alongside `#[McpTool]`'s.
+ * A class that backs several tools (e.g. one per public method, each
+ * resolved by the container as an `[$object, 'method']` pair) whose
+ * limits differ from one another should implement {@see
+ * \Alcedo\Rml\McpServer\Contract\ProvideRateLimit} instead and branch
+ * on the call's tool name, rather than this attribute gaining a second,
+ * method-scoped identity.
  */
 #[Attribute(Attribute::TARGET_CLASS)]
 final readonly class RateLimit

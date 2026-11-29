@@ -112,6 +112,31 @@ class McpServerTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testHandleReportsAnUnsupportedProtocolVersionWithItsOwnErrorCode(): void
+    {
+        $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);
+        $request = new Request('server/discover', [
+            '_meta' => [
+                'io.modelcontextprotocol/protocolVersion' => '1999-01-01',
+                'io.modelcontextprotocol/clientCapabilities' => [],
+            ],
+        ], 'request-1');
+
+        $this->transport->method('read')->willReturn($request);
+        $this->transport->expects($this->once())->method('write');
+
+        $response = $this->mcpServer->handle($server);
+
+        $this->assertTrue($response->isError());
+        $this->assertSame(-32022, $response->error()->code());
+        $this->assertSame('Unsupported protocol version', $response->error()->message());
+        $this->assertSame([
+            'supported' => ['2026-06-01', McpProtocol::MCP_VERSION],
+            'requested' => '1999-01-01',
+        ], $response->error()->data());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testHandleDoesNotWriteForANotification(): void
     {
         $server = new Server('test-server', '1.0.0', supportedVersions: ['2026-06-01']);

@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ServerProcedure;
@@ -52,14 +53,17 @@ class ServerDiscoverTest extends TestCase
                 'io.modelcontextprotocol/protocolVersion' => '2025-11-01',
                 'io.modelcontextprotocol/clientInfo' => ['name' => 'test-client', 'version' => '1.0.0'],
             ]);
-            self::fail('Expected UnsupportedProtocolVersionError was not thrown.');
-        } catch (UnsupportedProtocolVersionError $exception) {
+            self::fail('Expected an UNSUPPORTED_PROTOCOL error was not thrown.');
+        } catch (ErrorException $exception) {
+            // A JSON-RPC ErrorException, so the JSON-RPC server reports its code, message
+            // and data as they are, rather than a generic INTERNAL_ERROR.
             self::assertSame('Unsupported protocol version', $exception->getMessage());
             self::assertSame(-32022, $exception->getCode());
             self::assertSame([
                 'supported' => ['2026-01-01', '2026-06-28'],
                 'requested' => '2025-11-01',
-            ], $exception->getData());
+            ], $exception->toError()->data());
+            self::assertInstanceOf(UnsupportedProtocolVersionError::class, $exception->getPrevious());
         }
     }
 
@@ -69,7 +73,8 @@ class ServerDiscoverTest extends TestCase
         $discover = new ServerProcedure();
         $discover->setServer($server);
 
-        $this->expectException(UnsupportedProtocolVersionError::class);
+        $this->expectException(ErrorException::class);
+        $this->expectExceptionCode(-32022);
 
         $discover->discover([
             'io.modelcontextprotocol/protocolVersion' => '2026-06-01',

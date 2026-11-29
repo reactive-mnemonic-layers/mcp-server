@@ -79,7 +79,8 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *
      * @return Result
      *
-     * @throws ErrorException
+     * @throws ErrorException INVALID_PARAMS, among others, when the container returns
+     *                        anything other than a {@see Prompt} (e.g. null) for $name.
      */
     public function get(
         string $name,
@@ -90,8 +91,20 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
     ): Result {
         $meta = $this->getServer()->meta();
         try {
-            /** @var Prompt $prompt */
             $prompt = $this->promptsContainer->get($name);
+            if (!$prompt instanceof Prompt) {
+                // A container that answers an unknown name with null (or anything that is
+                // not a Prompt) instead of throwing: the client named a prompt that does
+                // not exist, which MCP reports as INVALID_PARAMS. Composed here, so the
+                // client's own prompt name is the only value it carries.
+                $this->logCalledCodeFailure('info', 'Prompt not found', ['prompt' => $name], new ValidationException(
+                    sprintf('Prompts container returned %s instead of a prompt', get_debug_type($prompt))
+                ));
+                throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, null, [
+                    'prompt' => $name,
+                    'validation_message' => sprintf('Unknown prompt "%s".', $name),
+                ]);
+            }
             $prompt->setInputResponses($inputResponses);
             $prompt->setRequestState($requestState);
             $prompt->setMeta($_meta);
@@ -102,6 +115,10 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->mergeProvidedMeta($meta, $prompt->getMeta());
 
             return new GetPromptResult('complete', $prompt->messages, $prompt->description, $meta);
+        } catch (DeliberateErrorException $exception) {
+            // Composed above (an unknown prompt): passed to the client as-is, not
+            // sanitized by the ErrorException branch below.
+            throw $exception;
         } catch (MissingPromptArgumentException $exception) {
             // The prompt's own check of the CLIENT's arguments. Only the argument's name
             // is taken from it, and only when the prompt really declares that argument;
