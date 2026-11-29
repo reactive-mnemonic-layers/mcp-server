@@ -2,4 +2,3 @@ vendor/
 .idea
 .claude
 .phpunit.result.cache
-/docs/

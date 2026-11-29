@@ -1,0 +1,203 @@
+# Transports
+
+A transport reads JSON-RPC messages from a channel, validates them and writes the
+responses. The library ships two transports and lets you write your own.
+
+| | `StdioTransport` | `HttpTransport` |
+|---|---|---|
+| Channel | stdin / stdout streams | A PSR-7 request and response |
+| Lifetime | Many messages; use `McpServer::serve()` | One message; use `McpServer::handle()` |
+| Framing | One JSON message per line (`\n`) | One JSON message per POST body |
+| Batches | Rejected | Rejected |
+| Extra validation | Readable input stream | Origin, method, Content-Type, Accept, MCP headers |
+
+Both transports require every request to carry `_meta` with
+`io.modelcontextprotocol/protocolVersion` and
+`io.modelcontextprotocol/clientCapabilities` (checked in `BaseTransport`). Otherwise the
+client gets `-32602 Invalid params`:
+
+```json
+{"code":-32602,"message":"Invalid params","data":{"reason":"Request must has \"_meta\" parameter","params":[]}}
+```
+
+## stdio
+
+```php
+use Alcedo\Rml\McpServer\Transport\StdioTransport;
+
+$mcp->withTransport(new StdioTransport(STDIN, STDOUT, $logger))->serve($server);
+```
+
+- Blank lines are skipped.
+- Malformed JSON returns `-32700 Parse error` (with `id: 0`), and the loop **continues**.
+- End of input (the client closed stdin) throws `EndOfInputException` inside the
+  transport. `serve()` catches it and returns normally, which is the clean way to shut
+  down.
+- A failure to **write** (`OutputWriteFailedException`) is *not* caught. It ends the loop,
+  because every later write would fail as well.
+- Notifications (messages without an `id`) are run, but no response is written.
+
+> Never write logs or debug output to stdout. Use stderr or a file.
+
+## Streamable HTTP
+
+```php
+use Alcedo\Rml\McpServer\Transport\HttpTransport;
+
+$transport = new HttpTransport($psrRequest, $psrResponse, $logger /*, $validators */);
+$rpcResponse = $mcp->withTransport($transport)->handle($server);
+$psrResponse = $transport->getOutput();     // always read the response back from the transport
+```
+
+The transport replaces the PSR-7 response when it sets a status (PSR-7 objects cannot be
+changed), so **always emit `$transport->getOutput()`**, not the response you passed in.
+The transport reads the headers from the PSR-7 request. When you build the request
+yourself from the PHP globals, copy the headers onto it (see
+[Getting started](getting-started.md#step-6b-run-over-http)).
+
+### Request validation
+
+```mermaid
+flowchart TD
+    R[POST /mcp] --> O{Origin allowed?}
+    O -- no --> E403[403 · -32600]
+    O -- yes --> M{Method is POST?}
+    M -- no --> E405[405 · -32600]
+    M -- yes --> CT{"Content-Type is<br/>application/json?"}
+    CT -- missing --> E400a[400 · -32600]
+    CT -- other --> E415[415 · -32600]
+    CT -- yes --> AC{"Accept allows<br/>application/json?"}
+    AC -- no --> E406[406 · -32600]
+    AC -- yes --> J{Valid JSON,<br/>single message?}
+    J -- bad JSON --> E700[-32700 Parse error]
+    J -- batch --> E400b[400 · batch rejected]
+    J -- yes --> META{"_meta has protocolVersion<br/>and clientCapabilities?"}
+    META -- no --> E602[-32602]
+    META -- yes --> H{"MCP-Protocol-Version, Mcp-Method<br/>(and Mcp-Name) match the body?"}
+    H -- no --> E020[400 · -32020 Header mismatch]
+    H -- yes --> RUN[Run the procedure]
+```
+
+The four input validators (`Transport\Validation\*`) run in this order by default:
+
+| Validator | Rule | Failure |
+|-----------|------|---------|
+| `OriginHeaderValidator(array $allowedOrigins = [])` | No `Origin` header: allowed. If the allow-list is empty, only a **same-origin** request (host and port equal to `Host`) is allowed. Otherwise the origin must be on the list exactly. | `403` |
+| `HttpMethodValidator(array $allowedMethods = ['POST'])` | The request method must be allowed | `405` |
+| `ContentTypeValidator(array $supported = ['application/json'])` | `Content-Type` must be present and its media type supported (parameters such as `charset` are ignored) | `400` when missing, `415` when unsupported |
+| `AcceptHeaderValidator(array $supported = ['application/json'])` | An empty `Accept`, `*/*`, or a header that contains a supported type passes | `406` |
+
+After the body has been read, the MCP headers are checked against it:
+
+| Header | Must equal | Required for |
+|--------|-----------|--------------|
+| `MCP-Protocol-Version` | `params._meta["io.modelcontextprotocol/protocolVersion"]` | every request |
+| `Mcp-Method` | `method` | every request |
+| `Mcp-Name` | `params.name`, or `params.uri` | `tools/call`, `prompts/get`, `resources/read` |
+
+Pass your own validator list to allow browser origins or more methods. **Passing a list
+replaces the default list**, so include every validator you want:
+
+```php
+use Alcedo\Rml\McpServer\Transport\Validation\{AcceptHeaderValidator, ContentTypeValidator, HttpMethodValidator, OriginHeaderValidator};
+
+$transport = new HttpTransport($request, $response, $logger, [
+    new OriginHeaderValidator(['https://app.example.com']),
+    new HttpMethodValidator(),
+    new ContentTypeValidator(),
+    new AcceptHeaderValidator(['application/json', 'text/event-stream']),
+]);
+```
+
+You can add validators of your own, such as an authentication check, by implementing
+`Transport\Validation\RequestValidatorInterface` and throwing a
+`ProcedureException` subclass with the HTTP status you want:
+
+```php
+use Alcedo\Rml\McpServer\Exception\ProcedureException;
+use Alcedo\Rml\McpServer\Transport\Validation\RequestValidatorInterface;
+use Psr\Http\Message\RequestInterface;
+
+final class BearerTokenValidator implements RequestValidatorInterface
+{
+    public function __construct(private readonly TokenVerifier $tokens) {}
+
+    public function validate(RequestInterface $request): void
+    {
+        $header = $request->getHeaderLine('Authorization');
+        if (!str_starts_with($header, 'Bearer ') || !$this->tokens->verify(substr($header, 7))) {
+            throw new ProcedureException('Unauthorized', -32600, [], 401);
+        }
+    }
+}
+```
+
+### HTTP status codes
+
+| Situation | Status |
+|-----------|--------|
+| Success | `200` |
+| A notification (the request had no `id`) | `202`, empty body |
+| A validation failure (`ProcedureException`) | The exception's status: `400`, `403`, `405`, `406` or `415` |
+| `Method not found` (`-32601`), including an unknown tool name | `404` |
+| `Unsupported protocol version` (`-32022`) from `server/discover` | `400` |
+| Any other JSON-RPC error | `200`, with the error in the body |
+
+### Example exchange
+
+```http
+POST /mcp HTTP/1.1
+Content-Type: application/json
+Accept: application/json
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: prompts/get
+Mcp-Name: summarize
+
+{"jsonrpc":"2.0","id":1,"method":"prompts/get","params":{"name":"summarize","arguments":{"text":"Hi"},"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+
+{"jsonrpc":"2.0","id":1,"result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"default","version":"1.0.0"}},"messages":[{"role":"user","content":{"type":"text","text":"Summarize the following text: Hi"}}],"description":"Summarizes a piece of text"}}
+```
+
+When the headers do not match the body:
+
+```http
+HTTP/1.1 400 Bad Request
+
+{"jsonrpc":"2.0","id":1,"error":{"code":-32020,"message":"Header mismatch: Mcp-Method header value \"tools/list\" does not match body value \"prompts/get\".","data":{"header":"Mcp-Method","headerValue":"tools/list","bodyValue":"prompts/get"}}}
+```
+
+> Server-to-client streaming (SSE) is not implemented. Every response is a single JSON
+> body. See [Subscriptions](subscriptions.md) for how notifications are delivered.
+
+## Writing a custom transport
+
+Implement `Contract\Transport`, or extend `Transport\BaseTransport`, which already
+checks `_meta` and gives you `log()`:
+
+```php
+interface Transport
+{
+    public function validateInput(): void;                                         // 1. before reading
+    public function read(): Request|BatchRequest;                                  // 2. parse one message
+    public function validatePreExecution(Request|BatchRequest $request): void;     // 3. before running
+    public function validatePostExecution(Response|BatchResponse $response): void; // 4. after running (e.g. set a status)
+    public function write(Response|BatchResponse $response): int;                  // 5. send (skipped for notifications)
+}
+```
+
+Contract for the exceptions:
+
+| Thrown from | Exception | Effect |
+|-------------|-----------|--------|
+| `validateInput()`, `read()`, `validatePreExecution()` | `ProcedureException` or `JsonRpc\Exception\ErrorException` | Turned into an error response, which is written to the transport |
+| `read()` | `InputReadFailedException` | `-32700 Parse error` |
+| `read()` | `EndOfInputException` | Stops `serve()` cleanly |
+| `write()` | `OutputWriteFailedException` | Propagates to the caller |
+
+A WebSocket transport, for example, would use `read()` to wait for the next frame, throw
+`EndOfInputException` when the socket closes, and use `serve()` to loop.

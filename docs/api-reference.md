@@ -1,0 +1,192 @@
+# API reference
+
+All public types, grouped by namespace. Every name is relative to `Alcedo\Rml\McpServer`.
+The signatures are abbreviated. The PHPDoc in the source is the authoritative reference.
+
+- [Root](#root)
+- [Contract](#contract)
+- [Repository](#repository)
+- [Procedures](#procedures)
+- [Transport](#transport)
+- [Model](#model)
+- [Result](#result)
+- [RateLimit](#ratelimit)
+- [Notification](#notification)
+- [Validator](#validator)
+- [Exception](#exception)
+- [Utility](#utility)
+
+## Root
+
+| Type | Signature / members | Notes |
+|------|---------------------|-------|
+| `McpServer` | `__construct(McpProtocol $protocol, JsonRpc\Factory\RequestFactory $factory)`<br>`withTransport(Transport): self`<br>`inDevMode(): self`<br>`handle(Model\Server): Response\|BatchResponse`<br>`serve(Model\Server): void` | `handle()` throws `RuntimeException` when no transport is set. `serve()` returns on `EndOfInputException`. |
+| `McpProtocol` (final) | `__construct(?ServerProcedure, ?ToolsProcedure, ?PromptsProcedure, ?ResourcesProcedure, ContainerInterface $provider, ?SubscriptionsProcedure = null, ?CompletionProcedure = null)`<br>`init(Model\Server): void`<br>`const MCP_VERSION = '2026-07-28'` | Extends `JsonRpc\ProceduresCollection`, implements `ServerAware` |
+| `McpErrorCodes` (enum: int) | `HEADER_MISMATCH = -32020`, `MISSING_REQUIRED_CLIENT_CAPABILITY = -32021`, `UNSUPPORTED_PROTOCOL = -32022`, `RATE_LIMITED = -32029`, `RESOURCE_NOT_FOUND = -32002` | |
+| `Role` (enum: string) | `User = 'user'`, `Assistant = 'assistant'` | |
+
+## Contract
+
+| Interface | Methods | Implemented by |
+|-----------|---------|----------------|
+| `Transport` | `validateInput()`, `read(): Request\|BatchRequest`, `validatePreExecution($request)`, `validatePostExecution($response)`, `write($response): int` | `Transport\*` |
+| `McpProcedure` | `getProceduresMap(Server): array<string, array{class-string, string}>` | Every procedure group |
+| `McpPrimitive` | `name(): string`, `capabilities(): array` | Tools, Prompts, Resources, Completion |
+| `ServerAware` | `setServer(Server)`, `getServer(): ?Server` | `McpProtocol`, most procedures (via `Model\ServerAwareTrait`) |
+| `NotificationEmitter` | `emit(Notification)`, `drain(SubscriptionFilter): Notification[]` | `Notification\InMemoryNotificationEmitter`, your own emitter |
+| `SchemaAwareClass` | `static getInputSchema(): array`, `static getOutputSchema(): array` | Tool objects |
+| `ProvideMeta` | `getMeta(): array` | Tool objects, resources container, `Prompt` |
+| `RequireMeta` | `setMeta(array)` | Tool objects, resources container, `Prompt` |
+| `MultiRoundTripRequest` | `setInputResponses(array)`, `setRequestState(string)` | Tool objects, resources container, `Prompt` |
+| `ProvideRateLimit` | `getRateLimit(RateLimitContext): ?RateLimitConfig` | Tool objects |
+| `SelfRateLimited` | `checkRateLimit(RateLimitContext): RateLimitStatus` | Tool objects |
+| `RateLimiterStore` | `consume(string $key, RateLimitConfig, int $tokens = 1): RateLimitStatus`, `peek(string $key, RateLimitConfig): RateLimitStatus` | Your store |
+| `RateLimitKeyResolver` | `resolve(RateLimitContext, RateLimitScope): string` | `RateLimit\ToolOnlyRateLimitKeyResolver`, your resolver |
+| `Model` | `properties(): array`, `meta(): array` | `Model\Server`, `Result\Result` |
+| `Validator` | `validate(mixed $value): void` | `Validator\*` |
+| `Annotations` | `toArray(): array` | `Result\Tool\ToolAnnotations` |
+| `MetaAwareClass`, `IconsAwareClass`, `AnnotationsAwareClass` | `static getMeta()`, `static getIcons()`, `static getAnnotations()` | Helper contracts for class-level metadata |
+
+## Repository
+
+| Interface | Methods |
+|-----------|---------|
+| `ToolsContainer` extends PSR-11 | `list(string $cursor): array` (tool descriptor arrays); `get()` / `has()` |
+| `PromptsContainer` extends PSR-11 | `list(string $cursor = ''): Prompt[]`; `get(): Prompt` / `has()` |
+| `ResourcesContainer` | `list(string $cursor = ''): Resource[]`, `read(string $uri): ResourceContents[]\|Result`, `listTemplates(string $cursor = ''): ResourceTemplate[]` |
+| `CompletionProvider` | `complete(PromptReference\|ResourceTemplateReference $ref, string $argumentName, string $argumentValue, array $contextArguments = []): array{values, total?, hasMore?}` |
+| `ServerRepository` | `findByName(string $name, string $version = ''): ?Server`, `getDefault(): Server` |
+
+## Procedures
+
+| Class | Constructor | JSON-RPC methods |
+|-------|-------------|------------------|
+| `ServerProcedure` | `()` | `server/discover` → `discover(array $_meta)` |
+| `ToolsProcedure` (final) | `(ToolsContainer, ?RateLimitGuard = null, ?LoggerInterface = null)` | `tools/list` → `list($_meta, $cursor = '')`; `tools/call` → `call($name, $arguments = [], $requestState = '', $inputResponses = [], $_meta = [])` |
+| `PromptsProcedure` | `(PromptsContainer, ?LoggerInterface = null)` | `prompts/list`, `prompts/get` → `get($name, $arguments = [], $requestState = '', $inputResponses = [], $_meta = [])` |
+| `ResourcesProcedure` | `(ResourcesContainer, ?LoggerInterface = null)` | `resources/list`, `resources/read` → `read($uri, $requestState = '', $inputResponses = [], $_meta = [])`, `resources/templates/list` → `listTemplates()` |
+| `CompletionProcedure` (final) | `(CompletionProvider, ?LoggerInterface = null)` | `completion/complete` → `complete(array $ref, array $argument, array $context = [], array $_meta = [])` |
+| `SubscriptionsProcedure` (final) | `(NotificationEmitter)` | `subscriptions/listen` → `listen(array $_meta, array $notifications = [])` |
+| `SanitizesCalledCodeErrorsTrait` | – | Internal error-translation helpers |
+
+`ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE` is `'The tool failed to complete the request.'`.
+
+## Transport
+
+| Class | Constructor | Notes |
+|-------|-------------|-------|
+| `BaseTransport` (abstract) | `(mixed $input, mixed $output, ?LoggerInterface = null)` | Checks `_meta` in `validatePreExecution()` |
+| `StdioTransport` | `(resource $input, resource $output, ?LoggerInterface = null)` | Newline-delimited JSON; EOF throws `EndOfInputException` |
+| `HttpTransport` | `(RequestInterface $input, ResponseInterface $output, ?LoggerInterface = null, ?RequestValidatorInterface[] $validators = null)` | `getOutput(): ResponseInterface` |
+| `Validation\RequestValidatorInterface` | `validate(RequestInterface): void` | |
+| `Validation\OriginHeaderValidator` | `(array $allowedOrigins = [])` | Empty list: same origin only |
+| `Validation\HttpMethodValidator` | `(array $allowedMethods = ['POST'])` | |
+| `Validation\ContentTypeValidator` | `(array $supportedContentTypes = ['application/json'])` | |
+| `Validation\AcceptHeaderValidator` | `(array $supportedMediaTypes = ['application/json'])` | |
+
+## Model
+
+| Class | Constructor / factories | Notes |
+|-------|-------------------------|-------|
+| `Server` | `(string $name, string $serverVersion, string $instructions = '', int $ttlMs = 0, string $cacheScope = 'public', array $supportedVersions = [], array $capabilities = [], ?RateLimitConfig $defaultRateLimit = null)` | `supportsVersion()`, `supportedVersions()`, `addSupportedVersion()`, `addCapability()`, `capabilities()`, `defaultRateLimit()`, `instructions()`, `serverName()`, `serverVersion()`, `properties()`, `meta()` |
+| `Annotations` | `(Role[] $audience = [], ?float $priority = null, ?string $lastModified = null)` | Priority in 0–1; `lastModified` must parse as a date |
+| `Icon` | `(string $src, ?string $mimeType = null, array $sizes = [], ?string $theme = null)` | `src` is `http(s)://` or `data:` |
+| `ElicitRequest` (final) | `::form(string $message, array $requestedSchema)`, `::url(string $message, string $url)` | Serializes as `elicitation/create` |
+| `Notification` (final) | `(string $method, array $params = [])`, `::toolsListChanged()`, `::promptsListChanged()`, `::resourcesListChanged()`, `::resourceUpdated($uri)`, `::subscriptionsAcknowledged($filter)` | |
+| `SubscriptionFilter` (final) | `(bool $toolsListChanged = false, bool $promptsListChanged = false, bool $resourcesListChanged = false, string[] $resourceSubscriptions = [])`, `::fromArray()` | `subscribesToResource($uri)` |
+| `PromptReference` (final) | `(string $name, ?string $title = null)`, `::fromArray()` | The name is validated |
+| `ResourceTemplateReference` (final) | `(string $uri)`, `::fromArray()` | A non-empty URI |
+| `ReservedMetaNamespace` | `const PREFIX = 'com.alcedo-rml/'` | |
+| `MetaAwareTrait` | `getMeta()` over `protected array $meta` | |
+| `RequestMetaAwareTrait` | `setMeta()`, `getRequestMeta()` | Implements `RequireMeta` |
+| `MultiRoundTripRequestTrait` | `get/setRequestState()`, `get/setInputResponses()` | Implements `MultiRoundTripRequest` |
+| `ServerAwareTrait` | `setServer()`, `getServer()`, `assertServerIsSame()` | |
+| `ReservedMetaTrait`, `MultiRoundTripWiringTrait`, `ResolvesPrimitiveObjectTrait` | – | Internal helpers |
+| `Content\ContentBlock` | `type()`, `outputParameters()`, `static build($template, $arguments, $annotations)` | |
+| `Content\TextContent` | `(string $text, ?Annotations = null, array $meta = [])` | |
+| `Content\ImageContent`, `Content\AudioContent` | `(string $data, string $mimeType, ?Annotations = null, array $meta = [])` | base64 data |
+| `Content\EmbeddedResource` | `(ResourceContents $resource, ?Annotations = null, array $meta = [])` | Wire type `resource` |
+| `Content\ResourceLink` | `(string $uri, string $name, ?string $title, ?string $description, ?string $mimeType, ?int $size, ?Annotations, array $meta)` | |
+| `Content\ContentTypes` (enum) | `TEXT`, `AUDIO`, `IMAGE`, `EMBEDDED_RESOURCE`, `RESOURCE_LINK`; `getClass()` | |
+| `Resource\ResourceContents` (abstract) | `(string $uri, ?string $mimeType = null)`, `::create(array)`, `getUrlPart(string)` | |
+| `Resource\TextResourceContents` | `(string $uri, string $text, ?string $mimeType = null)` | |
+| `Resource\BlobResourceContents` | `(string $uri, string $blob, ?string $mimeType = null)` | base64 blob |
+
+## Result
+
+| Class | Constructor | Serialized properties |
+|-------|-------------|-----------------------|
+| `Result` (abstract) | `(string $resultType, array $meta)` | `resultType`, `_meta` (when not empty), `properties()` |
+| `ServerResult` | `(string $resultType, Server $server)` | `supportedVersions`, `capabilities`, `instructions`, `ttlMs`, `cacheScope` |
+| `InputRequestsResult` | `(array $inputRequests, string $requestState)` | `resultType: input_required`, `inputRequests`, `requestState` |
+| `CompleteResult` | `(string $resultType, string[] $values, ?int $total = null, ?bool $hasMore = null, array $meta = [])` | `completion` (at most 100 values) |
+| `SubscriptionsListenResult` | `(string $resultType, string\|int $subscriptionId, Notification[] $pendingNotifications = [], array $meta = [])` | Everything is in `_meta` |
+| `ListAwareCachedResult` (abstract) | `(resultType, items, name, ?nextCursor, ttlMs, cacheScope, meta, additionalProperties)` | `<name>`, `nextCursor`, `ttlMs`, `cacheScope` |
+| `Tool\Tool` | `(string $resultType, ContentBlock[] $content, array\|object\|null $structuredContent = null, bool $isError = false, array $meta = [])` | `content`, `isError`, `structuredContent` |
+| `Tool\ListToolsResult` | `(string $resultType, array $tools, ?string $nextCursor = null, int $ttlMs = 0, string $cacheScope = 'public', array $meta = [])` | `tools`, `nextCursor`, cache |
+| `Tool\ToolAnnotations` | `(?string $title, ?bool $readOnlyHint, ?bool $destructiveHint, ?bool $idempotentHint, ?bool $openWorldHint)` | |
+| `Prompt\Prompt` | `(string $name, ?string $title, ?string $description, PromptArgument[] $arguments, Icon[] $icons, array $meta, PromptMessage[] $messages, array $additionalProperties)` | `buildPromptMessages(array $arguments, ?Annotations)` |
+| `Prompt\PromptArgument` | `(string $name, ?string $title = null, ?string $description = null, bool $required = false)` | |
+| `Prompt\PromptMessage` | `(Role $role, string $messageTemplate, ContentTypes $contentType = TEXT, ?Annotations $annotations = null)` | `buildPromptMessage(array $arguments, ?Annotations)` |
+| `Prompt\GetPromptResult` | `(string $resultType, PromptMessage[] $messages, ?string $description = null, array $meta = [], array $additionalProperties = [])` | |
+| `Prompt\ListPromptsResult` | as `ListAwareCachedResult` | `prompts` |
+| `Resource\Resource` (final) | `(string $uri, string $name, ?string $title, ?string $description, ?string $mimeType, ?int $size, ?Annotations, Icon[] $icons)` | |
+| `Resource\ResourceTemplate` (final) | `(string $uriTemplate, string $name, ?string $title, ?string $description, ?string $mimeType, ?Annotations, Icon[] $icons)` | |
+| `Resource\ReadResourceResult` | `(string $resultType, ResourceContents[] $contents, array $meta = [], array $additionalProperties = [])` | `contents` |
+| `Resource\ListResourceResult`, `Resource\ListResourceTemplatesResult` | as `ListAwareCachedResult` | `resources`, `resourceTemplates` |
+
+## RateLimit
+
+| Type | Signature | Notes |
+|------|-----------|-------|
+| `RateLimitGuard` (final) | `(RateLimiterStore $store, ?RateLimitKeyResolver $keyResolver = null)`<br>`check(object\|string\|null $tool, RateLimitContext, ?RateLimitConfig $serverDefault = null): ?RateLimitStatus` | `null` means unlimited |
+| `RateLimitConfig` (final, readonly) | `(int\|float\|string\|bool $limit, int\|float\|string\|bool $interval, RateLimitPolicy = FIXED_WINDOW, int\|float\|string\|bool\|null $burst = null, RateLimitScope = PER_TOOL_CLIENT)` | Properties: `limit`, `intervalSeconds`, `burst`, `policy`, `scope` |
+| `RateLimit` (attribute, `TARGET_CLASS`) | Same arguments as `RateLimitConfig` | `->config` |
+| `RateLimitStatus` (final, readonly) | `(bool $allowed, int $remaining, int $limit, int $retryAfterSeconds = 0, int $resetAt = 0)` | |
+| `RateLimitContext` (final, readonly) | `::forCall($toolName, $arguments, $meta)`, `::forUnknownTool(...)`; `argumentsHash()` | `toolName`, `arguments`, `meta`, `toolExists`; `UNKNOWN_TOOL_SENTINEL = 'unknown-tool'` |
+| `RateLimitPolicy` (enum) | `FIXED_WINDOW`, `SLIDING_WINDOW`, `TOKEN_BUCKET` | |
+| `RateLimitScope` (enum) | `GLOBAL`, `PER_TOOL`, `PER_CLIENT`, `PER_TOOL_CLIENT`, `PER_IDENTITY` | |
+| `ToolOnlyRateLimitKeyResolver` (final) | `resolve()` → `global`, `tool:<name>` or `unknown-tool` | The default resolver |
+
+## Notification
+
+| Class | Notes |
+|-------|-------|
+| `InMemoryNotificationEmitter` (final) | A queue for one process. `drain()` removes what it returns. |
+
+## Validator
+
+| Class | Purpose |
+|-------|---------|
+| `SchemaValidator` | `validate($schema, $label)` checks that a value is a JSON Schema object. `validateSchema(ContentBlock\|array $value, array $schema)` validates a value against a subset of JSON Schema. |
+| `NameValidator` | `validate($name, $label = 'name')`: `^[A-Za-z0-9_-]+$` |
+| `IconsValidator` | Every entry must be an `Icon` |
+
+## Exception
+
+| Exception | Extends | Used for |
+|-----------|---------|----------|
+| `ProcedureException` | `Exception` | Transport-level failure with `getData()` and `getHttpCode()` |
+| ↳ `BatchRequestNotSupportedException` | | Batch rejected (`400`) |
+| ↳ `HeaderMismatchException` | | `-32020`, `400` |
+| ↳ `MissingHeaderException` | | A required header is missing (`400`) |
+| ↳ `UnsupportedContentTypeException` | | `415` |
+| ↳ `UnsupportedHttpMethodException` | | `405` |
+| ↳ `NotAcceptableException` | | `406` |
+| ↳ `OriginNotAllowedException` | | `403` |
+| ↳ `UnsupportedProtocolVersionError` | | Describes a version mismatch (`-32022`, `400`). `server/discover` sends it to the client as a `DeliberateErrorException` that has this exception as `previous`. |
+| `ValidationException` | `Exception` | A model or schema is invalid |
+| ↳ `MissingPromptArgumentException` (final) | | `->argumentName` |
+| `ToolExecutionException` | `RuntimeException` | A tool error that the client should see (`isError: true`) |
+| `InputReadFailedException` | `RuntimeException` | The input could not be read or parsed (`-32700`) |
+| `OutputWriteFailedException` | `RuntimeException` | The output could not be written |
+| `EndOfInputException` | `RuntimeException` | The stream ended (stops `serve()`) |
+| `ServerAssertingException` | `InvalidArgumentException` | A different server was passed to `assertServerIsSame()` |
+| `DeliberateErrorException` (final, `@internal`) | `JsonRpc\Exception\ErrorException` | An error the library composed itself |
+
+## Utility
+
+| Type | Purpose |
+|------|---------|
+| `Cache` (readonly) | `(int $ttlMs, string $scope)`; serializes `ttlMs` and `cacheScope` |
+| `CacheTrait` | `initCache()`, `ttlMs()`, `cacheScope()` |
