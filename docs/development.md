@@ -88,12 +88,10 @@ surprised by them:
 
 | Area | Limitation |
 |------|------------|
-| Protocol negotiation | An unsupported `protocolVersion` in `server/discover` returns `-32603 Internal error` instead of the intended `-32022 UNSUPPORTED_PROTOCOL`. `UnsupportedProtocolVersionError` is a `ProcedureException`, which the JSON-RPC server treats as a generic exception when it is thrown inside a procedure. Other methods do not check the version at all. |
+| Protocol negotiation | Only `server/discover` checks the requested `protocolVersion` against the server's supported versions (`-32022`). The other methods accept any version, as long as `_meta` carries one. |
 | Streaming | No SSE or other server push. `subscriptions/listen` answers right away with the notifications queued so far (polling), so `listChanged` is not advertised. |
 | Batches | JSON-RPC batches are rejected by both transports. |
 | Pagination | `tools/list` always returns a `nextCursor` (page + 1), even on the last page. `prompts/list`, `resources/list` and `resources/templates/list` pass the cursor on but never return a `nextCursor`. |
-| Prompts | `prompts/get` cannot return `input_required`. A `PromptsContainer::get()` that returns `null` produces `-32603`; throw an `ErrorException` instead. |
+| Prompts | `prompts/get` cannot return `input_required`. |
 | Notifications | `InMemoryNotificationEmitter` works for one process only, and `drain()` is shared by all clients. |
 | Rate limiting | The default key resolver has no caller identity, so every caller of a tool shares one counter. |
-| `examples/http.php` | Builds the PSR-7 request without copying the HTTP headers, so the transport rejects every request (`Content-Type` is "missing"). Copy the headers as shown in [Getting started](getting-started.md#step-6b-run-over-http). |
-| Docblock | The docblock of `RateLimit\RateLimit` still mentions the removed `#[McpTool]` attribute. |

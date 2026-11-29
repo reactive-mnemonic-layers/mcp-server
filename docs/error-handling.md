@@ -22,7 +22,7 @@ Standard JSON-RPC 2.0 codes (`JsonRpc\DTO\ErrorCodes`):
 | `-32700` | Parse error | The body is not valid JSON |
 | `-32600` | Invalid request | An HTTP validation failure (Origin, method, content type, batch) |
 | `-32601` | Method not found | An unknown JSON-RPC method, or an unknown tool name |
-| `-32602` | Invalid params | `_meta` is missing, arguments fail the schema, a prompt argument is missing, a `ValidationException` |
+| `-32602` | Invalid params | `_meta` is missing, arguments fail the schema, an unknown prompt, a missing prompt argument, a `ValidationException` |
 | `-32603` | Internal error | A server-side fault. The details are only in the log |
 
 MCP-specific codes (`McpErrorCodes`):
@@ -32,7 +32,7 @@ MCP-specific codes (`McpErrorCodes`):
 | `-32002` | `RESOURCE_NOT_FOUND` | Your resources container throws it from `read()` |
 | `-32020` | `HEADER_MISMATCH` | An HTTP MCP header is missing or does not match the body |
 | `-32021` | `MISSING_REQUIRED_CLIENT_CAPABILITY` | Reserved for your code: a capability the client did not declare is needed |
-| `-32022` | `UNSUPPORTED_PROTOCOL` | The requested protocol version is not supported (see [known limitations](development.md#known-limitations)) |
+| `-32022` | `UNSUPPORTED_PROTOCOL` | `server/discover` was asked for a protocol version the server does not support. The data lists `supported` and `requested`. Over HTTP the status is `400`. |
 | `-32029` | `RATE_LIMITED` | A `tools/call` was denied by the rate limiter |
 
 ## Protocol errors vs. tool errors

@@ -148,11 +148,17 @@ them defaults in a [custom prompt](#custom-prompts) if that matters.
 
 ## Unknown prompt names
 
-`get()` **must** either return a `Prompt` or throw. If it returns `null`, the call fails
-with a generic `-32603 Internal error`. Throw a JSON-RPC `ErrorException` with the code
-you want the client to see. `INVALID_PARAMS` is what the MCP specification recommends
-for an unknown prompt name. Only the **code** reaches the client. The library replaces
-the message with the standard text for that code and sets the data to `{"prompt": name}`.
+If `get()` returns `null`, or anything else that is not a `Prompt`, the library reports
+an unknown prompt as `-32602 Invalid params`, which is what the MCP specification
+recommends. It also logs the event at `info`:
+
+```json
+{"code":-32602,"message":"Invalid params","data":{"prompt":"nope","validation_message":"Unknown prompt \"nope\"."}}
+```
+
+You can also throw a JSON-RPC `ErrorException` from `get()` to choose another code, as the
+container above does. Only the **code** reaches the client. The library replaces the
+message with the standard text for that code and sets the data to `{"prompt": name}`.
 
 ## Custom prompts
 

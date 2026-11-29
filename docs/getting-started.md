@@ -252,8 +252,9 @@ if (!$rpcResponse->isNotification()) {
 }
 ```
 
-In a framework (Symfony, Laravel, Slim and so on), take the PSR-7 request from the
-framework and return `$transport->getOutput()` from your controller.
+[`examples/http.php`](../examples/http.php) is a complete version of this bootstrap. In a
+framework (Symfony, Laravel, Slim and so on), take the PSR-7 request from the framework
+and return `$transport->getOutput()` from your controller.
 
 See [Transports](transports.md) for the headers the HTTP transport requires and the
 HTTP status codes it returns.
@@ -331,8 +332,12 @@ depends on the client, but the entry usually looks like this:
 ```
 
 The client must speak protocol revision `2026-07-28`, which sends `_meta` on every
-request and has no `initialize` handshake. A client that sends another version gets an
-error.
+request and has no `initialize` handshake. If a client asks `server/discover` for a
+version the server does not support, it gets `-32022` and the list of supported versions:
+
+```json
+{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"1999-01-01"}}
+```
 
 ## Next steps
 

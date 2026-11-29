@@ -140,6 +140,7 @@ final class BearerTokenValidator implements RequestValidatorInterface
 | A notification (the request had no `id`) | `202`, empty body |
 | A validation failure (`ProcedureException`) | The exception's status: `400`, `403`, `405`, `406` or `415` |
 | `Method not found` (`-32601`), including an unknown tool name | `404` |
+| `Unsupported protocol version` (`-32022`) from `server/discover` | `400` |
 | Any other JSON-RPC error | `200`, with the error in the body |
 
 ### Example exchange
