@@ -1,0 +1,368 @@
+# Tools
+
+Tools are functions that the model can call. The library exposes them through two methods:
+
+| Method | Purpose |
+|--------|---------|
+| `tools/list` | Lists the tools the server offers (name, description, schemas and so on). |
+| `tools/call` | Runs a tool with arguments and returns its result. |
+
+You provide tools by implementing `Repository\ToolsContainer` and passing it to
+`Procedures\ToolsProcedure`.
+
+- [The `ToolsContainer` interface](#the-toolscontainer-interface)
+- [Tool descriptors (`tools/list`)](#tool-descriptors-toolslist)
+- [What `get()` may return](#what-get-may-return)
+- [Return values and how they become results](#return-values-and-how-they-become-results)
+- [Input and output schemas](#input-and-output-schemas)
+- [Reporting errors from a tool](#reporting-errors-from-a-tool)
+- [Contributing `_meta` to the result](#contributing-_meta-to-the-result)
+- [Reading the request's `_meta`](#reading-the-requests-_meta)
+- [Pagination](#pagination)
+- [A complete class-based tool](#a-complete-class-based-tool)
+
+## The `ToolsContainer` interface
+
+```php
+namespace Alcedo\Rml\McpServer\Repository;
+
+interface ToolsContainer extends \Psr\Container\ContainerInterface
+{
+    /** @return array Tool descriptors for the requested page */
+    public function list(string $cursor): array;
+
+    // inherited from PSR-11:
+    // public function get(string $id): mixed;   // resolves the tool to run
+    // public function has(string $id): bool;    // is this tool registered?
+}
+```
+
+- `get()` resolves a tool by name for `tools/call`. For an unknown name, throw a PSR-11
+  `NotFoundExceptionInterface`. The client then gets `-32601 Method not found`.
+- `has()` must answer truthfully. Rate limiting and error classification rely on it to
+  tell made-up names from real tools whose construction failed.
+
+Because the interface extends PSR-11, the container of a framework such as Symfony DI or
+PHP-DI can be the tools container itself. You only add `list()`.
+
+## Tool descriptors (`tools/list`)
+
+`list()` returns an array of **descriptor arrays**, which are serialized to the client as
+they are. Use the field names of the MCP specification:
+
+```php
+[
+    'name'         => 'get_forecast',              // required, unique
+    'title'        => 'Weather forecast',          // optional, for display
+    'description'  => 'Returns the forecast for a city',
+    'inputSchema'  => [                            // JSON Schema of the arguments
+        'type' => 'object',
+        'properties' => ['city' => ['type' => 'string']],
+        'required' => ['city'],
+    ],
+    'outputSchema' => [ /* JSON Schema of structuredContent */ ],
+    'annotations'  => new ToolAnnotations(title: 'Weather', readOnlyHint: true, openWorldHint: true),
+    'icons'        => [new Icon('https://example.com/sun.png', 'image/png', ['48x48'])],
+    '_meta'        => ['com.example/owner' => 'weather-team'],
+]
+```
+
+This format matches the arrays that many frameworks already produce (for example
+Symfony's MCP bundle), so you can return those arrays directly.
+
+`Result\Tool\ToolAnnotations` takes optional `title`, `readOnlyHint`, `destructiveHint`,
+`idempotentHint` and `openWorldHint`, and serializes only the fields that are set.
+
+> **The descriptor is only what the client sees.** Schema validation in `tools/call` is
+> controlled by the tool **object**, through [`SchemaAwareClass`](#input-and-output-schemas),
+> not by `inputSchema` in the descriptor. Return the same schema from both places to
+> keep them in sync.
+
+## What `get()` may return
+
+`ToolsProcedure` decides from the type of the value whether to **run** it or to return it
+**as content**:
+
+| `get()` returns | Behaviour |
+|-----------------|-----------|
+| `Closure`, including first-class callables such as `search(...)` and `Tool::run(...)` | **Run** with the arguments |
+| An object with `__invoke()` | **Run** |
+| `[$object, 'method']`, where the method is public | **Run** |
+| `[ClassName::class, 'method']`, where the method is public and static | **Run** |
+| Any string, even `'strlen'` or `'Foo::bar'` | Returned as **content** |
+| A pair that only works through `__call` / `__callStatic`, or `'parent::x'` | Returned as **content** |
+| Any other array or object | Returned as **content** |
+
+Arguments are passed **by name** (`$tool(...$arguments)`), so the keys of the JSON
+arguments must match the parameter names:
+
+```php
+// {"name":"add","arguments":{"a":2,"b":3}}  →  $tool(a: 2, b: 3)
+public function get(string $id): mixed
+{
+    return match ($id) {
+        'add'    => fn (int $a, int $b): int => $a + $b,
+        'search' => [$this->searchService, 'search'],
+        'now'    => Clock::now(...),
+        default  => throw new ToolNotFound($id),
+    };
+}
+```
+
+When the arguments do not fit the parameters (an unknown name, a missing required
+parameter or a wrong type), the client gets `-32602 Invalid params` with the message
+*"The arguments do not match the tool's parameters"*. PHP's own message, which names
+internal classes and files, is not sent.
+
+> To return a **string** as content, return it directly. To **run** a function or a
+> static method, return a first-class callable (`strlen(...)`) or an array pair, never a
+> string.
+
+## Return values and how they become results
+
+The value a tool returns (or the content value from `get()`) becomes a `tools/call` result:
+
+| Return value | Result |
+|--------------|--------|
+| A `Result` subclass, for example `InputRequestsResult` or your own `Result\Tool\Tool` | Sent **as is**. Nothing is added, not even the server or rate-limit `_meta`. |
+| A `ContentBlock` (`TextContent`, `ImageContent` and so on) | `content: [block]` |
+| An array, or an object that is not a `ContentBlock` | `content: [text(JSON)]` **and** `structuredContent: value` |
+| A scalar (string, int, float or bool) | `content: [text(value)]` |
+
+```php
+return 'It is sunny';                              // text content
+return ['city' => 'Sofia', 'high' => 24];          // text (JSON) + structuredContent
+return new ImageContent(base64_encode($png), 'image/png');
+return new Tool('complete', [$text, $image], structuredContent: $data);   // full control
+```
+
+Every successful result carries the server's `_meta`
+(`io.modelcontextprotocol/serverInfo`), any `_meta` the tool contributes, and, when rate
+limiting is enabled, `com.alcedo-rml/rateLimit`.
+
+## Input and output schemas
+
+When the resolved tool **object** implements `Contract\SchemaAwareClass`, the library checks
+the arguments against `getInputSchema()` **before** the call and the structured result
+against `getOutputSchema()` **after** it:
+
+```php
+use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
+
+final class AddTool implements SchemaAwareClass
+{
+    public function __invoke(int $a, int $b): array
+    {
+        return ['sum' => $a + $b];
+    }
+
+    public static function getInputSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => ['a' => ['type' => 'integer'], 'b' => ['type' => 'integer']],
+            'required' => ['a', 'b'],
+        ];
+    }
+
+    public static function getOutputSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => ['sum' => ['type' => 'integer']],
+            'required' => ['sum'],
+        ];
+    }
+}
+```
+
+Arguments that do not match the schema return `-32602 Invalid params`, and the error tells
+the client what was wrong:
+
+```json
+{"code":-32602,"message":"Invalid params","data":{
+  "tool":"add","arguments":"{\"a\":\"x\",\"b\":3}",
+  "validation_message":"Value at \"a\" must be of type \"integer\""}}
+```
+
+A result that does not match the output schema is a server-side fault. The client gets
+`-32603 Internal error`, and the details go to the logger.
+
+The output schema is checked against the **structured** value when the tool returns an
+array. For any other return value it is checked against the content block's parameters
+(for text: `{"text": "..."}`). If a tool returns plain text, make `getOutputSchema()`
+return `[]`, which turns the check off.
+
+**Supported JSON Schema keywords:** `type` (including a list of types), `enum`,
+`properties`, `required`, `additionalProperties: false`, `items`, `minItems`, `maxItems`,
+`minLength`, `maxLength`, `pattern`, `minimum` and `maximum`. Other keywords are
+ignored. An empty schema (`[]`) accepts anything.
+
+## Reporting errors from a tool
+
+| What is thrown, and where | The client receives |
+|---------------------------|---------------------|
+| `Exception\ToolExecutionException`, from anywhere in the tool | A **result** with `isError: true` and **your message**. Use this for errors the model should see and react to. |
+| Any other `Exception` from the tool **body**, including `ValidationException` and JSON-RPC `ErrorException` | A **result** with `isError: true` and the generic text *"The tool failed to complete the request."* The real exception is logged at `warning`. |
+| A PHP `Error` from the tool body (for example `DivisionByZeroError`) | A protocol error, `-32603 Internal error`. Logged at `error`. |
+| A `ValidationException` from a hook (`getMeta()`, `setRequestState()` and so on) or from the tool's construction in `get()` | `-32602 Invalid params`, without the message. |
+| A JSON-RPC `ErrorException` from a hook or from `get()` | Its **code** is kept. The message and data are replaced by safe values. |
+
+```php
+use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
+
+if (!$this->weather->knows($city)) {
+    throw new ToolExecutionException("No forecast available for $city");
+}
+```
+
+```json
+{"resultType":"complete","content":[{"type":"text","text":"No forecast available for Atlantis"}],"isError":true}
+```
+
+See [Error handling](error-handling.md) for the full rules and
+[`tools/call` internals](tools-call-internals.md) for every branch.
+
+## Contributing `_meta` to the result
+
+A tool object that implements `Contract\ProvideMeta` can add entries to the result's
+`_meta` after it runs:
+
+```php
+use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+
+final class SearchTool implements ProvideMeta
+{
+    private array $meta = [];
+
+    public function __invoke(string $query): array
+    {
+        $hits = $this->index->search($query);
+        $this->meta = ['com.example/searchTimeMs' => $hits->timeMs];
+
+        return $hits->toArray();
+    }
+
+    public function getMeta(): array
+    {
+        return $this->meta;
+    }
+}
+```
+
+The server's own keys win when a key is used twice. Every key under the reserved
+`com.alcedo-rml/` prefix is **removed** (the match ignores case), so a tool cannot forge,
+for example, the rate-limit data. See
+[Content & models](content-and-models.md#_meta-and-the-reserved-namespace).
+
+## Reading the request's `_meta`
+
+A tool object that implements `Contract\RequireMeta` receives the request's `_meta` before
+it runs (and before its rate-limit hooks run). `Model\RequestMetaAwareTrait` implements it:
+
+```php
+use Alcedo\Rml\McpServer\Contract\RequireMeta;
+use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
+
+final class WhoAmI implements RequireMeta
+{
+    use RequestMetaAwareTrait;
+
+    public function __invoke(): string
+    {
+        $client = $this->getRequestMeta()['io.modelcontextprotocol/clientInfo']['name'] ?? 'unknown';
+
+        return "You are using $client";
+    }
+}
+```
+
+> If the container returns **the same instance** for every call (a shared service), the
+> injected state stays on the object until the next call overwrites it. Read it only while
+> `__invoke()` runs.
+
+## Pagination
+
+`tools/list` passes a cursor to `list()`. When the client sends no cursor, the library
+uses `base64_encode('10|1')` (page size 10, page 1). Each response carries a
+`nextCursor` with the page number increased by one. Decode it to page your data:
+
+```php
+public function list(string $cursor): array
+{
+    [$size, $page] = array_map('intval', explode('|', base64_decode($cursor)));
+
+    return array_slice($this->descriptors, ($page - 1) * $size, $size);
+}
+```
+
+> `nextCursor` is always returned, even on the last page. When a page comes back empty,
+> the client has reached the end.
+
+## A complete class-based tool
+
+```php
+use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
+use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
+use Alcedo\Rml\McpServer\RateLimit\RateLimit;
+use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
+
+#[RateLimit(30, 'minute')]
+final class ForecastTool implements SchemaAwareClass, ProvideMeta
+{
+    private array $meta = [];
+
+    public function __construct(private readonly WeatherApi $api) {}
+
+    public function __invoke(string $city, int $days = 1): array
+    {
+        $forecast = $this->api->forecast($city, $days)
+            ?? throw new ToolExecutionException("Unknown city: $city");
+        $this->meta = ['com.example/source' => $this->api->name()];
+
+        return ['city' => $city, 'days' => $forecast];
+    }
+
+    public static function descriptor(): array
+    {
+        return [
+            'name' => 'get_forecast',
+            'description' => 'Daily forecast for up to 7 days',
+            'inputSchema' => self::getInputSchema(),
+            'outputSchema' => self::getOutputSchema(),
+            'annotations' => new ToolAnnotations(readOnlyHint: true, openWorldHint: true),
+        ];
+    }
+
+    public static function getInputSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => [
+                'city' => ['type' => 'string', 'minLength' => 1],
+                'days' => ['type' => 'integer', 'minimum' => 1, 'maximum' => 7],
+            ],
+            'required' => ['city'],
+            'additionalProperties' => false,
+        ];
+    }
+
+    public static function getOutputSchema(): array
+    {
+        return [
+            'type' => 'object',
+            'properties' => ['city' => ['type' => 'string'], 'days' => ['type' => 'array']],
+            'required' => ['city', 'days'],
+        ];
+    }
+
+    public function getMeta(): array
+    {
+        return $this->meta;
+    }
+}
+```
+
+See also: [Rate limiting](rate-limiting.md) · [Multi-round-trip requests](multi-round-trip.md) ·
+[Content & models](content-and-models.md)

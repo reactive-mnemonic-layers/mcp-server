@@ -1,0 +1,126 @@
+# Resources
+
+Resources are pieces of data, such as files, database records or API responses, that a
+client can read by URI and add to the model's context.
+
+| Method | Purpose |
+|--------|---------|
+| `resources/list` | Lists concrete resources. |
+| `resources/templates/list` | Lists URI templates (RFC 6570), such as `file:///{path}`. |
+| `resources/read` | Returns the contents of one URI. |
+
+You provide resources by implementing `Repository\ResourcesContainer` and passing it to
+`Procedures\ResourcesProcedure`.
+
+## The `ResourcesContainer` interface
+
+```php
+namespace Alcedo\Rml\McpServer\Repository;
+
+interface ResourcesContainer
+{
+    /** @return Resource[] */
+    public function list(string $cursor = ''): array;
+
+    /** @return ResourceContents[]|Result */
+    public function read(string $uri): array|Result;
+
+    /** @return ResourceTemplate[] */
+    public function listTemplates(string $cursor = ''): array;
+}
+```
+
+Unlike the tools and prompts containers, this interface does **not** extend PSR-11.
+
+## Example
+
+```php
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\McpErrorCodes;
+use Alcedo\Rml\McpServer\Model\Resource\BlobResourceContents;
+use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
+use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
+use Alcedo\Rml\McpServer\Result\Resource\Resource;
+use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
+
+final class DocsResources implements ResourcesContainer
+{
+    public function __construct(private readonly string $root) {}
+
+    public function list(string $cursor = ''): array
+    {
+        return [
+            new Resource('file:///README.md', 'readme', 'Project README', 'Start here', 'text/markdown'),
+            new Resource('file:///logo.png', 'logo', mimeType: 'image/png', size: filesize("$this->root/logo.png")),
+        ];
+    }
+
+    public function listTemplates(string $cursor = ''): array
+    {
+        return [
+            new ResourceTemplate('file:///{path}', 'docs-file', 'Documentation file', mimeType: 'text/markdown'),
+        ];
+    }
+
+    public function read(string $uri): array
+    {
+        $path = $this->root . '/' . basename(parse_url($uri, PHP_URL_PATH) ?? '');
+        if (!is_file($path)) {
+            throw new ErrorException('Not found', McpErrorCodes::RESOURCE_NOT_FOUND->value, data: ['uri' => $uri]);
+        }
+
+        return str_ends_with($path, '.png')
+            ? [new BlobResourceContents($uri, base64_encode(file_get_contents($path)), 'image/png')]
+            : [new TextResourceContents($uri, file_get_contents($path), 'text/markdown')];
+    }
+}
+```
+
+`resources/read` with `{"uri":"file:///README.md"}`:
+
+```json
+{"resultType":"complete",
+ "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"default","version":"1.0.0"}},
+ "contents":[{"uri":"file:///README.md","mimeType":"text/markdown","text":"# My project…"}]}
+```
+
+## Models
+
+| Class | Purpose | Validation |
+|-------|---------|------------|
+| `Result\Resource\Resource` | An entry in `resources/list`: `uri`, `name`, `title`, `description`, `mimeType`, `size`, `annotations`, `icons` | The URI must have a scheme, the name must not be empty, the size must be ≥ 0, and icons must be `Icon` |
+| `Result\Resource\ResourceTemplate` | An entry in `resources/templates/list`: `uriTemplate`, `name`, … | The template must contain at least one `{variable}` |
+| `Model\Resource\TextResourceContents` | Text contents: `uri`, `text`, `mimeType` | The URI must have a scheme |
+| `Model\Resource\BlobResourceContents` | Binary contents: `uri`, `blob` (base64), `mimeType` | The blob must be valid, non-empty base64 |
+
+`ResourceContents::create(['uri' => …, 'mimeType' => …, 'text' | 'blob' => …])` builds the
+right subclass from an array. `getUrlPart('host')` and the other `parse_url()` keys give
+access to the parts of the URI.
+
+## Errors
+
+| `read()` throws | The client receives |
+|-----------------|---------------------|
+| `ErrorException` with `McpErrorCodes::RESOURCE_NOT_FOUND` (`-32002`) | `-32002 "Resource not found"`, data `{"uri": …}`. Logged at `info`. |
+| `ErrorException` with another code | The **code** is kept and the message is replaced. Logged at `warning`. |
+| `ValidationException` | `-32602 Invalid params`, data `{"uri": …}`, without the message |
+| Returns entries that are not `ResourceContents` | `-32603 Internal error`. Logged at `error`. |
+
+```json
+{"jsonrpc":"2.0","id":6,"error":{"code":-32002,"message":"Resource not found","data":{"uri":"file:///nope.txt"}}}
+```
+
+## Contributing `_meta` and multi-round-trip reads
+
+- If the **container** implements `Contract\ProvideMeta`, its `getMeta()` is merged into the
+  `resources/read` result. Keys under `com.alcedo-rml/` are removed.
+- If it implements `Contract\MultiRoundTripRequest` and/or `Contract\RequireMeta`, it
+  receives `requestState`, `inputResponses` and `_meta` before `read()` runs. `read()` can
+  then return a `Result`, such as an `InputRequestsResult` that asks the client for input.
+  That result is sent as is. See [Multi-round-trip requests](multi-round-trip.md).
+
+## Resource notifications
+
+To tell subscribed clients that a resource changed, emit
+`Notification::resourceUpdated($uri)` or `Notification::resourcesListChanged()` through
+your `NotificationEmitter`. See [Subscriptions & notifications](subscriptions.md).
