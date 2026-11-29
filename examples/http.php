@@ -13,6 +13,12 @@ $psrFactory = new Psr17Factory();
 $input = $psrFactory->createStreamFromResource(fopen('php://input', 'r'));
 $request = $psrFactory->createServerRequest($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'])
     ->withBody($input);
+// The transport validates the HTTP headers (Origin, Content-Type, Accept,
+// MCP-Protocol-Version, Mcp-Method, Mcp-Name), so they must be copied onto the
+// PSR-7 request: createServerRequest() does not read them from the globals.
+foreach (getallheaders() as $name => $value) {
+    $request = $request->withHeader($name, $value);
+}
 $response  = $psrFactory->createResponse()->withHeader('Content-Type', 'application/json');
 
 $repository = new ServerRepository();

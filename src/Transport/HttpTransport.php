@@ -13,6 +13,7 @@ use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
+use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Transport\Validation\AcceptHeaderValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\ContentTypeValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\HttpMethodValidator;
@@ -281,11 +282,13 @@ class HttpTransport extends BaseTransport
      *   `202 Accepted`.
      * - An error whose original exception is a {@see ProcedureException}
      *   gets that exception's own HTTP status (e.g. an unsupported HTTP
-     *   method, an unsupported protocol version, a header mismatch) —
+     *   method, an unsupported content type, a header mismatch) —
      *   regardless of the JSON-RPC error code it ends up reported under.
      * - An error reporting the standard "Method not found" JSON-RPC code
      *   gets `404 Not Found`, distinguishing an unknown RPC method from a
      *   `404` returned by an unrelated server at the same path.
+     * - An error reporting {@see McpErrorCodes::UNSUPPORTED_PROTOCOL} (raised by
+     *   "server/discover") gets `400 Bad Request`.
      *
      * @param Response|BatchResponse $response The response to inspect.
      *
@@ -313,6 +316,12 @@ class HttpTransport extends BaseTransport
             $this->output = $this->output->withStatus($originalException->getHttpCode());
         } elseif ($error->code() === ErrorCodes::METHOD_NOT_FOUND->value) {
             $this->output = $this->output->withStatus(404);
+        } elseif ($error->code() === McpErrorCodes::UNSUPPORTED_PROTOCOL->value) {
+            // Raised by a procedure (server/discover) as an ErrorException, which the
+            // JSON-RPC server does not keep as the original exception, so the status is
+            // derived from the code: the MCP specification answers an unsupported
+            // protocol version over HTTP with 400 Bad Request.
+            $this->output = $this->output->withStatus(400);
         }
     }
 

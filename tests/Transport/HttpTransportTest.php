@@ -590,6 +590,20 @@ class HttpTransportTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testValidatePostExecutionSetsStatus400ForAnUnsupportedProtocolVersion(): void
+    {
+        $error = new Error(-32022, 'Unsupported protocol version');
+        $response = new Response(error: $error, id: 'test-id');
+
+        $this->response->expects($this->once())
+            ->method('withStatus')
+            ->with(400)
+            ->willReturn($this->response);
+
+        $this->transport()->validatePostExecution($response);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testValidatePostExecutionIgnoresBatchResponses(): void
     {
         $this->response->expects($this->never())->method('withStatus');
