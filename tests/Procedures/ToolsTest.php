@@ -5,7 +5,7 @@ namespace Alcedo\Rml\McpServer\Tests\Procedures;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Attribute\McpTool;
-use Alcedo\Rml\McpServer\Attribute\RateLimit as RateLimitAttribute;
+use Alcedo\Rml\McpServer\RateLimit\RateLimit as RateLimitAttribute;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;

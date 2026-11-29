@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\RateLimit;
 
-use Alcedo\Rml\McpServer\Attribute\RateLimit;
+use Alcedo\Rml\McpServer\RateLimit\RateLimit;
 use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\RateLimiterStore;
 use Alcedo\Rml\McpServer\Contract\RateLimitKeyResolver;

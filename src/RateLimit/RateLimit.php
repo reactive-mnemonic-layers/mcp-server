@@ -1,6 +1,6 @@
 <?php
 
-namespace Alcedo\Rml\McpServer\Attribute;
+namespace Alcedo\Rml\McpServer\RateLimit;
 
 use Alcedo\Rml\McpServer\RateLimit\RateLimitConfig;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitPolicy;

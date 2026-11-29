@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Attribute;
 
-use Alcedo\Rml\McpServer\Attribute\RateLimit;
+use Alcedo\Rml\McpServer\RateLimit\RateLimit;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitPolicy;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitScope;
 use PHPUnit\Framework\TestCase;
