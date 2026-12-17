@@ -470,6 +470,26 @@ class ResourcesProcedureTest extends TestCase
         }
         self::assertSame('warning', $logger->records[0][0]);
     }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testAResourceNotFoundFromTheCacheHintsKeepsItsStandardMessage(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $container->contents = [new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain')];
+        $container->hintsException = new ErrorException('No row for /srv/data/notes.txt', -32002);
+
+        $procedure = new ResourcesProcedure($container);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///notes.txt');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32002, $exception->getCode());
+            self::assertSame('Resource not found', $exception->getMessage());
+            self::assertSame(['uri' => 'file:///notes.txt'], $exception->toError()->data());
+        }
+    }
 }
 
 class CacheHintsResourcesContainerFixture implements ResourcesContainer, ProvideCacheHints

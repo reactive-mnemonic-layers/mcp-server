@@ -217,7 +217,11 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, $params);
         } catch (ErrorException $exception) {
             $this->logCalledCodeProtocolError('warning', 'Resource container raised a protocol error', $params, $exception);
-            throw $this->sanitizeCalledCodeError($exception, $params);
+            throw $this->sanitizeCalledCodeError(
+                $exception,
+                $params,
+                serverCodeMessages: [McpErrorCodes::RESOURCE_NOT_FOUND->value => 'Resource not found']
+            );
         }
     }
 
