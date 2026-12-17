@@ -177,7 +177,7 @@ class McpProceduresCollectionTest extends TestCase
         $procedures->init($server);
 
         $this->assertTrue($procedures->has('completion/complete'));
-        $this->assertSame(['completions' => []], $server->capabilities());
+        $this->assertEquals(['completions' => new \stdClass()], $server->capabilities());
     }
 
     #[AllowMockObjectsWithoutExpectations]
