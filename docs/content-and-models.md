@@ -201,7 +201,8 @@ The exception: a primitive that returns its own `Result` controls its whole resp
 
 ## Caching hints
 
-`Model\Server`, `ListToolsResult` and the `ListAwareCachedResult` subclasses carry
-`ttlMs` and `cacheScope` (default `0` and `"public"`). These are hints that tell
-clients how long they may cache a discovery or list response. The library itself caches
+`Model\Server`, `ListToolsResult`, `ReadResourceResult` and the `ListAwareCachedResult`
+subclasses carry `ttlMs` and `cacheScope` (default `0` and `"public"`), as the
+specification requires for every `CacheableResult`. These are hints that tell
+clients how long they may cache a discovery, list or read response. The library itself caches
 nothing.
