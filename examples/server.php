@@ -3,6 +3,7 @@
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
+use Alcedo\Rml\McpServer\Contract\ProvideCacheHints;
 use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\McpProtocol;
@@ -28,6 +29,7 @@ use Alcedo\Rml\McpServer\Result\Prompt\PromptArgument;
 use Alcedo\Rml\McpServer\Result\Prompt\PromptMessage;
 use Alcedo\Rml\McpServer\Result\Resource\Resource;
 use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
+use Alcedo\Rml\McpServer\Utility\Cache;
 use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Role;
 use Psr\Container\ContainerInterface;
@@ -150,7 +152,7 @@ class PromptsContainer implements PromptsContainerInterface
     }
 }
 
-class ResourcesContainer implements ResourcesContainerInterface
+class ResourcesContainer implements ResourcesContainerInterface, ProvideCacheHints
 {
     private array $resources;
 
@@ -205,6 +207,15 @@ class ResourcesContainer implements ResourcesContainerInterface
     public function listTemplates(string $cursor = ''): array
     {
         return $this->templates;
+    }
+
+    public function getCacheHints(string $method, array $params): ?Cache
+    {
+        // The example contents are static and the same for every caller, so clients and
+        // shared caches may keep a read for a minute. Use "private" for content that
+        // depends on the caller. Returning null keeps the defaults (0, "public"), as for
+        // the lists here.
+        return $method === 'resources/read' ? new Cache(60_000, 'public') : null;
     }
 
     public function has(string $id): bool

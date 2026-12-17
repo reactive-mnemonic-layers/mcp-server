@@ -211,3 +211,6 @@ The values are validated when the model is built, through `Utility\Cache`: `ttlM
 zero or positive and `cacheScope` must be exactly `"public"` or `"private"` (`Cache::SCOPES`).
 Anything else throws a `ValidationException` from the constructor, instead of producing a
 response that spec-validating clients reject.
+
+A resources container sets the hints of the `resources/*` results by implementing
+`Contract\ProvideCacheHints`. See [Resources → Caching hints](resources.md#caching-hints).

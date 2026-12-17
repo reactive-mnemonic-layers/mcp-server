@@ -292,6 +292,10 @@ classDiagram
         <<interface>>
         +setMeta(array)
     }
+    class ProvideCacheHints {
+        <<interface>>
+        +getCacheHints(method, params) ?Cache
+    }
     class MultiRoundTripRequest {
         <<interface>>
         +setInputResponses(array)
@@ -321,7 +325,7 @@ The contracts fall into three groups:
 1. **Data sources** (`Repository\*`, `NotificationEmitter`): implemented by your
    application and passed to the procedure groups.
 2. **Primitive capabilities** (`SchemaAwareClass`, `ProvideMeta`, `RequireMeta`,
-   `MultiRoundTripRequest`, `ProvideRateLimit`, `SelfRateLimited`): optional interfaces a
+   `MultiRoundTripRequest`, `ProvideRateLimit`, `SelfRateLimited`, `ProvideCacheHints`): optional interfaces a
    **tool object** (or a `Prompt`, or a resources container) implements to take part in
    more of the pipeline. The procedures detect them with `instanceof`.
 3. **Infrastructure** (`Transport`, `RateLimiterStore`, `RateLimitKeyResolver`,

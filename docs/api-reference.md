@@ -36,6 +36,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `NotificationEmitter` | `emit(Notification)`, `drain(SubscriptionFilter): Notification[]` | `Notification\InMemoryNotificationEmitter`, your own emitter |
 | `SchemaAwareClass` | `static getInputSchema(): array`, `static getOutputSchema(): array` | Tool objects |
 | `ProvideMeta` | `getMeta(): array` | Tool objects, resources container, `Prompt` |
+| `ProvideCacheHints` | `getCacheHints(string $method, array $params): ?Cache` | Resources container |
 | `RequireMeta` | `setMeta(array)` | Tool objects, resources container, `Prompt` |
 | `MultiRoundTripRequest` | `setInputResponses(array)`, `setRequestState(string)` | Tool objects, resources container, `Prompt` |
 | `ProvideRateLimit` | `getRateLimit(RateLimitContext): ?RateLimitConfig` | Tool objects |

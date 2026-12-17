@@ -113,12 +113,62 @@ access to the parts of the URI.
 
 ## Contributing `_meta` and multi-round-trip reads
 
+To set the caching hints of the results, see [Caching hints](#caching-hints).
+
 - If the **container** implements `Contract\ProvideMeta`, its `getMeta()` is merged into the
   `resources/read` result. Keys under `com.alcedo-rml/` are removed.
 - If it implements `Contract\MultiRoundTripRequest` and/or `Contract\RequireMeta`, it
   receives `requestState`, `inputResponses` and `_meta` before `read()` runs. `read()` can
   then return a `Result`, such as an `InputRequestsResult` that asks the client for input.
   That result is sent as is. See [Multi-round-trip requests](multi-round-trip.md).
+
+## Caching hints
+
+`resources/list`, `resources/templates/list` and `resources/read` results always carry
+`ttlMs` and `cacheScope`, as the specification requires. They default to `0` (treat as
+immediately stale) and `"public"`. To set them, have the container implement
+`Contract\ProvideCacheHints`:
+
+```php
+use Alcedo\Rml\McpServer\Contract\ProvideCacheHints;
+use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
+use Alcedo\Rml\McpServer\Utility\Cache;
+
+final class DocsContainer implements ResourcesContainer, ProvideCacheHints
+{
+    // list(), read(), listTemplates() ...
+
+    public function getCacheHints(string $method, array $params): ?Cache
+    {
+        return match ($method) {
+            // Static files, the same for every caller: cache for 10 minutes, shared caches too.
+            'resources/read' => str_starts_with($params['uri'], 'file:///public/')
+                ? new Cache(600_000, 'public')
+                // Content that depends on the caller: never in a shared cache.
+                : new Cache(60_000, 'private'),
+            default => null, // the defaults: 0, "public"
+        };
+    }
+}
+```
+
+| `$method` | `$params` |
+|-----------|-----------|
+| `resources/read` | `['uri' => …]` |
+| `resources/list` | `['cursor' => …]` (`''` for the first page) |
+| `resources/templates/list` | `['cursor' => …]` |
+
+- `getCacheHints()` runs once per request, **after** the container produced the result
+  data. It does not run when `read()` throws, or when `read()` returns its own `Result`,
+  which is sent with the hints it was built with.
+- Return `null` to keep the defaults.
+- **Use `"private"` for anything that depends on the caller** (user, tenant, access token).
+  `"public"` allows shared caches such as gateways and proxies to serve the response
+  across authorization contexts.
+- The hints are the server's decision, so a failing `getCacheHints()` is a server-side
+  fault. A `ValidationException`, such as from `new Cache(-1, 'public')`, gives
+  `-32603 Internal error` and is logged at `error`. An `ErrorException` keeps only its code,
+  as in `read()`, and is logged at `warning`.
 
 ## Resource notifications
 
