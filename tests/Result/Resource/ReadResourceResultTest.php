@@ -18,6 +18,24 @@ class ReadResourceResultTest extends TestCase
         self::assertSame([
             'resultType' => 'complete',
             'contents' => [$content],
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
+        ], $result->jsonSerialize());
+    }
+
+    public function testJsonSerializeIncludesCustomCachingHints(): void
+    {
+        $content = new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain');
+
+        $result = new ReadResourceResult('complete', [$content], ttlMs: 60000, cacheScope: 'private');
+
+        self::assertSame(60000, $result->ttlMs());
+        self::assertSame('private', $result->cacheScope());
+        self::assertSame([
+            'resultType' => 'complete',
+            'contents' => [$content],
+            'ttlMs' => 60000,
+            'cacheScope' => 'private',
         ], $result->jsonSerialize());
     }
 
@@ -36,6 +54,8 @@ class ReadResourceResultTest extends TestCase
             'resultType' => 'complete',
             '_meta' => ['io.modelcontextprotocol/serverInfo' => ['name' => 'test-server', 'version' => '1.0.0']],
             'contents' => [$content],
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
             'foo' => 'bar',
         ], $result->jsonSerialize());
     }

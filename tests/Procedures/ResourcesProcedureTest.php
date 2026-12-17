@@ -131,6 +131,8 @@ class ResourcesProcedureTest extends TestCase
             'resultType' => 'complete',
             '_meta' => ['io.modelcontextprotocol/serverInfo' => ['name' => 'test-server', 'version' => '1.0.0']],
             'contents' => $contents,
+            'ttlMs' => 0,
+            'cacheScope' => 'public',
         ], $result->jsonSerialize());
     }
 

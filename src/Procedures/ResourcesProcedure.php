@@ -152,7 +152,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
         // Outside the container's try: entries that are not resource contents are the
         // container's fault (INTERNAL_ERROR), not the client's invalid params.
         return $this->buildResultFromCalledCode(
-            fn (): ReadResourceResult => new ReadResourceResult('complete', $contents, $meta),
+            fn (): ReadResourceResult => new ReadResourceResult('complete', $contents, meta: $meta),
             ['uri' => $uri]
         );
     }

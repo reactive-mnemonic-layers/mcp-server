@@ -81,7 +81,8 @@ final class DocsResources implements ResourcesContainer
 ```json
 {"resultType":"complete",
  "_meta":{"io.modelcontextprotocol/serverInfo":{"name":"default","version":"1.0.0"}},
- "contents":[{"uri":"file:///README.md","mimeType":"text/markdown","text":"# My project…"}]}
+ "contents":[{"uri":"file:///README.md","mimeType":"text/markdown","text":"# My project…"}],
+ "ttlMs":0,"cacheScope":"public"}
 ```
 
 ## Models

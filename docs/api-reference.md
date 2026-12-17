@@ -132,7 +132,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `Prompt\ListPromptsResult` | as `ListAwareCachedResult` | `prompts` |
 | `Resource\Resource` (final) | `(string $uri, string $name, ?string $title, ?string $description, ?string $mimeType, ?int $size, ?Annotations, Icon[] $icons)` | |
 | `Resource\ResourceTemplate` (final) | `(string $uriTemplate, string $name, ?string $title, ?string $description, ?string $mimeType, ?Annotations, Icon[] $icons)` | |
-| `Resource\ReadResourceResult` | `(string $resultType, ResourceContents[] $contents, array $meta = [], array $additionalProperties = [])` | `contents` |
+| `Resource\ReadResourceResult` | `(string $resultType, ResourceContents[] $contents, int $ttlMs = 0, string $cacheScope = 'public', array $meta = [], array $additionalProperties = [])` | `contents`, cache |
 | `Resource\ListResourceResult`, `Resource\ListResourceTemplatesResult` | as `ListAwareCachedResult` | `resources`, `resourceTemplates` |
 
 ## RateLimit
