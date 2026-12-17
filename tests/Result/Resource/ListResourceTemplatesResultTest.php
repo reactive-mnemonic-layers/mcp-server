@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Result\Resource;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Result\Resource\ListResourceTemplatesResult;
 use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
 use PHPUnit\Framework\TestCase;
@@ -80,5 +81,21 @@ class ListResourceTemplatesResultTest extends TestCase
             'cacheScope' => 'public',
             'total' => 3,
         ], $result->jsonSerialize());
+    }
+
+    public function testRejectsAnInvalidCacheScope(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache scope: must be "public" or "private"');
+
+        new ListResourceTemplatesResult('complete', [], cacheScope: 'shared');
+    }
+
+    public function testRejectsANegativeTtl(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache ttlMs: must be zero or positive');
+
+        new ListResourceTemplatesResult('complete', [], ttlMs: -1);
     }
 }

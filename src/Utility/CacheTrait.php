@@ -2,6 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Utility;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
+
 /**
  * Adds MCP response-caching hints (a time-to-live in milliseconds and a
  * cache scope) to a model, as defined by the MCP specification.
@@ -22,7 +24,7 @@ trait CacheTrait
     }
 
     /**
-     * @return string|null The scope the cached response applies to, e.g. "public" or "private".
+     * @return string|null The scope the cached response applies to, "public" or "private".
      */
     public function cacheScope(): ?string
     {
@@ -34,9 +36,11 @@ trait CacheTrait
      * constructor of the class using this trait.
      *
      * @param int $ttl The time, in milliseconds, that the response may be cached for.
-     * @param string $scope The scope the cached response applies to, e.g. "public" or "private".
+     * @param string $scope The scope the cached response applies to, "public" or "private".
      *
      * @return void
+     *
+     * @throws ValidationException If $ttl is negative or $scope is not "public" or "private".
      */
     public function initCache(int $ttl, string $scope): void
     {

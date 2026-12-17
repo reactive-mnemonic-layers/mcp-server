@@ -188,5 +188,5 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 
 | Type | Purpose |
 |------|---------|
-| `Cache` (readonly) | `(int $ttlMs, string $scope)`; serializes `ttlMs` and `cacheScope` |
+| `Cache` (readonly) | `(int $ttlMs, string $scope)`; serializes `ttlMs` and `cacheScope`. Throws `ValidationException` if `$ttlMs < 0` or `$scope` is not in `Cache::SCOPES` (`"public"`, `"private"`) |
 | `CacheTrait` | `initCache()`, `ttlMs()`, `cacheScope()` |

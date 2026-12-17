@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Result;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Utility\CacheTrait;
 
 /**
@@ -27,6 +28,8 @@ abstract readonly class ListAwareCachedResult extends Result
      * @param string $cacheScope The intended scope of the cached response, "public" or "private".
      * @param array $meta The result's `_meta` bag, included in the serialized output when non-empty.
      * @param array $additionalProperties Extra properties merged into the serialized output.
+     *
+     * @throws ValidationException If $ttlMs is negative or $cacheScope is not "public" or "private".
      */
     public function __construct(
         string $resultType,

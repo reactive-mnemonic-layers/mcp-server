@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitConfig;
 use PHPUnit\Framework\TestCase;
@@ -54,23 +55,20 @@ class ServerTest extends TestCase
         ]), json_encode($server));
     }
 
-    public function testJsonSerializeReflectsAnEmptyCacheScope(): void
+    public function testRejectsAnEmptyCacheScope(): void
     {
-        $server = new Server('test-server', '1.0.0', cacheScope: '');
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache scope: must be "public" or "private"');
 
-        self::assertSame([
-            '_meta' => [
-                'io.modelcontextprotocol/serverInfo' => [
-                    'name' => 'test-server',
-                    'version' => '1.0.0',
-                ],
-            ],
-            'supportedVersions' => [],
-            'capabilities' => [],
-            'instructions' => '',
-            'ttlMs' => 0,
-            'cacheScope' => '',
-        ], $server->jsonSerialize());
+        new Server('test-server', '1.0.0', cacheScope: '');
+    }
+
+    public function testRejectsANegativeTtl(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache ttlMs: must be zero or positive');
+
+        new Server('test-server', '1.0.0', ttlMs: -1);
     }
 
     public function testAddSupportedVersionIsIdempotent(): void
