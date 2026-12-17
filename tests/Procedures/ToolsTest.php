@@ -29,6 +29,7 @@ use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Result\Tool\Tool;
+use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Closure;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -98,6 +99,64 @@ class ToolsTest extends TestCase
         $result = $procedure->list([], $cursor);
 
         self::assertSame(base64_encode('10|4'), $result->jsonSerialize()['nextCursor']);
+    }
+
+    public function testListSanitizesAContainerErrorExceptionToItsCode(): void
+    {
+        $this->repository->expects(self::once())
+            ->method('list')
+            ->willThrowException(new ErrorException('DB at 10.0.3.7 is down', -32000, data: ['dsn' => 'mysql://app:secret@10.0.3.7/mcp']));
+        $logger = new RecordingLogger();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+
+        try {
+            $procedure->list([], 'cursor-1');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32000, $exception->getCode());
+            self::assertSame('Server error', $exception->getMessage());
+            self::assertSame(['cursor' => 'cursor-1'], $exception->toError()->data());
+        }
+        self::assertCount(1, $logger->records);
+        self::assertSame('warning', $logger->records[0][0]);
+        self::assertSame('Tools container raised a protocol error', $logger->records[0][1]);
+        self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
+    }
+
+    public function testListTurnsAContainerValidationExceptionIntoAnInvalidParamsError(): void
+    {
+        $this->repository->expects(self::once())
+            ->method('list')
+            ->willThrowException(new ValidationException('Cursor 9f2c does not decode: row 18 missing'));
+        $logger = new RecordingLogger();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+
+        try {
+            $procedure->list([], 'not-a-cursor');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Invalid params', $exception->getMessage());
+            self::assertSame(['cursor' => 'not-a-cursor'], $exception->toError()->data());
+        }
+        self::assertCount(1, $logger->records);
+        self::assertSame('info', $logger->records[0][0]);
+        self::assertSame('Tools container rejected the request', $logger->records[0][1]);
+    }
+
+    public function testListReportsTheClientsEmptyCursorNotTheDerivedFirstPage(): void
+    {
+        $this->repository->expects(self::once())
+            ->method('list')
+            ->with(base64_encode('10|1'))
+            ->willThrowException(new ErrorException('down', -32000));
+
+        try {
+            (new ToolsProcedure($this->repository))->list([]);
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(['cursor' => ''], $exception->toError()->data());
+        }
     }
 
     #[AllowMockObjectsWithoutExpectations]

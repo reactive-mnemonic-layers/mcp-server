@@ -55,12 +55,19 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                       starts from the first page.
      *
      * @return ListPromptsResult The prompts for the requested page.
+     *
+     * @throws ErrorException If the container fails; only the error code of what it
+     *                        raised reaches the client.
      */
     public function list(array $_meta, string $cursor = ''): ListPromptsResult
     {
         return new ListPromptsResult(
             'complete',
-            $this->promptsContainer->list($cursor)
+            $this->listFromCalledCode(
+                fn (): array => $this->promptsContainer->list($cursor),
+                'Prompts container',
+                ['cursor' => $cursor]
+            )
         );
     }
 

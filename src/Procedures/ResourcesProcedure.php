@@ -63,11 +63,16 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @return ListResourceResult The resources for the requested page, with the caching
      *                            hints of a {@see ProvideCacheHints} container.
      *
-     * @throws ErrorException If the container's caching hints fail.
+     * @throws ErrorException If the container or its caching hints fail; only the error
+     *                        code of what the container raised reaches the client.
      */
     public function list(array $_meta, string $cursor = ''): ListResourceResult
     {
-        $resources = $this->resourcesContainer->list($cursor);
+        $resources = $this->listFromCalledCode(
+            fn (): array => $this->resourcesContainer->list($cursor),
+            'Resources container',
+            ['cursor' => $cursor]
+        );
         $cache = $this->cacheHintsFor('resources/list', ['cursor' => $cursor]);
 
         return new ListResourceResult(
@@ -88,11 +93,16 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @return ListResourceTemplatesResult The resource templates for the requested page, with
      *                                     the caching hints of a {@see ProvideCacheHints} container.
      *
-     * @throws ErrorException If the container's caching hints fail.
+     * @throws ErrorException If the container or its caching hints fail; only the error
+     *                        code of what the container raised reaches the client.
      */
     public function listTemplates(array $_meta, string $cursor = ''): ListResourceTemplatesResult
     {
-        $templates = $this->resourcesContainer->listTemplates($cursor);
+        $templates = $this->listFromCalledCode(
+            fn (): array => $this->resourcesContainer->listTemplates($cursor),
+            'Resources container',
+            ['cursor' => $cursor]
+        );
         $cache = $this->cacheHintsFor('resources/templates/list', ['cursor' => $cursor]);
 
         return new ListResourceTemplatesResult(

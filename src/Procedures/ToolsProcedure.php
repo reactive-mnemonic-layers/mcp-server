@@ -104,13 +104,22 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                       starts from the first page.
      *
      * @return ListToolsResult The page of tools and the cursor pointing at the next page.
+     *
+     * @throws ErrorException If the container fails; only the error code of what it
+     *                        raised reaches the client.
      */
     public function list(array $_meta, string $cursor = ''): ListToolsResult
     {
+        // The client's own cursor is the error data, not the default page derived below.
+        $context = ['cursor' => $cursor];
         if (!$cursor) {
             $cursor = base64_encode('10|1');
         }
-        $tools = $this->toolsContainer->list($cursor);
+        $tools = $this->listFromCalledCode(
+            fn (): array => $this->toolsContainer->list($cursor),
+            'Tools container',
+            $context
+        );
         $nextCursor = $this->nextCursor($cursor);
 
         return new ListToolsResult('complete', $tools, $nextCursor);
