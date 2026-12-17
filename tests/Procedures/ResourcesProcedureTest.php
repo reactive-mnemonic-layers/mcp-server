@@ -116,6 +116,118 @@ class ResourcesProcedureTest extends TestCase
         $procedure->listTemplates([]);
     }
 
+    public function testListSanitizesAContainerErrorExceptionToItsCode(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('list')
+            ->willThrowException(new ErrorException('DB at 10.0.3.7 is down', -32000, data: ['dsn' => 'mysql://app:secret@10.0.3.7/mcp']));
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+
+        try {
+            $procedure->list([], 'cursor-1');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32000, $exception->getCode());
+            self::assertSame('Server error', $exception->getMessage());
+            self::assertSame(['cursor' => 'cursor-1'], $exception->toError()->data());
+        }
+        self::assertCount(1, $logger->records);
+        self::assertSame('warning', $logger->records[0][0]);
+        self::assertSame('Resources container raised a protocol error', $logger->records[0][1]);
+        self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
+    }
+
+    public function testListTurnsAContainerValidationExceptionIntoAnInvalidParamsError(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('list')
+            ->willThrowException(new ValidationException('Cursor 9f2c does not decode: row 18 missing'));
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+
+        try {
+            $procedure->list([], 'not-a-cursor');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Invalid params', $exception->getMessage());
+            self::assertSame(['cursor' => 'not-a-cursor'], $exception->toError()->data());
+        }
+        self::assertCount(1, $logger->records);
+        self::assertSame('info', $logger->records[0][0]);
+        self::assertSame('Resources container rejected the request', $logger->records[0][1]);
+    }
+
+    public function testListTemplatesSanitizesAContainerErrorExceptionToItsCode(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('listTemplates')
+            ->willThrowException(new ErrorException('DB at 10.0.3.7 is down', -32000, data: ['dsn' => 'mysql://app:secret@10.0.3.7/mcp']));
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+
+        try {
+            $procedure->listTemplates([], 'cursor-1');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32000, $exception->getCode());
+            self::assertSame('Server error', $exception->getMessage());
+            self::assertSame(['cursor' => 'cursor-1'], $exception->toError()->data());
+        }
+        self::assertCount(1, $logger->records);
+        self::assertSame('warning', $logger->records[0][0]);
+        self::assertSame('Resources container raised a protocol error', $logger->records[0][1]);
+        self::assertStringContainsString('10.0.3.7', $logger->records[0][2]['exception']->getMessage());
+    }
+
+    public function testListTemplatesTurnsAContainerValidationExceptionIntoAnInvalidParamsError(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('listTemplates')
+            ->willThrowException(new ValidationException('Cursor 9f2c does not decode: row 18 missing'));
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+
+        try {
+            $procedure->listTemplates([], 'not-a-cursor');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Invalid params', $exception->getMessage());
+            self::assertSame(['cursor' => 'not-a-cursor'], $exception->toError()->data());
+        }
+        self::assertCount(1, $logger->records);
+        self::assertSame('info', $logger->records[0][0]);
+        self::assertSame('Resources container rejected the request', $logger->records[0][1]);
+    }
+
+    public function testListKeepsTheRetryHintsOfARateLimitedContainerAndLogsAtDebug(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('list')
+            ->willThrowException(new ErrorException(
+                'Upstream quota of tenant 42 exhausted',
+                -32029,
+                data: ['limit' => 10, 'retryAfterSeconds' => 30, 'resetAt' => 1_800_000_000, 'tenant' => 42]
+            ));
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+
+        try {
+            $procedure->list([], 'cursor-1');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32029, $exception->getCode());
+            self::assertSame('Rate limit exceeded', $exception->getMessage());
+            self::assertSame(
+                ['cursor' => 'cursor-1', 'limit' => 10, 'retryAfterSeconds' => 30, 'resetAt' => 1_800_000_000],
+                $exception->toError()->data()
+            );
+        }
+        self::assertSame('debug', $logger->records[0][0]);
+    }
+
     public function testReadWrapsTheContainerContentsInAResult(): void
     {
         $contents = [new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain')];

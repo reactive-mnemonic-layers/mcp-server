@@ -71,6 +71,11 @@ MCP distinguishes two kinds of failure in `tools/call`:
 The `data` of a translated error contains only identifiers composed by the library, such
 as `{"tool": "name"}`, `{"prompt": "name"}` or `{"uri": "…"}`.
 
+The same translation applies to the `list()` (and `listTemplates()`) methods of the tools,
+prompts and resources containers. There the data is the cursor the client sent,
+`{"cursor": "…"}`. A `ValidationException` there usually means a cursor the container cannot
+decode, so it is logged at `info`.
+
 > To send a specific JSON-RPC code, throw an `ErrorException` with that code, for example
 > `new ErrorException('…', ErrorCodes::INVALID_PARAMS->value)`. Do not count on the
 > message reaching the client.
