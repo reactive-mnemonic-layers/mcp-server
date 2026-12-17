@@ -111,6 +111,10 @@ access to the parts of the URI.
 {"jsonrpc":"2.0","id":6,"error":{"code":-32002,"message":"Resource not found","data":{"uri":"file:///nope.txt"}}}
 ```
 
+What `list()` and `listTemplates()` throw is translated the same way, with
+`{"cursor": …}` as the data: an `ErrorException` keeps only its code, and a
+`ValidationException` gives `-32602 Invalid params` without its message.
+
 ## Contributing `_meta` and multi-round-trip reads
 
 To set the caching hints of the results, see [Caching hints](#caching-hints).

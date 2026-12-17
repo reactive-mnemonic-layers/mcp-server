@@ -124,6 +124,39 @@ trait SanitizesCalledCodeErrorsTrait
     }
 
     /**
+     * Runs a container's listing method (e.g. `list($cursor)`), so that what it raises
+     * is translated the way every other call into a container is: an ErrorException
+     * keeps only its code (logged at warning, or debug for RATE_LIMITED), and a
+     * ValidationException becomes INVALID_PARAMS without its message (logged at info:
+     * the typical cause is a cursor the container cannot decode, which a client can
+     * send at will). Without this, the JSON-RPC server sends an ErrorException's
+     * message and data to the client as they are.
+     *
+     * @template T
+     *
+     * @param callable(): T $list Calls the container's listing method.
+     * @param string $container Names the container in the log, e.g. "Resources container".
+     * @param array $context Identifying context, also the client-visible data.
+     *
+     * @return T
+     *
+     * @throws DeliberateErrorException If the container raises an ErrorException or a
+     *                                  ValidationException.
+     */
+    private function listFromCalledCode(callable $list, string $container, array $context): mixed
+    {
+        try {
+            return $list();
+        } catch (ErrorException $exception) {
+            $this->logCalledCodeProtocolError('warning', $container . ' raised a protocol error', $context, $exception);
+            throw $this->sanitizeCalledCodeError($exception, $context);
+        } catch (\Alcedo\Rml\McpServer\Exception\ValidationException $exception) {
+            $this->logCalledCodeFailure('info', $container . ' rejected the request', $context, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, $context);
+        }
+    }
+
+    /**
      * Logs a failure of called code to the configured logger only -- never to PHP's
      * error_log(), since a client can trigger it at will -- and best-effort: a failing
      * logger never changes the result the client gets.
