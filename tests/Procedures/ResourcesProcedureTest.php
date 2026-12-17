@@ -4,6 +4,7 @@ namespace Alcedo\Rml\McpServer\Tests\Procedures;
 
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
+use Alcedo\Rml\McpServer\Contract\ProvideCacheHints;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
@@ -21,6 +22,8 @@ use Alcedo\Rml\McpServer\Result\Resource\ListResourceTemplatesResult;
 use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
 use Alcedo\Rml\McpServer\Result\Resource\Resource;
 use Alcedo\Rml\McpServer\Result\Resource\ResourceTemplate;
+use Alcedo\Rml\McpServer\Result\Result;
+use Alcedo\Rml\McpServer\Utility\Cache;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -332,6 +335,205 @@ class ResourcesProcedureTest extends TestCase
         $meta = $result->jsonSerialize()['_meta'];
         self::assertSame('contributed-meta-value', $meta['contributed']);
         self::assertArrayNotHasKey('com.alcedo-rml/rateLimit', $meta);
+    }
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadUsesTheCacheHintsOfTheContainer(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $container->contents = [new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain')];
+        $container->hints = new Cache(60000, 'private');
+
+        $procedure = new ResourcesProcedure($container);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        $result = $procedure->read('file:///notes.txt');
+
+        self::assertSame([['resources/read', ['uri' => 'file:///notes.txt']]], $container->hintRequests);
+        self::assertSame(60000, $result->jsonSerialize()['ttlMs']);
+        self::assertSame('private', $result->jsonSerialize()['cacheScope']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testListUsesTheCacheHintsOfTheContainer(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $container->hints = new Cache(30000, 'public');
+
+        $result = (new ResourcesProcedure($container))->list([], 'cursor-1');
+
+        self::assertSame([['resources/list', ['cursor' => 'cursor-1']]], $container->hintRequests);
+        self::assertSame(30000, $result->ttlMs());
+        self::assertSame('public', $result->cacheScope());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testListTemplatesUsesTheCacheHintsOfTheContainer(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $container->hints = new Cache(0, 'private');
+
+        $result = (new ResourcesProcedure($container))->listTemplates([]);
+
+        self::assertSame([['resources/templates/list', ['cursor' => '']]], $container->hintRequests);
+        self::assertSame(0, $result->ttlMs());
+        self::assertSame('private', $result->cacheScope());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testNullCacheHintsFallBackToTheDefaults(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $container->contents = [new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain')];
+
+        $procedure = new ResourcesProcedure($container);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        foreach ([$procedure->read('file:///notes.txt'), $procedure->list([]), $procedure->listTemplates([])] as $result) {
+            self::assertSame(0, $result->ttlMs());
+            self::assertSame('public', $result->cacheScope());
+        }
+        self::assertCount(3, $container->hintRequests);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadDoesNotAskForCacheHintsWhenTheContainerReturnsItsOwnResult(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $own = new ReadResourceResult('complete', [], ttlMs: 5000, cacheScope: 'private');
+        $container->readResult = $own;
+        $container->hints = new Cache(60000, 'public');
+
+        $procedure = new ResourcesProcedure($container);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        self::assertSame($own, $procedure->read('file:///notes.txt'));
+        self::assertSame([], $container->hintRequests);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testReadDoesNotAskForCacheHintsWhenTheReadFails(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $container->readException = new ErrorException('Unknown resource uri', -32002);
+
+        $procedure = new ResourcesProcedure($container);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///missing.txt');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32002, $exception->getCode());
+        }
+        self::assertSame([], $container->hintRequests);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testInvalidCacheHintsAreReportedAsALoggedInternalError(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $container->contents = [new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain')];
+        $container->hintsException = new ValidationException('Invalid cache scope: must be "public" or "private"');
+        $logger = new RecordingLogger();
+
+        $procedure = new ResourcesProcedure($container, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///notes.txt');
+            self::fail('Expected an error');
+        } catch (DeliberateErrorException $exception) {
+            self::assertSame(-32603, $exception->getCode());
+            self::assertSame('Internal error', $exception->getMessage());
+            self::assertSame(['uri' => 'file:///notes.txt'], $exception->toError()->data());
+        }
+        self::assertCount(1, $logger->records);
+        self::assertSame('error', $logger->records[0][0]);
+        self::assertSame('Resource container returned invalid cache hints', $logger->records[0][1]);
+        self::assertSame($container->hintsException, $logger->records[0][2]['exception']);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testACacheHintsErrorExceptionIsSanitizedToItsCode(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $container->hintsException = new ErrorException('Cache store at 10.0.3.7 is down', -32000, data: ['dsn' => 'redis://10.0.3.7']);
+        $logger = new RecordingLogger();
+
+        try {
+            (new ResourcesProcedure($container, $logger))->list([], 'cursor-1');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32000, $exception->getCode());
+            self::assertSame('Server error', $exception->getMessage());
+            self::assertSame(['cursor' => 'cursor-1'], $exception->toError()->data());
+        }
+        self::assertSame('warning', $logger->records[0][0]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testAResourceNotFoundFromTheCacheHintsKeepsItsStandardMessage(): void
+    {
+        $container = new CacheHintsResourcesContainerFixture();
+        $container->contents = [new TextResourceContents('file:///notes.txt', 'hello world', 'text/plain')];
+        $container->hintsException = new ErrorException('No row for /srv/data/notes.txt', -32002);
+
+        $procedure = new ResourcesProcedure($container);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->read('file:///notes.txt');
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32002, $exception->getCode());
+            self::assertSame('Resource not found', $exception->getMessage());
+            self::assertSame(['uri' => 'file:///notes.txt'], $exception->toError()->data());
+        }
+    }
+}
+
+class CacheHintsResourcesContainerFixture implements ResourcesContainer, ProvideCacheHints
+{
+    public array|Result $readResult = [];
+
+    public array $contents = [];
+
+    public ?\Throwable $readException = null;
+
+    public ?Cache $hints = null;
+
+    public ?\Throwable $hintsException = null;
+
+    /** @var array<int, array{string, array}> */
+    public array $hintRequests = [];
+
+    public function list(string $cursor = ''): array
+    {
+        return [];
+    }
+
+    public function read(string $uri): array|Result
+    {
+        if ($this->readException !== null) {
+            throw $this->readException;
+        }
+
+        return $this->readResult instanceof Result ? $this->readResult : $this->contents;
+    }
+
+    public function listTemplates(string $cursor = ''): array
+    {
+        return [];
+    }
+
+    public function getCacheHints(string $method, array $params): ?Cache
+    {
+        $this->hintRequests[] = [$method, $params];
+        if ($this->hintsException !== null) {
+            throw $this->hintsException;
+        }
+
+        return $this->hints;
     }
 }
 

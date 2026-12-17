@@ -6,6 +6,7 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\ProvideCacheHints;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
@@ -20,6 +21,7 @@ use Alcedo\Rml\McpServer\Result\Resource\ListResourceResult;
 use Alcedo\Rml\McpServer\Result\Resource\ListResourceTemplatesResult;
 use Alcedo\Rml\McpServer\Result\Resource\ReadResourceResult;
 use Alcedo\Rml\McpServer\Result\Result;
+use Alcedo\Rml\McpServer\Utility\Cache;
 use Psr\Log\LoggerInterface;
 
 /**
@@ -58,13 +60,21 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param string $cursor An opaque cursor identifying the page of resources to return; empty
      *                       starts from the first page.
      *
-     * @return ListResourceResult The resources for the requested page.
+     * @return ListResourceResult The resources for the requested page, with the caching
+     *                            hints of a {@see ProvideCacheHints} container.
+     *
+     * @throws ErrorException If the container's caching hints fail.
      */
     public function list(array $_meta, string $cursor = ''): ListResourceResult
     {
+        $resources = $this->resourcesContainer->list($cursor);
+        $cache = $this->cacheHintsFor('resources/list', ['cursor' => $cursor]);
+
         return new ListResourceResult(
             'complete',
-            $this->resourcesContainer->list($cursor)
+            $resources,
+            ttlMs: $cache?->ttlMs ?? 0,
+            cacheScope: $cache?->scope ?? 'public'
         );
     }
 
@@ -75,13 +85,21 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param string $cursor An opaque cursor identifying the page of resource templates to
      *                       return; empty starts from the first page.
      *
-     * @return ListResourceTemplatesResult The resource templates for the requested page.
+     * @return ListResourceTemplatesResult The resource templates for the requested page, with
+     *                                     the caching hints of a {@see ProvideCacheHints} container.
+     *
+     * @throws ErrorException If the container's caching hints fail.
      */
     public function listTemplates(array $_meta, string $cursor = ''): ListResourceTemplatesResult
     {
+        $templates = $this->resourcesContainer->listTemplates($cursor);
+        $cache = $this->cacheHintsFor('resources/templates/list', ['cursor' => $cursor]);
+
         return new ListResourceTemplatesResult(
             'complete',
-            $this->resourcesContainer->listTemplates($cursor)
+            $templates,
+            ttlMs: $cache?->ttlMs ?? 0,
+            cacheScope: $cache?->scope ?? 'public'
         );
     }
 
@@ -97,6 +115,10 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
      * way it already bypasses the `ProvideMeta` merge, so such a container could
      * still embed a forged entry under this namespace in its own Result if it
      * chose to.
+     *
+     * The result's caching hints come from a {@see ProvideCacheHints} container,
+     * asked only once the contents were read: not when the read fails, and not for
+     * a Result the container returns itself, which keeps its own hints.
      *
      * @param string $uri The uri of the resource to read.
      * @param string $requestState Request state if a multi-round-trip request is used.
@@ -149,12 +171,58 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['uri' => $uri]);
         }
 
+        // Outside the container's try, like the result below: a failure of the hints is
+        // the container's fault, not the client's invalid params.
+        $cache = $this->cacheHintsFor('resources/read', ['uri' => $uri]);
+
         // Outside the container's try: entries that are not resource contents are the
         // container's fault (INTERNAL_ERROR), not the client's invalid params.
         return $this->buildResultFromCalledCode(
-            fn (): ReadResourceResult => new ReadResourceResult('complete', $contents, meta: $meta),
+            fn (): ReadResourceResult => new ReadResourceResult(
+                'complete',
+                $contents,
+                ttlMs: $cache?->ttlMs ?? 0,
+                cacheScope: $cache?->scope ?? 'public',
+                meta: $meta
+            ),
             ['uri' => $uri]
         );
+    }
+
+    /**
+     * Asks a {@see ProvideCacheHints} container for the caching hints of a result. The
+     * hints are the server's own decision, never the client's input, so any failure of
+     * the hook is a server-side fault: a ValidationException (e.g. the container built
+     * an invalid {@see Cache}) becomes INTERNAL_ERROR, logged at error, and an
+     * ErrorException keeps only its code, as for the container's other methods.
+     *
+     * @param string $method The MCP method whose result is being built.
+     * @param array $params The request parameters identifying the response, also the
+     *                      client-visible error data.
+     *
+     * @return Cache|null The container's hints, or null when it provides none.
+     *
+     * @throws ErrorException If the hook fails.
+     */
+    private function cacheHintsFor(string $method, array $params): ?Cache
+    {
+        if (!$this->resourcesContainer instanceof ProvideCacheHints) {
+            return null;
+        }
+
+        try {
+            return $this->resourcesContainer->getCacheHints($method, $params);
+        } catch (ValidationException $exception) {
+            $this->logCalledCodeFailure('error', 'Resource container returned invalid cache hints', $params, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, $params);
+        } catch (ErrorException $exception) {
+            $this->logCalledCodeProtocolError('warning', 'Resource container raised a protocol error', $params, $exception);
+            throw $this->sanitizeCalledCodeError(
+                $exception,
+                $params,
+                serverCodeMessages: [McpErrorCodes::RESOURCE_NOT_FOUND->value => 'Resource not found']
+            );
+        }
     }
 
     /**
