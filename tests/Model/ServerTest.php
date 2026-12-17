@@ -86,11 +86,12 @@ class ServerTest extends TestCase
 
     public function testAddCapabilityStoresTheCapabilityUnderItsName(): void
     {
+        $capabilities = new \stdClass();
+        $capabilities->listChanged = true;
         $server = new Server('test-server', '1.0.0');
+        $server->addCapability('tools', $capabilities);
 
-        $server->addCapability('tools', ['listChanged' => true]);
-
-        self::assertSame(['tools' => ['listChanged' => true]], $server->capabilities());
+        self::assertSame(['tools' => $capabilities], $server->capabilities());
     }
 
     public function testDefaultRateLimitDefaultsToNull(): void
