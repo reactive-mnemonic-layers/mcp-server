@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Model;
 
 use Alcedo\Rml\McpServer\Contract\Model;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitConfig;
 use Alcedo\Rml\McpServer\Utility\CacheTrait;
 use JsonSerializable;
@@ -23,7 +24,7 @@ class Server implements Model, JsonSerializable
      * @param string $serverVersion The server's version.
      * @param string $instructions Human-readable instructions on how to use the server.
      * @param int $ttlMs The time, in milliseconds, that the response may be cached for.
-     * @param string $cacheScope The scope the cached response applies to, e.g. "public" or "private".
+     * @param string $cacheScope The scope the cached response applies to, "public" or "private".
      * @param string[] $supportedVersions The MCP protocol versions supported by the server.
      * @param \stdClass[] $capabilities The MCP capabilities advertised by the server.
      * @param RateLimitConfig|null $defaultRateLimit The rate limit applied to a "tools/call"
@@ -33,6 +34,8 @@ class Server implements Model, JsonSerializable
      *                                                 representation (see {@see self::jsonSerialize()}):
      *                                                 it is server-side enforcement
      *                                                 configuration, not an MCP protocol field.
+     *
+     * @throws ValidationException If $ttlMs is negative or $cacheScope is not "public" or "private".
      */
     public function __construct(
         private readonly string $name,

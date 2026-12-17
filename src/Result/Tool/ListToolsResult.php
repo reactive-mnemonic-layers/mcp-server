@@ -3,6 +3,7 @@
 namespace Alcedo\Rml\McpServer\Result\Tool;
 
 use Alcedo\Rml\McpServer\Contract\Model;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Utility\CacheTrait;
 use Alcedo\Rml\McpServer\Result\Result;
 
@@ -27,6 +28,8 @@ readonly class ListToolsResult extends Result implements Model
      *                    response before re-fetching.
      * @param string $cacheScope The intended scope of the cached response, "public" or "private".
      * @param array $meta The result's `_meta` bag, included in the serialized output when non-empty.
+     *
+     * @throws ValidationException If $ttlMs is negative or $cacheScope is not "public" or "private".
      */
     public function __construct(
         string $resultType,

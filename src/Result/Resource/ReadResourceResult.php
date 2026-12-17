@@ -28,7 +28,8 @@ readonly class ReadResourceResult extends Result
      * @param array $meta The result's `_meta` bag, included in the serialized output when non-empty.
      * @param array $additionalProperties Extra properties merged into the serialized output.
      *
-     * @throws ValidationException If an entry of $contents is not a ResourceContents instance.
+     * @throws ValidationException If an entry of $contents is not a ResourceContents instance, $ttlMs
+     *                             is negative, or $cacheScope is not "public" or "private".
      */
     public function __construct(
         string $resultType,

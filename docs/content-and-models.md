@@ -206,3 +206,8 @@ subclasses carry `ttlMs` and `cacheScope` (default `0` and `"public"`), as the
 specification requires for every `CacheableResult`. These are hints that tell
 clients how long they may cache a discovery, list or read response. The library itself caches
 nothing.
+
+The values are validated when the model is built, through `Utility\Cache`: `ttlMs` must be
+zero or positive and `cacheScope` must be exactly `"public"` or `"private"` (`Cache::SCOPES`).
+Anything else throws a `ValidationException` from the constructor, instead of producing a
+response that spec-validating clients reject.

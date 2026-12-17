@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Result\Prompt;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Result\Prompt\ListPromptsResult;
 use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
 use PHPUnit\Framework\TestCase;
@@ -80,5 +81,21 @@ class ListPromptsResultTest extends TestCase
             'cacheScope' => 'public',
             'total' => 3,
         ], $result->jsonSerialize());
+    }
+
+    public function testRejectsAnInvalidCacheScope(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache scope: must be "public" or "private"');
+
+        new ListPromptsResult('complete', [], cacheScope: 'shared');
+    }
+
+    public function testRejectsANegativeTtl(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache ttlMs: must be zero or positive');
+
+        new ListPromptsResult('complete', [], ttlMs: -1);
     }
 }

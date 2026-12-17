@@ -68,4 +68,20 @@ class ReadResourceResultTest extends TestCase
         /** @phpstan-ignore-next-line */
         new ReadResourceResult('complete', ['not-resource-contents']);
     }
+
+    public function testRejectsAnInvalidCacheScope(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache scope: must be "public" or "private"');
+
+        new ReadResourceResult('complete', [], cacheScope: 'shared');
+    }
+
+    public function testRejectsANegativeTtl(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache ttlMs: must be zero or positive');
+
+        new ReadResourceResult('complete', [], ttlMs: -1);
+    }
 }

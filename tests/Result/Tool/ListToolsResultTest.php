@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Result\Tool;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 use PHPUnit\Framework\TestCase;
 
@@ -62,5 +63,21 @@ class ListToolsResultTest extends TestCase
         $result = new ListToolsResult('complete', []);
 
         self::assertArrayNotHasKey('nextCursor', $result->properties());
+    }
+
+    public function testRejectsAnInvalidCacheScope(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache scope: must be "public" or "private"');
+
+        new ListToolsResult('complete', [], cacheScope: 'shared');
+    }
+
+    public function testRejectsANegativeTtl(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Invalid cache ttlMs: must be zero or positive');
+
+        new ListToolsResult('complete', [], ttlMs: -1);
     }
 }
