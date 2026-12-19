@@ -69,6 +69,10 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
+- Over HTTP, a request without `_meta`, or without the protocol version or client
+  capabilities in it, and a body that is not valid JSON give status `400` instead of `200`.
+  The error in the body is the same
+  ([#47](https://github.com/reactive-mnemonic-layers/mcp-server/issues/47)).
 - A missing, unknown or wrongly typed parameter gives `-32602` with a `reason`, instead of
   `-32099 "Procedure is not callable"` or `-32603`
   ([#43](https://github.com/reactive-mnemonic-layers/mcp-server/issues/43)).

@@ -92,9 +92,46 @@ class MalformedMessageTest extends TestCase
         $this->server()->withTransport($transport)->handle(new Server('test', '1.0.0'));
 
         $this->assertError((string) $transport->getOutput()->getBody(), $code, $id);
-        if ($code === -32600) {
-            self::assertSame(400, $transport->getOutput()->getStatusCode());
-        }
+        self::assertSame(400, $transport->getOutput()->getStatusCode());
+    }
+
+    /**
+     * @return array<string, array{string, int, int, int}> The message, and the expected error
+     *                                                     code, response id and HTTP status.
+     */
+    public static function messagesRejectedWithAStatus(): array
+    {
+        $request = static fn (string $params): string
+            => '{"jsonrpc":"2.0","id":1,"method":"server/discover"' . $params . '}';
+        $version = '"io.modelcontextprotocol/protocolVersion":"2026-07-28"';
+        $capabilities = '"io.modelcontextprotocol/clientCapabilities":{}';
+
+        return [
+            'empty body' => ['', -32700, 0, 400],
+            'truncated JSON' => ['{"jsonrpc":', -32700, 0, 400],
+            'no params' => [$request(''), -32602, 1, 400],
+            'no _meta' => [$request(',"params":{"a":1}'), -32602, 1, 400],
+            'empty _meta' => [$request(',"params":{"_meta":{}}'), -32602, 1, 400],
+            'no protocol version' => [$request(',"params":{"_meta":{' . $capabilities . '}}'), -32602, 1, 400],
+            'no client capabilities' => [$request(',"params":{"_meta":{' . $version . '}}'), -32602, 1, 400],
+            // The same code, but for the method's own parameters: the request is well-formed.
+            'unknown parameter' => [$request(',"params":{"a":1,' . self::META . '}'), -32602, 1, 200],
+        ];
+    }
+
+    #[DataProvider('messagesRejectedWithAStatus')]
+    public function testHttpStatusTellsAMalformedRequestFromAFailedOne(string $message, int $code, int $id, int $status): void
+    {
+        $transport = new HttpTransport(new HttpRequest('POST', 'http://localhost/mcp', [
+            'Content-Type' => 'application/json',
+            'MCP-Protocol-Version' => '2026-07-28',
+            'Mcp-Method' => 'server/discover',
+        ], $message), new HttpResponse());
+
+        $this->server()->withTransport($transport)->handle(new Server('test', '1.0.0'));
+
+        self::assertSame($status, $transport->getOutput()->getStatusCode());
+        $this->assertError((string) $transport->getOutput()->getBody(), $code, $id);
     }
 
     #[TestWith(['1.0', 1])]

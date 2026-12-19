@@ -287,6 +287,10 @@ class HttpTransport extends BaseTransport
      * - An error reporting the standard "Method not found" JSON-RPC code
      *   gets `404 Not Found`, distinguishing an unknown RPC method from a
      *   `404` returned by an unrelated server at the same path.
+     * - Any other error raised before execution, i.e. whose original exception is an
+     *   {@see ErrorException}, gets `400 Bad Request`: a body that is not valid JSON, or
+     *   a request without the required `_meta` entries. An {@see ErrorException} raised
+     *   by a procedure is not kept as the original exception, so it does not count.
      * - An error reporting {@see McpErrorCodes::UNSUPPORTED_PROTOCOL} (raised by
      *   "server/discover") gets `400 Bad Request`.
      *
@@ -321,6 +325,8 @@ class HttpTransport extends BaseTransport
             $this->output = $this->output->withStatus($originalException->getHttpCode());
         } elseif ($error->code() === ErrorCodes::METHOD_NOT_FOUND->value) {
             $this->output = $this->output->withStatus(404);
+        } elseif ($originalException instanceof ErrorException) {
+            $this->output = $this->output->withStatus(400);
         } elseif ($error->code() === McpErrorCodes::UNSUPPORTED_PROTOCOL->value) {
             // Raised by a procedure (server/discover) as an ErrorException, which the
             // JSON-RPC server does not keep as the original exception, so the status is
