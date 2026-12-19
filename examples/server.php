@@ -263,12 +263,45 @@ class CompletionsContainer implements CompletionProviderInterface
     }
 }
 
+// Writes to stderr, because stdout carries the protocol in a stdio server. It is opened by its
+// name: PHP defines the constant STDERR on the command line only, not under a web server.
+$logger = new class extends AbstractLogger
+{
+    /** @var resource */
+    private $outputStream;
+
+    public function __construct()
+    {
+        $this->outputStream = fopen('php://stderr', 'w');
+    }
+
+    public function log($level, string|\Stringable $message, array $context = []): void
+    {
+        $line = sprintf('[%s] %s :: %s', new DateTime()->format('Y-m-d H:i:s.u'), $level, $message);
+        if ($context !== []) {
+            // json_encode() only sees public properties, so it would make an exception "{}".
+            $context = array_map(
+                static fn (mixed $value): mixed => $value instanceof \Throwable ? (string) $value : $value,
+                $context
+            );
+            $line .= ' ' . json_encode($context, JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        }
+
+        fwrite($this->outputStream, $line . PHP_EOL);
+    }
+};
+
 $serverProcedure = new ServerProcedure();
-$toolsProcedure = new ToolsProcedure(new ToolsContainer);
-$promptsProcedure = new PromptsProcedure(new PromptsContainer);
-$resourcesProcedure = new ResourcesProcedure(new ResourcesContainer);
-$subscriptionsProcedure = new SubscriptionsProcedure(new InMemoryNotificationEmitter());
-$completionProcedure = new CompletionProcedure(new CompletionsContainer);
+$toolsProcedure = new ToolsProcedure(new ToolsContainer, logger: $logger);
+$promptsProcedure = new PromptsProcedure(new PromptsContainer, $logger);
+$resourcesProcedure = new ResourcesProcedure(new ResourcesContainer, $logger);
+$completionProcedure = new CompletionProcedure(new CompletionsContainer, $logger);
+// Only for stdio. Over HTTP, every open subscription occupies a PHP worker, and the web server
+// built into PHP has one: the first subscription would block all other requests. An emitter in
+// memory would not get notifications from other requests either. See docs/subscriptions.md.
+$subscriptionsProcedure = PHP_SAPI === 'cli'
+    ? new SubscriptionsProcedure(new InMemoryNotificationEmitter(), logger: $logger)
+    : null;
 
 $container = new class (
     $serverProcedure,
@@ -286,17 +319,17 @@ $container = new class (
         ToolsProcedure $toolsProcedure,
         PromptsProcedure $promptsProcedure,
         ResourcesProcedure $resourcesProcedure,
-        SubscriptionsProcedure $subscriptionsProcedure,
+        ?SubscriptionsProcedure $subscriptionsProcedure,
         CompletionProcedure $completionProcedure
     ) {
-        $this->procedures = [
+        $this->procedures = array_filter([
             ServerProcedure::class => $serverProcedure,
             ToolsProcedure::class => $toolsProcedure,
             PromptsProcedure::class => $promptsProcedure,
             ResourcesProcedure::class => $resourcesProcedure,
             SubscriptionsProcedure::class => $subscriptionsProcedure,
             CompletionProcedure::class => $completionProcedure,
-        ];
+        ]);
     }
 
     public function get(string $id)
@@ -311,29 +344,6 @@ $container = new class (
     public function has(string $id): bool
     {
         return array_key_exists($id, $this->procedures);
-    }
-};
-
-// Writes to stderr, because stdout carries the protocol in a stdio server. It is opened by its
-// name: PHP defines the constant STDERR on the command line only, not under a web server.
-$logger = new class extends AbstractLogger
-{
-    /** @var resource */
-    private $outputStream;
-
-    public function __construct()
-    {
-        $this->outputStream = fopen('php://stderr', 'w');
-    }
-
-    public function log($level, string|\Stringable $message, array $context = []): void
-    {
-        $line = sprintf('[%s] %s :: %s', new DateTime()->format('Y-m-d H:i:s.u'), $level, $message);
-        if ($context !== []) {
-            $line .= ' ' . json_encode($context, JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
-        }
-
-        fwrite($this->outputStream, $line . PHP_EOL);
     }
 };
 

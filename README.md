@@ -140,7 +140,7 @@ Every request must carry `_meta` with `io.modelcontextprotocol/protocolVersion` 
 there is no `initialize` handshake, and each request is self-describing.
 
 The [`examples/`](examples) folder contains a complete server with tools, prompts,
-resources, completions and subscriptions, and bootstraps for stdio and HTTP.
+resources, completions and (over stdio) subscriptions, and bootstraps for stdio and HTTP.
 
 ## Documentation
 
