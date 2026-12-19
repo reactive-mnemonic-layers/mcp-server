@@ -12,6 +12,7 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\JsonRpc\Server as RpcServer;
 use Alcedo\Rml\McpServer\Contract\StreamingTransport;
+use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Contract\Transport;
 use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
@@ -113,6 +114,9 @@ class McpServer
         }
 
         $this->mcpProtocol->init($server, $this->transport instanceof StreamingTransport);
+        $this->mcpProtocol->setToolCallValidator(
+            $this->transport instanceof ToolCallValidator ? $this->transport : null
+        );
         $rpcRequest = null;
         try {
             $this->transport->validateInput();

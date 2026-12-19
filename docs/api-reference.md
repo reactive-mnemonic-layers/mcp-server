@@ -32,6 +32,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 |-----------|---------|----------------|
 | `Transport` | `validateInput()`, `read(): Request\|BatchRequest`, `validatePreExecution($request)`, `validatePostExecution($response)`, `write($response): int` | `Transport\*` |
 | `StreamingTransport` | extends `Transport`; `stream(Subscription)`, `cancel(int\|string $requestId)` | `Transport\*` |
+| `ToolCallValidator` | `validateToolCall(array $arguments, array $inputSchema)` | `Transport\HttpTransport` |
 | `McpProcedure` | `getProceduresMap(Server): array<string, array{class-string, string}>` | Every procedure group |
 | `McpPrimitive` | `name(): string`, `capabilities(): array` | Tools, Prompts, Resources, Completion |
 | `ServerAware` | `setServer(Server)`, `getServer(): ?Server` | `McpProtocol`, most procedures (via `Model\ServerAwareTrait`) |

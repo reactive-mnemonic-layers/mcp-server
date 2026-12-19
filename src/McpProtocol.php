@@ -6,6 +6,7 @@ use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\JsonRpc\ProceduresCollection;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Procedures\CompletionProcedure;
@@ -95,6 +96,18 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
         $this->loadProcedureMap($this->resourceProcedure, $subscriptions);
         $this->loadProcedureMap($subscriptions);
         $this->loadProcedureMap($this->completionProcedure);
+    }
+
+    /**
+     * Sets what checks "tools/call" requests against the tool's input schema.
+     *
+     * @param ToolCallValidator|null $validator The current transport if it needs to, or null.
+     *
+     * @return void
+     */
+    public function setToolCallValidator(?ToolCallValidator $validator): void
+    {
+        $this->toolsProcedure?->setToolCallValidator($validator);
     }
 
     /**

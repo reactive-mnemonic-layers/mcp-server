@@ -8,6 +8,15 @@ will become part of the notes of the first tagged release.
 
 ### Upgrade steps
 
+- **Every `tools/call` over HTTP reads `ToolsContainer::list()`**, unless the tool implements
+  `SchemaAwareClass`: the library needs the input schema to check the `Mcp-Param-*` headers. If
+  your list is slow to build, see
+  [Repeating arguments in HTTP headers](docs/tools.md#repeating-arguments-in-http-headers). If it
+  fails, so does the call
+  ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
+- **`Mcp-Name` must be encoded if it is not plain ASCII**, as `=?base64?…?=`. The raw UTF-8 text
+  was accepted before
+  ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
 - **`subscriptions/listen` opens a stream**, as the specification requires, instead of
   returning the pending notifications in its result
   ([#45](https://github.com/reactive-mnemonic-layers/mcp-server/issues/45)). If you configure a
@@ -73,6 +82,9 @@ will become part of the notes of the first tagged release.
 
 ### Added
 
+- `x-mcp-header` in a tool's input schema: over HTTP, the `Mcp-Param-*` headers are checked
+  against the arguments before the tool runs. A mismatch gives `400` and `-32020`
+  ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
 - Subscriptions are delivered live over stdio and Streamable HTTP. A custom transport can
   support them by implementing the new `Contract\StreamingTransport`; `Contract\Transport` is
   unchanged ([#45](https://github.com/reactive-mnemonic-layers/mcp-server/issues/45)).
@@ -87,6 +99,9 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
+- An `Mcp-Name` header encoded as `=?base64?…?=` is decoded before it is compared. Tools, prompts
+  and resources whose name is not plain ASCII could not be used over HTTP
+  ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
 - `server/discover` sends `"capabilities": {}` instead of `[]` for a server without tools,
   prompts, resources or completions. Clients that validate responses rejected it before
   ([#50](https://github.com/reactive-mnemonic-layers/mcp-server/issues/50)).

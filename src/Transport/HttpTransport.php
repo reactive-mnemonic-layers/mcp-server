@@ -9,6 +9,7 @@ use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\StreamingTransport;
+use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
@@ -22,6 +23,7 @@ use Alcedo\Rml\McpServer\Subscription\Subscription;
 use Alcedo\Rml\McpServer\Transport\Validation\AcceptHeaderValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\ContentTypeValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\HttpMethodValidator;
+use Alcedo\Rml\McpServer\Transport\Validation\MirroredHeader;
 use Alcedo\Rml\McpServer\Transport\Validation\OriginHeaderValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\RequestValidatorInterface;
 use Psr\Http\Message\RequestInterface;
@@ -35,7 +37,7 @@ use Psr\Log\LogLevel;
  * "subscriptions/listen" gets a body that produces Server-Sent Events while it
  * is read (see {@see EventStream}).
  */
-class HttpTransport extends BaseTransport implements StreamingTransport
+class HttpTransport extends BaseTransport implements StreamingTransport, ToolCallValidator
 {
     private const string HEADER_PROTOCOL_VERSION = 'MCP-Protocol-Version';
 
@@ -245,9 +247,64 @@ class HttpTransport extends BaseTransport implements StreamingTransport
         }
 
         $params = $request->params();
-        $bodyValue = (string) ($params['name'] ?? $params['uri'] ?? '');
-        if ($headerValue !== $bodyValue) {
-            throw HeaderMismatchException::forMismatch($header, $headerValue, $bodyValue);
+        $bodyValue = $params[$request->method() === 'resources/read' ? 'uri' : 'name'] ?? '';
+        $this->assertHeaderMatches($header, $headerValue, $bodyValue);
+    }
+
+    /**
+     * Checks the `Mcp-Param-*` headers of a "tools/call" request: a client has to repeat
+     * every parameter whose schema has an `x-mcp-header` annotation in one. A parameter
+     * that is absent or null must not have a header, since whatever routed the request by
+     * it would have acted on a value the tool never gets.
+     *
+     * @param array $arguments The arguments of the call, as received.
+     * @param array $inputSchema The tool's input schema.
+     *
+     * @return void
+     *
+     * @throws HeaderMismatchException If a header is missing, malformed, unexpected or
+     *                                  different from its parameter.
+     */
+    public function validateToolCall(array $arguments, array $inputSchema): void
+    {
+        foreach (MirroredHeader::annotatedParameters($inputSchema) as [$header, $path]) {
+            $value = $arguments;
+            foreach ($path as $name) {
+                $value = is_array($value) ? ($value[$name] ?? null) : null;
+            }
+
+            $hasHeader = $this->input->hasHeader($header);
+            if ($value === null) {
+                if ($hasHeader) {
+                    throw HeaderMismatchException::forUnexpectedHeader($header);
+                }
+                continue;
+            }
+            if (!$hasHeader) {
+                throw HeaderMismatchException::forMissingHeader($header);
+            }
+            $this->assertHeaderMatches($header, $this->input->getHeaderLine($header), $value);
+        }
+    }
+
+    /**
+     * @param string $header The name of the header.
+     * @param string $headerValue The header value as received.
+     * @param mixed $bodyValue The value in the request body it must match.
+     *
+     * @return void
+     *
+     * @throws HeaderMismatchException If the header value is malformed or does not match.
+     */
+    private function assertHeaderMatches(string $header, string $headerValue, mixed $bodyValue): void
+    {
+        $headerValue = MirroredHeader::decode($header, $headerValue);
+        if (!MirroredHeader::matches($headerValue, $bodyValue)) {
+            throw HeaderMismatchException::forMismatch(
+                $header,
+                $headerValue,
+                is_string($bodyValue) ? $bodyValue : (string) json_encode($bodyValue)
+            );
         }
     }
 
@@ -354,7 +411,8 @@ class HttpTransport extends BaseTransport implements StreamingTransport
      *   a request without the required `_meta` entries. An {@see ErrorException} raised
      *   by a procedure is not kept as the original exception, so it does not count.
      * - An error reporting {@see McpErrorCodes::UNSUPPORTED_PROTOCOL} (raised by
-     *   "server/discover") gets `400 Bad Request`.
+     *   "server/discover") or {@see McpErrorCodes::HEADER_MISMATCH} (raised by
+     *   "tools/call") gets `400 Bad Request`.
      *
      * @param Response|BatchResponse $response The response to inspect.
      *
@@ -370,7 +428,8 @@ class HttpTransport extends BaseTransport implements StreamingTransport
             $rejection = $response->error()?->originalException();
             $this->output = $this->output->withStatus(match (true) {
                 $rejection instanceof ProcedureException => $rejection->getHttpCode(),
-                $rejection instanceof ErrorException => 400,
+                $rejection instanceof ErrorException,
+                $response->error()?->code() === McpErrorCodes::HEADER_MISMATCH->value => 400,
                 default => 202,
             });
 
@@ -389,11 +448,14 @@ class HttpTransport extends BaseTransport implements StreamingTransport
             $this->output = $this->output->withStatus(404);
         } elseif ($originalException instanceof ErrorException) {
             $this->output = $this->output->withStatus(400);
-        } elseif ($error->code() === McpErrorCodes::UNSUPPORTED_PROTOCOL->value) {
-            // Raised by a procedure (server/discover) as an ErrorException, which the
-            // JSON-RPC server does not keep as the original exception, so the status is
-            // derived from the code: the MCP specification answers an unsupported
-            // protocol version over HTTP with 400 Bad Request.
+        } elseif (in_array(
+            $error->code(),
+            [McpErrorCodes::UNSUPPORTED_PROTOCOL->value, McpErrorCodes::HEADER_MISMATCH->value],
+            true
+        )) {
+            // Raised by a procedure as an ErrorException, which the JSON-RPC server does
+            // not keep as the original exception, so the status is derived from the code:
+            // the MCP specification answers both over HTTP with 400 Bad Request.
             $this->output = $this->output->withStatus(400);
         }
     }

@@ -19,7 +19,9 @@ flowchart TD
     WIRE --> RL["enforceRateLimit(tool, toolExists = true)"]
     RL -- denied --> E029["-31029 RATE_LIMITED"]
     RL -- limiter failure --> E603a["-32603 (logged)"]
-    RL -- allowed --> PRE["preToolExecution:<br/>SchemaAwareClass? validate arguments against getInputSchema()"]
+    RL -- allowed --> HD{"HTTP only: Mcp-Param-* headers<br/>match the arguments?"}
+    HD -- no --> EHD["-32020"]
+    HD -- yes --> PRE["preToolExecution:<br/>SchemaAwareClass? validate arguments against getInputSchema()"]
     PRE -- invalid --> E602["-32602 + validation_message"]
     PRE --> INV{"isInvokablePrimitive(tool)?"}
     INV -- yes --> RUN["content = tool(...arguments)"]
@@ -49,24 +51,28 @@ flowchart TD
 3. **Rate limit.** `RateLimitGuard::check()` is called with the tool object, or with its
    class for a static callable. If the call is allowed, `com.alcedo-rml/rateLimit` is
    written into `meta`. See [Rate limiting](rate-limiting.md).
-4. **Validate the input.** This happens only when the object is a `SchemaAwareClass`. The
+4. **Headers.** Over HTTP, the transport compares the `Mcp-Param-*` headers with the arguments
+   whose schema has `x-mcp-header`. The schema comes from `getInputSchema()`, or else from
+   `ToolsContainer::list()`. A mismatch gives `-32020`, and the call has counted against the
+   rate limit.
+5. **Validate the input.** This happens only when the object is a `SchemaAwareClass`. The
    static `getInputSchema()` is called. An exception from the getter itself is a server
    fault (`-32603`, `error_log` fallback). Arguments that fail validation are the client's
    fault (`-32602`, with the message).
-5. **Invoke.** A value that can be run is called with **named** arguments. Anything else is
+6. **Invoke.** A value that can be run is called with **named** arguments. Anything else is
    static content. See [Tools](tools.md#what-get-may-return).
-6. **Body exceptions** are classified right where the tool is invoked (diagram above).
+7. **Body exceptions** are classified right where the tool is invoked (diagram above).
    An `Error` counts as *argument binding* only if PHP raised it while binding the
    arguments at this call site: an unknown named parameter, too few arguments, or a
    wrong argument type on entry to the tool's own function. An `Error` from deeper in
    the tool is an internal error.
-7. **Result shaping.**
+8. **Result shaping.**
    - A `Result` is returned **as is**. It gets no `_meta` merge and no output validation.
    - A `ContentBlock` is used as the content.
    - An array, or an object that is not a block, becomes `TextContent(json_encode(value))`
      plus `structuredContent`.
    - A scalar becomes `TextContent(value)`.
-8. **Post-processing.** The output schema is checked against the structured value or the
+9. **Post-processing.** The output schema is checked against the structured value or the
    content block's parameters. Then `ProvideMeta::getMeta()` is merged with
    `$meta += withoutReservedMetaKeys(...)`, so the keys already present win.
 
