@@ -12,6 +12,7 @@ use Alcedo\Rml\McpServer\Transport\StdioTransport;
 use Nyholm\Psr7\Request as HttpRequest;
 use Nyholm\Psr7\Response as HttpResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 
@@ -44,6 +45,7 @@ class MalformedMessageTest extends TestCase
             'id is an object' => ['{"jsonrpc":"2.0","id":{},"method":"server/discover"}', -32600, 0],
             'id is null' => ['{"jsonrpc":"2.0","id":null,"method":"server/discover"}', -32600, 0],
             'id is a fraction' => ['{"jsonrpc":"2.0","id":1.5,"method":"server/discover"}', -32600, 0],
+            'id is too large a number' => ['{"jsonrpc":"2.0","id":1e300,"method":"server/discover"}', -32600, 0],
             'no method' => ['{"jsonrpc":"2.0","id":"a"}', -32600, 'a'],
             'method is an array' => ['{"jsonrpc":"2.0","id":"a","method":["x"]}', -32600, 'a'],
             'reserved method name' => ['{"jsonrpc":"2.0","id":"a","method":"rpc.x"}', -32600, 'a'],
@@ -93,6 +95,24 @@ class MalformedMessageTest extends TestCase
         if ($code === -32600) {
             self::assertSame(400, $transport->getOutput()->getStatusCode());
         }
+    }
+
+    #[TestWith(['1.0', 1])]
+    #[TestWith(['1e3', 1000])]
+    #[TestWith(['-2.0', -2])]
+    public function testAnIntegerIdWrittenAsAFloatIsAccepted(string $id, int $expected): void
+    {
+        $input = fopen('php://memory', 'w+');
+        fwrite($input, '{"jsonrpc":"2.0","id":' . $id . ',"method":"server/discover","params":{' . self::META . '}}' . "\n");
+        rewind($input);
+        $output = fopen('php://memory', 'w+');
+
+        $this->server()->withTransport(new StdioTransport($input, $output))->serve(new Server('test', '1.0.0'));
+
+        rewind($output);
+        $response = json_decode(stream_get_contents($output), true);
+        self::assertSame($expected, $response['id']);
+        self::assertArrayHasKey('result', $response);
     }
 
     private function assertError(string $json, int $code, int|string $id): void

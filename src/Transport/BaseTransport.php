@@ -30,6 +30,11 @@ abstract class BaseTransport implements Transport
     private const int MAX_OUTPUT_DEPTH = 1024;
 
     /**
+     * The largest integer a float represents exactly, without also standing for others.
+     */
+    private const int MAX_SAFE_INTEGER = 2 ** 53 - 1;
+
+    /**
      * @var RequestFactory|null Lazily built, then reused for every message this
      *                          transport reads.
      */
@@ -130,6 +135,10 @@ abstract class BaseTransport implements Transport
         }
 
         $id = is_array($message) ? ($message['id'] ?? null) : null;
+        if (is_float($id) && floor($id) === $id && abs($id) <= self::MAX_SAFE_INTEGER) {
+            // Some clients write integers as 1.0 or 1e3, which json_decode() makes floats.
+            $id = $message['id'] = (int) $id;
+        }
         $hasUsableId = is_int($id) || is_string($id);
         $reason = match (true) {
             !is_array($message) => 'The message must be a JSON object',
