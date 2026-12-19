@@ -127,6 +127,10 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
+- `composer.json` requires `alcedo-rml/json-rpc-server` `^2.4`. Versions before 2.4.0 were allowed,
+  but the library does not work with them. `psr/container` and `psr/http-message`, which the
+  library uses directly, are now listed too
+  ([#64](https://github.com/reactive-mnemonic-layers/mcp-server/issues/64)).
 - `tools/call` and `resources/read` check input requests against the client's capabilities,
   including the elicitation mode. A missing one gives `-32021` with `requiredCapabilities`, and
   status `400` over HTTP. Input requests given as a list, and the `properties` of a form without

@@ -38,9 +38,9 @@ builds results, sanitizes errors and limits request rates.
 ## Requirements
 
 - PHP **>= 8.4**
-- `alcedo-rml/json-rpc-server` ^2
+- `alcedo-rml/json-rpc-server` ^2.4
 - `opis/json-schema` ^2.6 (validates tool input and output)
-- `psr/log` ^3, `psr/container` ^2, `psr/http-message` ^2 (installed with the dependencies)
+- `psr/log` ^3, `psr/container` ^2, `psr/http-message` ^2
 - A PSR-7 implementation (for example `nyholm/psr7`) if you use the HTTP transport
 
 ## Installation
