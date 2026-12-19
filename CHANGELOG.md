@@ -8,6 +8,25 @@ will become part of the notes of the first tagged release.
 
 ### Upgrade steps
 
+- **Error codes changed to those MCP `2026-07-28` allows**
+  ([#43](https://github.com/reactive-mnemonic-layers/mcp-server/issues/43)):
+  - A missing resource gives `-32602` instead of `-32002`. `McpErrorCodes::RESOURCE_NOT_FOUND`
+    is removed. Throw the new `ResourceNotFoundException` from your resources container:
+
+    ```php
+    // before
+    throw new ErrorException('Not found', McpErrorCodes::RESOURCE_NOT_FOUND->value, data: ['uri' => $uri]);
+    // after
+    throw new ResourceNotFoundException($uri);
+    ```
+
+  - `McpErrorCodes::RATE_LIMITED` is `-31029` instead of `-32029`. Replace the number in your
+    code and in clients that check for it.
+  - Other reserved codes that MCP does not define are sent as `-32603`. See
+    [Reserved codes](docs/error-handling.md#reserved-codes).
+- **`completion/complete` requires `argument.name` and `argument.value`**, both strings, as
+  the specification does
+  ([#43](https://github.com/reactive-mnemonic-layers/mcp-server/issues/43)).
 - **`ReadResourceResult` has new constructor parameters before `$meta`.** `$ttlMs` and
   `$cacheScope` are now the 3rd and 4th parameters, in the same order as in the list
   results. Code that passes `$meta` as the 3rd argument gets a `TypeError`. This affects
@@ -50,6 +69,9 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
+- A missing, unknown or wrongly typed parameter gives `-32602` with a `reason`, instead of
+  `-32099 "Procedure is not callable"` or `-32603`
+  ([#43](https://github.com/reactive-mnemonic-layers/mcp-server/issues/43)).
 - A malformed message no longer stops a stdio server, or escapes `McpServer::handle()` over
   HTTP, with an uncaught exception. A message that is JSON but not a valid request gives
   `-32600 Invalid Request`, with the request's `id` if it has one, instead of

@@ -121,7 +121,7 @@ class McpServer
             return $this->writeErrorResponse($exception, $rpcRequest);
         }
 
-        $rpcResponse = $this->rpcServer->execute($rpcRequest);
+        $rpcResponse = $this->withAllowedErrorCodes($this->rpcServer->execute($rpcRequest));
         $this->transport->validatePostExecution($rpcResponse);
         if ($this->debug && $rpcResponse->isError()) {
             $rpcResponse->error()->useExceptionAsData();
@@ -199,6 +199,103 @@ class McpServer
     }
 
     /**
+     * Makes sure no error is sent with a code the MCP specification does not allow (see
+     * {@see McpErrorCodes::toAllowedCode()}), whichever procedure or transport raised it.
+     *
+     * The JSON-RPC server reports parameters that do not fit a procedure as such a code
+     * (-32099), or as "Internal error" for an unknown one. Both become "Invalid params".
+     *
+     * @param Response|BatchResponse $response The response to check.
+     *
+     * @return Response|BatchResponse The same response, or a copy with other error codes.
+     */
+    private function withAllowedErrorCodes(Response|BatchResponse $response): Response|BatchResponse
+    {
+        $error = $response instanceof Response ? $response->error() : null;
+        if ($error === null) {
+            return $response;
+        }
+
+        $cause = $error->originalException();
+        $reason = $cause instanceof \Error ? $this->parameterMismatch($cause) : null;
+        $code = McpErrorCodes::toAllowedCode($error->code());
+        if ($reason !== null) {
+            $error = new Error(
+                ErrorCodes::INVALID_PARAMS->value,
+                ErrorCodes::INVALID_PARAMS->message(),
+                ['reason' => $reason],
+                $cause
+            );
+        } elseif ($code !== $error->code()) {
+            // A TypeError here is a fault inside a procedure, which the JSON-RPC server
+            // reports as "Procedure is not callable".
+            $message = $cause instanceof \TypeError ? ErrorCodes::INTERNAL_ERROR->message() : $error->message();
+            $error = new Error($code, $message, $error->data(), $cause);
+        } else {
+            return $response;
+        }
+
+        return new Response(error: $error, id: $response->id(), request: $response->request());
+    }
+
+    /**
+     * Describes how a request's parameters do not fit the procedure they were passed to,
+     * if that is what raised the error -- as opposed to a fault inside the procedure.
+     *
+     * They differ in where the error surfaced: PHP raises an unknown parameter in the
+     * JSON-RPC server's own file, and a missing or wrongly typed one on entry to the
+     * procedure, which is then the first stack frame, called from that file, with a
+     * message naming that very procedure.
+     *
+     * @param \Error $error The error raised while running a procedure.
+     *
+     * @return string|null A description for the client, or null for any other error.
+     */
+    private function parameterMismatch(\Error $error): ?string
+    {
+        $callerFile = (new \ReflectionClass(RpcServer::class))->getFileName();
+        $message = $error->getMessage();
+        // The procedure is called through call_user_func_array(), so its own frame has no
+        // file, and the next one is that call.
+        [$frame, $call] = $error->getTrace() + [[], []];
+        if (!isset($frame['file'])
+            && ($call['file'] ?? null) === $callerFile
+            && $call['function'] === 'call_user_func_array'
+        ) {
+            $procedure = (isset($frame['class']) ? $frame['class'] . '::' : '') . $frame['function'] . '()';
+            if ($error instanceof \ArgumentCountError
+                && str_starts_with($message, 'Too few arguments to function ' . $procedure)
+            ) {
+                return 'A required parameter is missing';
+            }
+            $pattern = '/^' . preg_quote($procedure, '/')
+                . ': Argument #\d+ \(\$(\w+)\) (not passed|must be of type )/';
+
+            return $error instanceof \TypeError && preg_match($pattern, $message, $matches) === 1
+                ? sprintf(
+                    $matches[2] === 'not passed'
+                        ? 'The "%s" parameter is missing'
+                        : 'The "%s" parameter has the wrong type',
+                    $matches[1]
+                )
+                : null;
+        }
+
+        if ($error->getFile() !== $callerFile) {
+            return null;
+        }
+
+        return match (true) {
+            preg_match('/^Unknown named parameter \$(.+)$/s', $message, $matches) === 1
+                => sprintf('Unknown parameter "%s"', $matches[1]),
+            str_starts_with($message, 'Named parameter '),
+            str_starts_with($message, 'Cannot use positional argument after named argument')
+                => 'The parameters must be passed by name',
+            default => null,
+        };
+    }
+
+    /**
      * Builds an error response from a validation/read failure, runs it
      * through the transport's post-execution hook and writes it, the same
      * way a failed procedure call's response would be handled.
@@ -236,12 +333,12 @@ class McpServer
         };
 
         if ($exception instanceof ErrorException) {
-            $error = $exception->toError()->setOriginalException($exception);
+            $error = $exception->toError();
         } else {
             $error = new Error($exception->getCode(), $exception->getMessage(), $exception->getData());
-            $error->setOriginalException($exception);
         }
-        $rpcResponse = new Response(error: $error, id: $id);
+        $error->setOriginalException($exception);
+        $rpcResponse = $this->withAllowedErrorCodes(new Response(error: $error, id: $id));
 
         $this->transport->validatePostExecution($rpcResponse);
         // The specification defines the data of this error: a client picks another version from it.

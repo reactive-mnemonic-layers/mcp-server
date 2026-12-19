@@ -19,56 +19,53 @@ trait SanitizesCalledCodeErrorsTrait
 {
 
     /**
-     * Rebuilds an ErrorException raised by called code so that only its code survives:
-     * a standard JSON-RPC code keeps its meaning, and an implementation-defined
-     * server-error code (-32000 to -32099, which includes every MCP-specific code such
-     * as RATE_LIMITED) is kept as-is -- each with this package's own message and only
-     * $data. Anything else becomes INTERNAL_ERROR. A RATE_LIMITED one also keeps its
-     * integer retry hints. The original stays as the previous exception, server-side.
+     * Rebuilds an ErrorException raised by called code so that only its code survives,
+     * with this package's own message and only $data. A code that must not be sent is
+     * replaced first (see {@see McpErrorCodes::toAllowedCode()}), and one that is neither
+     * a standard JSON-RPC code, a server-error code (-32000 to -32099) nor RATE_LIMITED
+     * becomes INTERNAL_ERROR. A RATE_LIMITED one also keeps its integer retry hints. The
+     * original stays as the previous exception, server-side.
      *
      * @param ErrorException $exception The error raised by called code.
      * @param array $data The client-visible data, composed by the procedure.
      * @param string $rateLimitMessage The message for a RATE_LIMITED error.
-     * @param array<int, string> $serverCodeMessages Standard messages for other
-     *                                               server-range codes the procedure
-     *                                               knows (e.g. "Resource not found").
      *
      * @return DeliberateErrorException
      */
     private function sanitizeCalledCodeError(
         ErrorException $exception,
         array $data,
-        string $rateLimitMessage = 'Rate limit exceeded',
-        array $serverCodeMessages = []
+        string $rateLimitMessage = 'Rate limit exceeded'
     ): DeliberateErrorException {
-        if (ErrorCodes::isServerError($exception->getCode())) {
-            if ($exception->getCode() === McpErrorCodes::RATE_LIMITED->value) {
-                // The same retry hints this package's own denial carries, and only as
-                // integers, so nothing else can ride along. Read directly: toError()
-                // throws for a server-range code with an empty message, and a subclass
-                // that skipped the parent constructor never set the property.
-                $property = new \ReflectionProperty(ErrorException::class, 'data');
-                $original = $property->isInitialized($exception) ? $property->getValue($exception) : [];
-                foreach (['limit', 'retryAfterSeconds', 'resetAt'] as $field) {
-                    if (is_array($original) && is_int($original[$field] ?? null)) {
-                        $data[$field] = $original[$field];
-                    }
+        if ($exception->getCode() === McpErrorCodes::RATE_LIMITED->value) {
+            // The same retry hints this package's own denial carries, and only as
+            // integers, so nothing else can ride along. Read directly: toError() can
+            // throw, and a subclass that skipped the parent constructor never set the
+            // property.
+            $property = new \ReflectionProperty(ErrorException::class, 'data');
+            $original = $property->isInitialized($exception) ? $property->getValue($exception) : [];
+            foreach (['limit', 'retryAfterSeconds', 'resetAt'] as $field) {
+                if (is_array($original) && is_int($original[$field] ?? null)) {
+                    $data[$field] = $original[$field];
                 }
             }
 
+            return DeliberateErrorException::of(McpErrorCodes::RATE_LIMITED, $exception, $data, $rateLimitMessage);
+        }
+
+        $code = McpErrorCodes::toAllowedCode($exception->getCode());
+        if (ErrorCodes::isServerError($code)) {
             return new DeliberateErrorException(
-                $exception->getCode() === McpErrorCodes::RATE_LIMITED->value
-                    ? $rateLimitMessage
-                    : ($serverCodeMessages[$exception->getCode()] ?? ErrorCodes::CUSTOM_SERVER_ERROR->message()),
-                $exception->getCode(),
+                ErrorCodes::CUSTOM_SERVER_ERROR->message(),
+                $code,
                 $exception,
                 $data
             );
         }
 
-        $code = ErrorCodes::fromValue($exception->getCode());
-        if ($code !== null && $code !== ErrorCodes::CUSTOM_SERVER_ERROR) {
-            return DeliberateErrorException::of($code, $exception, $data);
+        $standardCode = ErrorCodes::fromValue($code);
+        if ($standardCode !== null && $standardCode !== ErrorCodes::CUSTOM_SERVER_ERROR) {
+            return DeliberateErrorException::of($standardCode, $exception, $data);
         }
 
         return DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, $data);
