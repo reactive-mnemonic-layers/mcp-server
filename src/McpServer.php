@@ -177,6 +177,9 @@ class McpServer
      * batch, there is no single meaningful id to use, so a `0` placeholder
      * is used instead of leaving it null, to keep the error body intact.
      *
+     * A rejected notification is never answered: its response has a null id, and is
+     * only passed to the post-execution hook, not written.
+     *
      * @param ProcedureException|ErrorException $exception The caught failure.
      * @param Request|BatchRequest|null $rpcRequest The request that was being handled, if read.
      *
@@ -186,11 +189,14 @@ class McpServer
         ProcedureException|ErrorException $exception,
         Request|BatchRequest|null $rpcRequest
     ): Response {
+        $isNotification = $rpcRequest instanceof Request && $rpcRequest->isNotification()
+            || $exception instanceof InvalidRequestException && $exception->isNotification();
         $id = match (true) {
+            $isNotification => null,
             $rpcRequest instanceof Request => $rpcRequest->id(),
-            $exception instanceof InvalidRequestException => $exception->requestId(),
-            default => null,
-        } ?? 0;
+            $exception instanceof InvalidRequestException => $exception->requestId() ?? 0,
+            default => 0,
+        };
 
         if ($exception instanceof ErrorException) {
             $error = $exception->toError()->setOriginalException($exception);
@@ -204,7 +210,9 @@ class McpServer
         if ($this->debug) {
             $rpcResponse->error()->useExceptionAsData();
         }
-        $this->transport->write($rpcResponse);
+        if (!$isNotification) {
+            $this->transport->write($rpcResponse);
+        }
 
         return $rpcResponse;
     }

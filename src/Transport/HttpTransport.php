@@ -7,6 +7,7 @@ use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
@@ -133,7 +134,8 @@ class HttpTransport extends BaseTransport
      * Streamable HTTP request-metadata headers (`MCP-Protocol-Version`,
      * `Mcp-Method`, `Mcp-Name`) are present and match the corresponding
      * values in the request body, as the MCP specification's Server
-     * Validation rules require.
+     * Validation rules require. The specification defines no header requirements for
+     * notifications, so there a header is only compared when both sides are present.
      *
      * @param Request|BatchRequest $request The request to validate. Always a {@see Request}
      *                                      in practice: {@see self::read()} rejects batches.
@@ -168,11 +170,15 @@ class HttpTransport extends BaseTransport
     {
         $header = self::HEADER_PROTOCOL_VERSION;
         $headerValue = $this->input->getHeaderLine($header);
+        $bodyValue = (string) ($request->params()['_meta']['io.modelcontextprotocol/protocolVersion'] ?? '');
+        if ($this->isMcpNotification($request) && ($headerValue === '' || $bodyValue === '')) {
+            return;
+        }
+
         if ($headerValue === '') {
             throw HeaderMismatchException::forMissingHeader($header);
         }
 
-        $bodyValue = (string) ($request->params()['_meta']['io.modelcontextprotocol/protocolVersion'] ?? '');
         if ($headerValue !== $bodyValue) {
             throw HeaderMismatchException::forMismatch($header, $headerValue, $bodyValue);
         }
@@ -190,6 +196,10 @@ class HttpTransport extends BaseTransport
     {
         $header = self::HEADER_METHOD;
         $headerValue = $this->input->getHeaderLine($header);
+        if ($headerValue === '' && $this->isMcpNotification($request)) {
+            return;
+        }
+
         if ($headerValue === '') {
             throw HeaderMismatchException::forMissingHeader($header);
         }
@@ -266,7 +276,10 @@ class HttpTransport extends BaseTransport
      * request, per the MCP specification:
      *
      * - A notification (no `id`, so no body is ever written for it) gets
-     *   `202 Accepted`.
+     *   `202 Accepted`, unless it was rejected before execution: then it gets the
+     *   status of the rejection, or `400 Bad Request`. Only such a rejection has the
+     *   exception it was raised as for an original exception; what went wrong while
+     *   running an accepted notification does not change the status.
      * - An error whose original exception is a {@see ProcedureException}
      *   gets that exception's own HTTP status (e.g. an unsupported HTTP
      *   method, an unsupported content type, a header mismatch) —
@@ -288,7 +301,12 @@ class HttpTransport extends BaseTransport
         }
 
         if ($response->isNotification()) {
-            $this->output = $this->output->withStatus(202);
+            $rejection = $response->error()?->originalException();
+            $this->output = $this->output->withStatus(match (true) {
+                $rejection instanceof ProcedureException => $rejection->getHttpCode(),
+                $rejection instanceof ErrorException => 400,
+                default => 202,
+            });
 
             return;
         }

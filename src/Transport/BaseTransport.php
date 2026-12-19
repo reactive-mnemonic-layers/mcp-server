@@ -60,7 +60,8 @@ abstract class BaseTransport implements Transport
      * with a protocol version and the client's capabilities. Per the MCP
      * specification, `io.modelcontextprotocol/clientCapabilities` is
      * required on every request, while `io.modelcontextprotocol/clientInfo`
-     * is only a SHOULD and is not required here.
+     * is only a SHOULD and is not required here. None of it is required on a
+     * notification (see {@see self::isMcpNotification()}).
      *
      * @param Request|BatchRequest $request The request to validate.
      *
@@ -77,6 +78,10 @@ abstract class BaseTransport implements Transport
         } else {
             $params = $request->params();
             $message = '';
+            if ($this->isMcpNotification($request) && is_array($params['_meta'] ?? [])) {
+                return;
+            }
+
             if (!$params || !array_key_exists('_meta', $params)) {
                 $message = 'Request must has "_meta" parameter';
             } else if (!is_array($params['_meta'])) {
@@ -162,7 +167,26 @@ abstract class BaseTransport implements Transport
 
         $this->log('Invalid request: ' . $reason, LogLevel::ERROR);
 
-        throw InvalidRequestException::create($reason, $hasUsableId ? $id : null);
+        // Without a method name there is no telling a notification from a broken request.
+        $isNotification = is_array($message) && !array_key_exists('id', $message)
+            && is_string($message['method'] ?? null) && $message['method'] !== '';
+
+        throw InvalidRequestException::create($reason, $hasUsableId ? $id : null, $isNotification);
+    }
+
+    /**
+     * Tells whether a message is an MCP notification, e.g. "notifications/cancelled". The
+     * specification requires request metadata only on requests. A message that merely
+     * omits its id is not enough: "tools/call" without an id would otherwise run without
+     * any of the checks a request gets.
+     *
+     * @param Request $request The message to check.
+     *
+     * @return bool
+     */
+    protected function isMcpNotification(Request $request): bool
+    {
+        return $request->isNotification() && str_starts_with($request->method(), 'notifications/');
     }
 
     /**

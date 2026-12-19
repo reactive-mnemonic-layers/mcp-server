@@ -55,6 +55,10 @@ will become part of the notes of the first tagged release.
   `-32600 Invalid Request`, with the request's `id` if it has one, instead of
   `-32700 Parse error`. Over HTTP the status is `400`
   ([#41](https://github.com/reactive-mnemonic-layers/mcp-server/issues/41)).
+- A notification is never answered, even when it is invalid. `notifications/cancelled`
+  without `_meta` got an error with `id: 0`. Over HTTP, an accepted notification gives
+  `202` and a rejected one a `4xx` status, both without a body
+  ([#44](https://github.com/reactive-mnemonic-layers/mcp-server/issues/44)).
 - A response that cannot be encoded as JSON is replaced by `-32603 Internal error`, instead
   of stopping a stdio server
   ([#41](https://github.com/reactive-mnemonic-layers/mcp-server/issues/41)).
