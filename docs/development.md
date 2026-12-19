@@ -89,7 +89,6 @@ surprised by them:
 
 | Area | Limitation |
 |------|------------|
-| Protocol negotiation | Only `server/discover` checks the requested `protocolVersion` against the server's supported versions (`-32022`). The other methods accept any version, as long as `_meta` carries one. |
 | Streaming | No SSE or other server push. `subscriptions/listen` answers right away with the notifications queued so far (polling), so `listChanged` is not advertised. |
 | Batches | JSON-RPC batches are rejected by both transports. |
 | Pagination | `tools/list` calls `ToolsContainer::list()` twice per request, because the second page tells it whether to return a `nextCursor`. `prompts/list`, `resources/list` and `resources/templates/list` pass the cursor on but never return a `nextCursor`. |

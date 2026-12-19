@@ -472,6 +472,7 @@ sequenceDiagram
     MS->>T: read()
     T-->>MS: Request
     MS->>T: validatePreExecution(Request)
+    MS->>MS: check the protocol version
     alt validation or read failed
         MS->>MS: writeErrorResponse(exception)
         MS->>T: validatePostExecution(error response)
@@ -505,6 +506,7 @@ Where each failure is handled:
 | `validateInput()` / `read()` / `validatePreExecution()` | `ProcedureException` or `ErrorException` | `McpServer::writeErrorResponse()` | Error with the exception's code. The id is the request's id, or `0` if no request was read. |
 | `read()` | `InputReadFailedException` | `McpServer` | `-32700 Parse error` |
 | `read()` | `InvalidRequestException` | `McpServer` | `-32600 Invalid Request` |
+| After `validatePreExecution()` | `UnsupportedProtocolVersionError` | `McpServer` | `-32022` with the supported versions |
 | `read()` | `EndOfInputException` | propagates to `serve()` | – (the loop ends) |
 | Inside a procedure | `ErrorException` (usually a `DeliberateErrorException`) | `JsonRpc\Server` | Error with that code, message and data |
 | Inside a procedure | Any other `Throwable` | `JsonRpc\Server` | `-32603` with `{method, params}` |

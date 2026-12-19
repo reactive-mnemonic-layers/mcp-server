@@ -176,7 +176,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | ↳ `UnsupportedHttpMethodException` | | `405` |
 | ↳ `NotAcceptableException` | | `406` |
 | ↳ `OriginNotAllowedException` | | `403` |
-| ↳ `UnsupportedProtocolVersionError` | | Describes a version mismatch (`-32022`, `400`). `server/discover` sends it to the client as a `DeliberateErrorException` that has this exception as `previous`. |
+| ↳ `UnsupportedProtocolVersionError` | | Describes a version mismatch (`-32022`, `400`). `McpServer` raises it for every method, before the procedure runs. `ServerProcedure::discover()`, when called directly, throws a `DeliberateErrorException` that has this exception as `previous`. |
 | `ValidationException` | `Exception` | A model or schema is invalid |
 | ↳ `MissingPromptArgumentException` (final) | | `->argumentName` |
 | `ToolExecutionException` | `RuntimeException` | A tool error that the client should see (`isError: true`) |

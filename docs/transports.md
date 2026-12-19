@@ -94,7 +94,9 @@ flowchart TD
     META -- no --> E602[-32602]
     META -- yes --> H{"MCP-Protocol-Version, Mcp-Method<br/>(and Mcp-Name) match the body?"}
     H -- no --> E020[400 · -32020 Header mismatch]
-    H -- yes --> RUN[Run the procedure]
+    H -- yes --> V{Protocol version supported?}
+    V -- no --> E022[400 · -32022]
+    V -- yes --> RUN[Run the procedure]
 ```
 
 The four input validators (`Transport\Validation\*`) run in this order by default:
@@ -160,7 +162,7 @@ final class BearerTokenValidator implements RequestValidatorInterface
 | A notification that was rejected, e.g. malformed or with headers that do not match | The status of the failure, normally `400`, empty body |
 | A validation failure (`ProcedureException`) | The exception's status: `400`, `403`, `405`, `406` or `415` |
 | `Method not found` (`-32601`), including an unknown tool name | `404` |
-| `Unsupported protocol version` (`-32022`) from `server/discover` | `400` |
+| `Unsupported protocol version` (`-32022`), for any method | `400` |
 | Any other JSON-RPC error | `200`, with the error in the body |
 
 ### Example exchange
