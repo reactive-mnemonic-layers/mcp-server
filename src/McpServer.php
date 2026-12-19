@@ -16,6 +16,7 @@ use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
+use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 use Alcedo\Rml\McpServer\Model\Server;
 
 /**
@@ -85,7 +86,7 @@ class McpServer
      *
      * A failure while validating or reading the request (e.g. an
      * unsupported HTTP method, a missing Content-Type, malformed JSON, a
-     * request missing its `_meta` bag) is converted into a proper error
+     * request missing its `_meta` bag, an unsupported protocol version) is converted into a proper error
      * response — written to the transport like any other response, and
      * still run through {@see Transport::validatePostExecution()} so a
      * transport that reports an HTTP status for the underlying exception
@@ -110,6 +111,7 @@ class McpServer
             $this->transport->validateInput();
             $rpcRequest = $this->transport->read();
             $this->transport->validatePreExecution($rpcRequest);
+            $this->assertProtocolVersionIsSupported($rpcRequest, $server);
         } catch (InputReadFailedException $exception) {
             return $this->writeErrorResponse(
                 ErrorException::fromErrorCode(ErrorCodes::PARSE_ERROR, $exception),
@@ -157,6 +159,38 @@ class McpServer
                 $this->handle($server);
             } catch (EndOfInputException) {
                 return;
+            }
+        }
+    }
+
+    /**
+     * Rejects a message that asks for a protocol version the server does not support,
+     * before any procedure runs. The specification requires this for every method, not
+     * only "server/discover": each request stands on its own, and a client need not call
+     * "server/discover" first.
+     *
+     * A message without a version is let through: whether one is required is up to the
+     * transport (see {@see Transport::validatePreExecution()}), and it is not for a
+     * notification.
+     *
+     * @param Request|BatchRequest $request The message about to be executed.
+     * @param Server $server The server it is executed for.
+     *
+     * @return void
+     *
+     * @throws UnsupportedProtocolVersionError If the requested version is not supported.
+     */
+    private function assertProtocolVersionIsSupported(Request|BatchRequest $request, Server $server): void
+    {
+        foreach ($request instanceof BatchRequest ? $request : [$request] as $message) {
+            $version = $message instanceof Request
+                ? $message->params()['_meta']['io.modelcontextprotocol/protocolVersion'] ?? null
+                : null;
+            if (is_string($version) && !$server->supportsVersion($version)) {
+                throw UnsupportedProtocolVersionError::requestedVersionNotSupported(
+                    $server->supportedVersions(),
+                    $version
+                );
             }
         }
     }

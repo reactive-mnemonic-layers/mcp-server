@@ -346,8 +346,8 @@ depends on the client, but the entry usually looks like this:
 ```
 
 The client must speak protocol revision `2026-07-28`, which sends `_meta` on every
-request and has no `initialize` handshake. If a client asks `server/discover` for a
-version the server does not support, it gets `-32022` and the list of supported versions:
+request and has no `initialize` handshake. If a request asks for a
+version the server does not support, the client gets `-32022` and the list of supported versions:
 
 ```json
 {"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"1999-01-01"}}

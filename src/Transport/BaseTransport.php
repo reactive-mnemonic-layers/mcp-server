@@ -78,7 +78,8 @@ abstract class BaseTransport implements Transport
         } else {
             $params = $request->params();
             $message = '';
-            if ($this->isMcpNotification($request) && is_array($params['_meta'] ?? [])) {
+            $isMcpNotification = $this->isMcpNotification($request);
+            if ($isMcpNotification && !array_key_exists('_meta', $params)) {
                 return;
             }
 
@@ -87,8 +88,12 @@ abstract class BaseTransport implements Transport
             } else if (!is_array($params['_meta'])) {
                 $message = 'The "_meta" parameter must be an object';
             } else if (!array_key_exists('io.modelcontextprotocol/protocolVersion', $params['_meta'])) {
-                $message = 'No protocol version specified in the request';
-            } else if (!array_key_exists('io.modelcontextprotocol/clientCapabilities', $params['_meta'])) {
+                $message = $isMcpNotification ? '' : 'No protocol version specified in the request';
+            } else if (!is_string($params['_meta']['io.modelcontextprotocol/protocolVersion'])) {
+                $message = 'The protocol version must be a string';
+            } else if (!$isMcpNotification
+                && !array_key_exists('io.modelcontextprotocol/clientCapabilities', $params['_meta'])
+            ) {
                 $message = 'No client capabilities specified in the request';
             }
 

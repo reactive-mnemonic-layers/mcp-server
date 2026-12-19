@@ -67,7 +67,7 @@ class Server implements Model, JsonSerializable
      */
     public function supportsVersion(string $version): bool
     {
-        return in_array($version, $this->supportedVersions);
+        return in_array($version, $this->supportedVersions, true);
     }
 
     /**
