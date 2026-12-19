@@ -135,8 +135,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *
      * The container returns a plain array, which cannot say whether more follows, so it
      * is asked for the next page. The number of tools is deliberately not compared with
-     * the page size: a container may use a page size of its own or filter a page after
-     * slicing it, and its remaining tools would then be silently hidden.
+     * the page size: a container may use a page size of its own or return a short page
+     * in the middle, and its remaining tools would then be silently hidden. Only an
+     * empty page ends the list, as {@see ToolsContainer::list()} documents.
      *
      * @param array $tools The page just listed.
      * @param string $nextCursor The cursor of the page after it.

@@ -307,6 +307,10 @@ still change both numbers, so limit the page size if a large page is expensive f
 > next cursor. `nextCursor` is left out when that page is empty or the same as the current
 > one, so return an empty array past the end. If the second call throws, the current page is
 > still returned, with a `nextCursor`.
+>
+> An empty page always ends the list. If you filter the tools, for example by permission,
+> filter them **before** you slice the page. Otherwise a page whose tools are all filtered
+> out hides every tool after it.
 
 ## A complete class-based tool
 
