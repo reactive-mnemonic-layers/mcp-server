@@ -8,6 +8,14 @@ will become part of the notes of the first tagged release.
 
 ### Upgrade steps
 
+- **Input is only requested from clients that can give it**
+  ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)):
+  - If a tool or resources container asks for input the client did not declare support for, the
+    client gets `-32021` instead of the request. To go on without the input in that case, check
+    `Model\ClientCapabilities` first. See
+    [What the client can do](docs/multi-round-trip.md#what-the-client-can-do).
+  - An input request MCP does not define gives `-32603`.
+  - `new InputRequestsResult([], '')` throws a `ValidationException`.
 - **Schemas of `SchemaAwareClass` tools are enforced completely**
   ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)):
   - Keywords that were ignored now count, such as `$ref`, `anyOf`, `const` and `uniqueItems`.
@@ -88,6 +96,8 @@ will become part of the notes of the first tagged release.
 
 ### Added
 
+- `Model\ClientCapabilities`: what the client declared in the `_meta` of a request
+  ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)).
 - JSON Schema 2020-12 and draft-07 for the input and output of tools, and
   `InvalidSchemaException` for schemas that cannot be used
   ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)).
@@ -108,6 +118,10 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
+- `tools/call` and `resources/read` check input requests against the client's capabilities,
+  including the elicitation mode. A missing one gives `-32021` with `requiredCapabilities`, and
+  status `400` over HTTP
+  ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)).
 - Schema validation accepts `1.0` as an `integer`, and counts characters instead of bytes for
   `minLength` and `maxLength`
   ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)).

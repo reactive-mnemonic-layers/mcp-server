@@ -17,6 +17,7 @@ sequenceDiagram
     S->>T: setInputResponses([]), setRequestState("")
     S->>T: __invoke(path)
     T-->>S: InputRequestsResult({confirm: ElicitRequest::form(...)}, "delete:/tmp/a")
+    Note over S: Did the client declare elicitation? If not: -32021
     S-->>C: resultType: "input_required", inputRequests, requestState
     Note over C: The user answers the form
     C->>S: tools/call {..., requestState: "delete:/tmp/a", inputResponses: {confirm: {...}}}
@@ -107,8 +108,63 @@ The client then sends the request again:
 | `ElicitRequest::form(string $message, array $requestedSchema)` | Ask for structured data. The schema must be a JSON Schema object (`type: object`). |
 | `ElicitRequest::url(string $message, string $url)` | Send the user to a URL, for example for an OAuth flow or a payment page. The URL must not be empty. |
 
+You can also write an input request as an array, for the other two methods MCP defines:
+`sampling/createMessage` and `roots/list`. Both are deprecated in MCP.
+
 `inputRequests` is a map from **your** keys (such as `confirm`) to requests. The client
 answers with the same keys in `inputResponses`.
+
+`InputRequestsResult` needs input requests, a `requestState`, or both. With neither it throws
+a `ValidationException`.
+
+## What the client can do
+
+A client declares in the `_meta` of every request which input it can give. The server must not
+ask for anything else, so the library checks the result of your tool or resources container
+before it is sent:
+
+| Input request | Capability it needs |
+|---------------|---------------------|
+| `elicitation/create` in `form` mode, or without a `mode` | `elicitation.form`, or an `elicitation` without any mode |
+| `elicitation/create` in `url` mode | `elicitation.url` |
+| `sampling/createMessage` | `sampling`, and `sampling.tools` if it has `tools` or a `toolChoice` |
+| `roots/list` | `roots` |
+
+If one is missing, the client gets this error, over HTTP with status `400`:
+
+```json
+{"code":-32021,
+ "message":"Server requires client capabilities that were not declared: elicitation (url)",
+ "data":{"requiredCapabilities":{"elicitation":{"url":{}}}}}
+```
+
+Any other method or mode is a mistake in your code. The client gets `-32603`, and the log says
+which request it was.
+
+The check runs **after** your code. If your tool changes something before it asks for input, or
+if it can do without the input, look at the capabilities yourself. `Contract\RequireMeta`
+gives you the `_meta`:
+
+```php
+use Alcedo\Rml\McpServer\Contract\RequireMeta;
+use Alcedo\Rml\McpServer\Model\ClientCapabilities;
+use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
+
+final class ExportTool implements RequireMeta
+{
+    use RequestMetaAwareTrait;        // setMeta/getRequestMeta
+
+    public function __invoke(string $report): InputRequestsResult|string
+    {
+        $client = ClientCapabilities::fromMeta($this->getRequestMeta());
+        if (!$client->supports('elicitation', 'form')) {
+            return $this->export($report, format: 'pdf');   // a sensible default
+        }
+
+        // ... ask for the format
+    }
+}
+```
 
 ## Security: `requestState` comes from the client
 

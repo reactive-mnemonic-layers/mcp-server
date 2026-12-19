@@ -123,7 +123,7 @@ To set the caching hints of the results, see [Caching hints](#caching-hints).
 - If it implements `Contract\MultiRoundTripRequest` and/or `Contract\RequireMeta`, it
   receives `requestState`, `inputResponses` and `_meta` before `read()` runs. `read()` can
   then return a `Result`, such as an `InputRequestsResult` that asks the client for input.
-  That result is sent as is. See [Multi-round-trip requests](multi-round-trip.md).
+  That result is sent as is, if the client can give the input. See [Multi-round-trip requests](multi-round-trip.md).
 
 ## Caching hints
 

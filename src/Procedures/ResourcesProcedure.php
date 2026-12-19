@@ -37,6 +37,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
     use MultiRoundTripWiringTrait;
     use ReservedMetaTrait;
     use SanitizesCalledCodeErrorsTrait;
+    use ChecksInputRequestsTrait;
 
     /**
      * Constructor method.
@@ -151,11 +152,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->wireMultiRoundTripRequest($this->resourcesContainer, $inputResponses, $requestState, $_meta);
 
             $contents = $this->resourcesContainer->read($uri);
-            if ($contents instanceof Result) {
-                return $contents;
-            }
-
-            if ($this->resourcesContainer instanceof ProvideMeta) {
+            if (!$contents instanceof Result && $this->resourcesContainer instanceof ProvideMeta) {
                 $this->mergeProvidedMeta($meta, $this->resourcesContainer->getMeta());
             }
         } catch (ErrorException $exception) {
@@ -169,6 +166,13 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             // message may carry an internal value, so it is withheld and logged.
             $this->logCalledCodeFailure('info', 'Resource container rejected the request', ['uri' => $uri], $exception);
             throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, ['uri' => $uri]);
+        }
+
+        if ($contents instanceof Result) {
+            // Outside the container's try, which would replace the data of the error.
+            $this->assertClientSupportsInputRequests($contents, $_meta, ['uri' => $uri]);
+
+            return $contents;
         }
 
         // Outside the container's try, like the result below: a failure of the hints is

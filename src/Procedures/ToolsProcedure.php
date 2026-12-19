@@ -49,6 +49,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ServerAwareTrait;
     use ResolvesPrimitiveObjectTrait;
     use SanitizesCalledCodeErrorsTrait;
+    use ChecksInputRequestsTrait;
     use MultiRoundTripWiringTrait;
     use ReservedMetaTrait;
 
@@ -422,6 +423,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // in its own Result; that is this same, already-accepted tradeoff, not
                 // a new one, since the tool already has unrestricted control over
                 // everything else in a Result it builds and returns itself.
+                $this->assertClientSupportsInputRequests($content, $_meta, ['tool' => $name]);
+
                 return $content;
             }
             $preparedContent = $this->prepareContent($content);

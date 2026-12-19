@@ -98,6 +98,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `Annotations` | `(Role[] $audience = [], ?float $priority = null, ?string $lastModified = null)` | Priority in 0–1; `lastModified` must parse as a date |
 | `Icon` | `(string $src, ?string $mimeType = null, array $sizes = [], ?string $theme = null)` | `src` is `http(s)://` or `data:` |
 | `ElicitRequest` (final) | `::form(string $message, array $requestedSchema)`, `::url(string $message, string $url)` | Serializes as `elicitation/create` |
+| `ClientCapabilities` (final) | `::fromMeta(array $meta)` | `supports($capability, $feature = null): bool`, `missingFor(array $inputRequests): array` |
 | `Notification` (final) | `(string $method, array $params = [])`, `::toolsListChanged()`, `::promptsListChanged()`, `::resourcesListChanged()`, `::resourceUpdated($uri)`, `::subscriptionsAcknowledged($filter)`, `::cancelled($requestId)` | `withSubscriptionId($id)` returns a marked copy |
 | `SubscriptionFilter` (final) | `(bool $toolsListChanged = false, bool $promptsListChanged = false, bool $resourcesListChanged = false, string[] $resourceSubscriptions = [])`, `::fromArray()` | `subscribesToResource($uri)`, `matches(Notification)` |
 | `PromptReference` (final) | `(string $name, ?string $title = null)`, `::fromArray()` | The name is validated |
@@ -124,7 +125,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 |-------|-------------|-----------------------|
 | `Result` (abstract) | `(string $resultType, array $meta)` | `resultType`, `_meta` (when not empty), `properties()` |
 | `ServerResult` | `(string $resultType, Server $server)` | `supportedVersions`, `capabilities`, `instructions`, `ttlMs`, `cacheScope` |
-| `InputRequestsResult` | `(array $inputRequests, string $requestState)` | `resultType: input_required`, `inputRequests`, `requestState` |
+| `InputRequestsResult` | `(array $inputRequests, string $requestState)` | `resultType: input_required`, `inputRequests`, `requestState`. At least one must not be empty |
 | `CompleteResult` | `(string $resultType, string[] $values, ?int $total = null, ?bool $hasMore = null, array $meta = [])` | `completion` (at most 100 values) |
 | `SubscriptionsListenResult` | `(string $resultType, string\|int $subscriptionId, array $meta = [])` | Everything is in `_meta` |
 | `ListAwareCachedResult` (abstract) | `(resultType, items, name, ?nextCursor, ttlMs, cacheScope, meta, additionalProperties)` | `<name>`, `nextCursor`, `ttlMs`, `cacheScope` |

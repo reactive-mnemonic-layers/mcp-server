@@ -413,8 +413,9 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
      *   a request without the required `_meta` entries. An {@see ErrorException} raised
      *   by a procedure is not kept as the original exception, so it does not count.
      * - An error reporting {@see McpErrorCodes::UNSUPPORTED_PROTOCOL} (raised by
-     *   "server/discover") or {@see McpErrorCodes::HEADER_MISMATCH} (raised by
-     *   "tools/call") gets `400 Bad Request`.
+     *   "server/discover"), {@see McpErrorCodes::HEADER_MISMATCH} (raised by
+     *   "tools/call") or {@see McpErrorCodes::MISSING_REQUIRED_CLIENT_CAPABILITY} (raised by
+     *   "tools/call" and "resources/read") gets `400 Bad Request`.
      *
      * @param Response|BatchResponse $response The response to inspect.
      *
@@ -452,12 +453,16 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
             $this->output = $this->output->withStatus(400);
         } elseif (in_array(
             $error->code(),
-            [McpErrorCodes::UNSUPPORTED_PROTOCOL->value, McpErrorCodes::HEADER_MISMATCH->value],
+            [
+                McpErrorCodes::UNSUPPORTED_PROTOCOL->value,
+                McpErrorCodes::HEADER_MISMATCH->value,
+                McpErrorCodes::MISSING_REQUIRED_CLIENT_CAPABILITY->value,
+            ],
             true
         )) {
             // Raised by a procedure as an ErrorException, which the JSON-RPC server does
             // not keep as the original exception, so the status is derived from the code:
-            // the MCP specification answers both over HTTP with 400 Bad Request.
+            // the MCP specification answers all of them over HTTP with 400 Bad Request.
             $this->output = $this->output->withStatus(400);
         }
     }

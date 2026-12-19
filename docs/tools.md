@@ -124,7 +124,7 @@ The value a tool returns (or the content value from `get()`) becomes a `tools/ca
 
 | Return value | Result |
 |--------------|--------|
-| A `Result` subclass, for example `InputRequestsResult` or your own `Result\Tool\Tool` | Sent **as is**. Nothing is added, not even the server or rate-limit `_meta`. |
+| A `Result` subclass, for example `InputRequestsResult` or your own `Result\Tool\Tool` | Sent **as is**. Nothing is added, not even the server or rate-limit `_meta`. A request for input is sent only if [the client can give it](multi-round-trip.md#what-the-client-can-do). |
 | A `ContentBlock` (`TextContent`, `ImageContent` and so on) | `content: [block]` |
 | An array, or an object that is not a `ContentBlock` | `content: [text(JSON)]` **and** `structuredContent: value` |
 | A scalar (string, int, float or bool) | `content: [text(value)]` |

@@ -425,7 +425,9 @@ class ResourcesProcedureTest extends TestCase
         $procedure = new ResourcesProcedure($this->resourcesContainer);
         $procedure->setServer(new Server('test-server', '1.0.0'));
 
-        $result = $procedure->read('file:///notes.txt');
+        $result = $procedure->read('file:///notes.txt', _meta: [
+            'io.modelcontextprotocol/clientCapabilities' => ['elicitation' => []],
+        ]);
 
         self::assertSame($pausedResult, $result);
     }
