@@ -3,15 +3,23 @@
     "description": "MCP server implementation",
     "type": "library",
     "require": {
-        "alcedo-rml/json-rpc-server": "^2.2"
+        "php": ">=8.4",
+        "alcedo-rml/json-rpc-server": "^2",
+        "psr/log": "^3.0"
     },
     "require-dev": {
-        "phpunit/phpunit": "^13.3"
+        "phpunit/phpunit": "^13.3",
+        "nyholm/psr7": "^1.8"
     },
     "license": "MIT",
     "autoload": {
         "psr-4": {
-            "AlcedoRml\\McpServer\\": "src/"
+            "Alcedo\\Rml\\McpServer\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Alcedo\\Rml\\McpServer\\Tests\\": "tests/"
         }
     },
     "authors": [
