@@ -527,8 +527,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     public function nextCursor(string $prevCursor): string
     {
         $decoded = base64_decode($prevCursor, true);
-        if ($decoded !== false && preg_match('/^([0-9]+)\|([0-9]+)$/D', $decoded, $parts) === 1) {
-            // An out-of-range number is cast to PHP_INT_MAX, which the checks reject.
+        if ($decoded !== false && preg_match('/^([0-9]{1,19})\|([0-9]{1,19})$/D', $decoded, $parts) === 1) {
+            // 19 digits hold any integer. One out of range is cast to PHP_INT_MAX, which the
+            // checks reject; without the limit, 309 digits or more would be cast to 0.
             $size = (int) $parts[1];
             $page = (int) $parts[2];
             if ($size < PHP_INT_MAX && $page < intdiv(PHP_INT_MAX, max(1, $size))) {

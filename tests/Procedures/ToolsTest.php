@@ -123,6 +123,8 @@ class ToolsTest extends TestCase
             'largest integer page' => [base64_encode('10|9223372036854775807')],
             'page beyond the integer range' => [base64_encode('10|99999999999999999999')],
             'size beyond the integer range' => [base64_encode('99999999999999999999|0')],
+            'page beyond the float range' => [base64_encode('10|' . str_repeat('9', 400))],
+            'size beyond the float range' => [base64_encode(str_repeat('9', 400) . '|1')],
             'offset beyond the integer range' => [base64_encode('10|' . intdiv(PHP_INT_MAX, 10))],
         ];
     }
