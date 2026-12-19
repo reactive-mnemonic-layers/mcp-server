@@ -130,6 +130,9 @@ before it is sent:
 | `sampling/createMessage` | `sampling`, and `sampling.tools` if it has `tools` or a `toolChoice` |
 | `roots/list` | `roots` |
 
+The check leaves `includeContext` of a sampling request to you: MCP advises against using it
+unless the client declared `sampling.context`, but does not forbid it.
+
 If one is missing, the client gets this error, over HTTP with status `400`:
 
 ```json

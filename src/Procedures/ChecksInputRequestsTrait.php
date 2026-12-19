@@ -38,7 +38,11 @@ trait ChecksInputRequestsTrait
                 return;
             }
 
-            $missing = ClientCapabilities::fromMeta($_meta)->missingFor((array) $inputRequests);
+            if (!is_array($inputRequests)) {
+                // An object may hold them in another form than the one it is serialized to.
+                $inputRequests = (array) json_decode(json_encode($inputRequests, JSON_THROW_ON_ERROR), true);
+            }
+            $missing = ClientCapabilities::fromMeta($_meta)->missingFor($inputRequests);
         } catch (\Throwable $exception) {
             // The fault of the tool or container, whatever it raised.
             $this->logCalledCodeFailure('error', 'Called code returned invalid input requests', $context, $exception);

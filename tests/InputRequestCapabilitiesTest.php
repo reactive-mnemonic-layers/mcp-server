@@ -186,12 +186,41 @@ class InputRequestCapabilitiesTest extends TestCase
         self::assertSame('error', $logger->records[0][0]);
     }
 
-    public function testAResultClassOfTheApplicationIsCheckedToo(): void
+    /**
+     * @return array<string, array{mixed}> The same input requests in different forms.
+     */
+    public static function formsOfInputRequests(): array
     {
-        $result = new readonly class ('input_required', []) extends Result {
+        $requests = ['a' => ['method' => 'roots/list']];
+
+        return [
+            'array' => [$requests],
+            'object' => [(object) $requests],
+            'serializable collection' => [new class ($requests) implements \JsonSerializable {
+                public function __construct(private array $requests)
+                {
+                }
+
+                public function jsonSerialize(): array
+                {
+                    return $this->requests;
+                }
+            }],
+        ];
+    }
+
+    #[DataProvider('formsOfInputRequests')]
+    public function testAResultClassOfTheApplicationIsCheckedToo(mixed $inputRequests): void
+    {
+        $result = new readonly class ($inputRequests) extends Result {
+            public function __construct(private mixed $inputRequests)
+            {
+                parent::__construct('input_required', []);
+            }
+
             public function properties(): array
             {
-                return ['inputRequests' => ['a' => ['method' => 'roots/list']]];
+                return ['inputRequests' => $this->inputRequests];
             }
         };
 
