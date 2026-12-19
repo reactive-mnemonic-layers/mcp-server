@@ -39,7 +39,8 @@ XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-text
 ```
 
 The suite uses PHPUnit 13 and `nyholm/psr7` for the HTTP transport tests. It has no
-external services. `src/Exception` is excluded from coverage.
+external services. `src/Exception` is excluded from coverage. `ExamplesTest` runs the examples in
+PHP processes of their own, the HTTP one on a free port of `127.0.0.1`.
 
 The suite must also pass with the oldest dependencies that `composer.json` allows. Run this after
 you change a constraint, or use something new from a dependency. Do it in a copy of the

@@ -32,7 +32,7 @@ use Alcedo\Rml\McpServer\Utility\Cache;
 use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Role;
 use Psr\Container\ContainerInterface;
-use Psr\Log\LogLevel;
+use Psr\Log\AbstractLogger;
 
 class ServerRepository implements ServerRepositoryInterface
 {
@@ -314,62 +314,26 @@ $container = new class (
     }
 };
 
-$logger = new class implements \Psr\Log\LoggerInterface
+// Writes to stderr, because stdout carries the protocol in a stdio server. It is opened by its
+// name: PHP defines the constant STDERR on the command line only, not under a web server.
+$logger = new class extends AbstractLogger
 {
+    /** @var resource */
     private $outputStream;
 
     public function __construct()
     {
-        $this->outputStream = STDERR;
+        $this->outputStream = fopen('php://stderr', 'w');
     }
 
     public function log($level, string|\Stringable $message, array $context = []): void
     {
-        $template = '[%s] %s :: %s' . PHP_EOL . '[%s] Context:' . PHP_EOL . '%s';
-        $now = new DateTime()->format('Y-m-d H:i:s.u');
-        var_export($context, true)
-            |> (fn($x) => sprintf($template, $now, $level, $message, $now, $x))
-            |> (fn($x) => fwrite($this->outputStream, $x));
-    }
+        $line = sprintf('[%s] %s :: %s', new DateTime()->format('Y-m-d H:i:s.u'), $level, $message);
+        if ($context !== []) {
+            $line .= ' ' . json_encode($context, JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR);
+        }
 
-    public function emergency(string|\Stringable $message, array $context = []): void
-    {
-        $this->log(LogLevel::EMERGENCY, $message, $context);
-    }
-
-    public function alert(string|\Stringable $message, array $context = []): void
-    {
-        $this->log(LogLevel::ALERT, $message, $context);
-    }
-
-    public function critical(string|\Stringable $message, array $context = []): void
-    {
-        $this->log(LogLevel::CRITICAL, $message, $context);
-    }
-
-    public function error(string|\Stringable $message, array $context = []): void
-    {
-        $this->log(LogLevel::ERROR, $message, $context);
-    }
-
-    public function warning(string|\Stringable $message, array $context = []): void
-    {
-        $this->log(LogLevel::WARNING, $message, $context);
-    }
-
-    public function notice(string|\Stringable $message, array $context = []): void
-    {
-        $this->log(LogLevel::NOTICE, $message, $context);
-    }
-
-    public function info(string|\Stringable $message, array $context = []): void
-    {
-        $this->log(LogLevel::INFO, $message, $context);
-    }
-
-    public function debug(string|\Stringable $message, array $context = []): void
-    {
-        $this->log(LogLevel::DEBUG, $message, $context);
+        fwrite($this->outputStream, $line . PHP_EOL);
     }
 };
 

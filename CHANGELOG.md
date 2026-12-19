@@ -127,6 +127,9 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
+- The examples run on PHP 8.4, and the HTTP example runs at all. Their logger used syntax of PHP
+  8.5, and a constant that does not exist under a web server
+  ([#65](https://github.com/reactive-mnemonic-layers/mcp-server/issues/65)).
 - `composer.json` requires `alcedo-rml/json-rpc-server` `^2.4`. Versions before 2.4.0 were allowed,
   but the library does not work with them. `psr/container` and `psr/http-message`, which the
   library uses directly, are now listed too
