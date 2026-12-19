@@ -262,14 +262,16 @@ class McpServer
             && ($call['file'] ?? null) === $callerFile
             && $call['function'] === 'call_user_func_array'
         ) {
-            $procedure = (isset($frame['class']) ? $frame['class'] . '::' : '') . $frame['function'] . '()';
+            // The name of an anonymous class has a NUL byte, where PHP cuts the name off in
+            // its messages; in some of them, that includes the method.
+            $procedure = explode("\0", (isset($frame['class']) ? $frame['class'] . '::' : '') . $frame['function'])[0];
             if ($error instanceof \ArgumentCountError
                 && str_starts_with($message, 'Too few arguments to function ' . $procedure)
             ) {
                 return 'A required parameter is missing';
             }
             $pattern = '/^' . preg_quote($procedure, '/')
-                . ': Argument #\d+ \(\$(\w+)\) (not passed|must be of type )/';
+                . '\(\): Argument #\d+ \(\$(\w+)\) (not passed|must be of type )/';
 
             return $error instanceof \TypeError && preg_match($pattern, $message, $matches) === 1
                 ? sprintf(

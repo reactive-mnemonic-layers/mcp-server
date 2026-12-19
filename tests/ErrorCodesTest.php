@@ -165,6 +165,26 @@ class ErrorCodesTest extends TestCase
         self::assertSame('Internal error', $error['message']);
     }
 
+    /**
+     * @return array<string, array{array, string}> The parameters and the expected reason.
+     */
+    public static function parametersOfAnAnonymousProcedure(): array
+    {
+        return [
+            'missing' => [[], 'The "a" parameter is missing'],
+            'wrong type' => [['a' => ['x']], 'The "a" parameter has the wrong type'],
+        ];
+    }
+
+    #[DataProvider('parametersOfAnAnonymousProcedure')]
+    public function testParametersThatDoNotFitAnAnonymousClassAreInvalidParams(array $params, string $reason): void
+    {
+        $error = $this->send('custom/anonymous', $params)['error'];
+
+        self::assertSame(-32602, $error['code']);
+        self::assertSame($reason, $error['data']['reason']);
+    }
+
     public function testParametersPassedByPositionAfterNamedOnesAreInvalidParams(): void
     {
         $error = $this->send('tools/call', ['name' => 'x', 5 => 'y'])['error'];
@@ -192,7 +212,15 @@ class ErrorCodesTest extends TestCase
 
     private function server(): McpServer
     {
-        $services = [FaultyProcedureFixture::class => new FaultyProcedureFixture()];
+        $services = [
+            FaultyProcedureFixture::class => new FaultyProcedureFixture(),
+            'anonymous' => new class {
+                public function __invoke(int $a, array $_meta): int
+                {
+                    return $a;
+                }
+            },
+        ];
         foreach ([
             new ToolsProcedure($this->createStub(ToolsContainer::class)),
             new PromptsProcedure($this->createStub(PromptsContainer::class)),
@@ -215,6 +243,7 @@ class ErrorCodesTest extends TestCase
             $services[SubscriptionsProcedure::class],
             $services[CompletionProcedure::class]
         );
+        $protocol->add('custom/anonymous', ['anonymous']);
         $protocol->add('custom/fail', [FaultyProcedureFixture::class, 'fail']);
         $protocol->add('custom/fault', [FaultyProcedureFixture::class, 'fault']);
 

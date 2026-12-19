@@ -905,6 +905,22 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsBadArgumentsOfAnAnonymousClassToolAsInvalidParams(): void
+    {
+        $this->repository->method('get')->willReturn(new class {
+            public function __invoke(int $a): int
+            {
+                return $a;
+            }
+        });
+
+        $this->expectException(ErrorException::class);
+        $this->expectExceptionCode(ErrorCodes::INVALID_PARAMS->value);
+
+        $this->procedure->call('search', ['a' => ['x']]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     #[\PHPUnit\Framework\Attributes\DataProvider('argumentBindingProvider')]
     public function testCallReportsArgumentsThatDoNotBindAsInvalidParamsWithoutPhpDetails(mixed $tool, array $arguments): void
     {
