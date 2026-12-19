@@ -14,6 +14,7 @@ use Alcedo\Rml\JsonRpc\Server as RpcServer;
 use Alcedo\Rml\McpServer\Contract\Transport;
 use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
+use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Model\Server;
 
@@ -166,7 +167,8 @@ class McpServer
      * way a failed procedure call's response would be handled.
      *
      * The response's id is taken from the request when one was
-     * successfully read (e.g. a `validatePreExecution()` failure), so the
+     * successfully read (e.g. a `validatePreExecution()` failure), or from
+     * the rejected message (see {@see InvalidRequestException}), so the
      * error body is preserved rather than discarded — {@see
      * \Alcedo\Rml\JsonRpc\DTO\Response::jsonSerialize()} returns nothing at
      * all once the id is null, which is how an empty JSON-RPC body is told
@@ -184,7 +186,11 @@ class McpServer
         ProcedureException|ErrorException $exception,
         Request|BatchRequest|null $rpcRequest
     ): Response {
-        $id = $rpcRequest instanceof Request ? ($rpcRequest->id() ?? 0) : 0;
+        $id = match (true) {
+            $rpcRequest instanceof Request => $rpcRequest->id(),
+            $exception instanceof InvalidRequestException => $exception->requestId(),
+            default => null,
+        } ?? 0;
 
         if ($exception instanceof ErrorException) {
             $error = $exception->toError()->setOriginalException($exception);

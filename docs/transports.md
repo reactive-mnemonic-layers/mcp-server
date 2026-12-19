@@ -30,6 +30,10 @@ $mcp->withTransport(new StdioTransport(STDIN, STDOUT, $logger))->serve($server);
 
 - Blank lines are skipped.
 - Malformed JSON returns `-32700 Parse error` (with `id: 0`), and the loop **continues**.
+- JSON that is not a valid request, such as `42` or a string as `params`, returns
+  `-32600 Invalid Request` with the message's `id` (or `0` if it has none), and the loop
+  continues.
+- A response that cannot be encoded as JSON is replaced by `-32603 Internal error`.
 - End of input (the client closed stdin) throws `EndOfInputException` inside the
   transport. `serve()` catches it and returns normally, which is the clean way to shut
   down.
@@ -82,6 +86,7 @@ flowchart TD
     AC -- no --> E406[406 · -32600]
     AC -- yes --> J{Valid JSON,<br/>single message?}
     J -- bad JSON --> E700[-32700 Parse error]
+    J -- not a request --> E400c[400 · -32600]
     J -- batch --> E400b[400 · batch rejected]
     J -- yes --> META{"_meta has protocolVersion<br/>and clientCapabilities?"}
     META -- no --> E602[-32602]
@@ -189,7 +194,8 @@ HTTP/1.1 400 Bad Request
 ## Writing a custom transport
 
 Implement `Contract\Transport`, or extend `Transport\BaseTransport`, which already
-checks `_meta` and gives you `log()`:
+checks `_meta` and gives you `log()`, `createRequest()` (builds a request from decoded JSON,
+rejecting malformed messages) and `encodeResponse()`:
 
 ```php
 interface Transport
@@ -208,6 +214,7 @@ Contract for the exceptions:
 |-------------|-----------|--------|
 | `validateInput()`, `read()`, `validatePreExecution()` | `ProcedureException` or `JsonRpc\Exception\ErrorException` | Turned into an error response, which is written to the transport |
 | `read()` | `InputReadFailedException` | `-32700 Parse error` |
+| `read()` | `InvalidRequestException` | `-32600 Invalid Request`, with the message's `id` |
 | `read()` | `EndOfInputException` | Stops `serve()` cleanly |
 | `write()` | `OutputWriteFailedException` | Propagates to the caller |
 

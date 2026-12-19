@@ -504,6 +504,7 @@ Where each failure is handled:
 |-------|---------|------------|----------|
 | `validateInput()` / `read()` / `validatePreExecution()` | `ProcedureException` or `ErrorException` | `McpServer::writeErrorResponse()` | Error with the exception's code. The id is the request's id, or `0` if no request was read. |
 | `read()` | `InputReadFailedException` | `McpServer` | `-32700 Parse error` |
+| `read()` | `InvalidRequestException` | `McpServer` | `-32600 Invalid Request` |
 | `read()` | `EndOfInputException` | propagates to `serve()` | – (the loop ends) |
 | Inside a procedure | `ErrorException` (usually a `DeliberateErrorException`) | `JsonRpc\Server` | Error with that code, message and data |
 | Inside a procedure | Any other `Throwable` | `JsonRpc\Server` | `-32603` with `{method, params}` |

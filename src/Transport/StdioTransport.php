@@ -2,16 +2,15 @@
 
 namespace Alcedo\Rml\McpServer\Transport;
 
-use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
-use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
+use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Psr\Log\LogLevel;
 
@@ -34,13 +33,6 @@ use Psr\Log\LogLevel;
  */
 class StdioTransport extends BaseTransport
 {
-    /**
-     * @var RequestFactory|null Lazily built, then reused across every {@see self::read()}
-     *                          call, since a long-running stdio server's read loop makes
-     *                          this call far more often than the other transports do.
-     */
-    private ?RequestFactory $requestFactory = null;
-
     /**
      * Ensures the input is a readable stream resource.
      *
@@ -85,6 +77,7 @@ class StdioTransport extends BaseTransport
      * @throws BatchRequestNotSupportedException When the line is a JSON-RPC batch; the MCP
      *                                            specification's stdio transport carries
      *                                            exactly one message per line.
+     * @throws InvalidRequestException When the line is JSON but not a valid JSON-RPC request.
      */
     public function read(): Request
     {
@@ -102,21 +95,7 @@ class StdioTransport extends BaseTransport
             throw new InputReadFailedException($message);
         }
 
-        $request = ($this->requestFactory ??= new RequestFactory())->fromArray($json);
-
-        if ($request instanceof BatchRequest) {
-            $message = 'Batch request rejected: the stdio transport carries one message per line';
-            $this->log($message, LogLevel::ERROR);
-
-            throw BatchRequestNotSupportedException::create('line');
-        }
-
-        if ($request instanceof Response && $request->isError()) {
-            $message = 'Error occurred when reading the request: ' . $request->error()->message();
-            $this->log($message, LogLevel::ERROR);
-
-            throw new InputReadFailedException($message, previous: $request->error()->originalException());
-        }
+        $request = $this->createRequest($json, 'line');
 
         $this->log('Bytes read from input: ' . strlen($line));
         $this->log('Input read successfully', context: $request->jsonSerialize());
@@ -168,14 +147,7 @@ class StdioTransport extends BaseTransport
             throw new OutputWriteFailedException($message);
         }
 
-        $encoded = json_encode($response, JSON_UNESCAPED_SLASHES);
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            $message = 'Cannot serialize output to JSON: ' . json_last_error_msg();
-            $this->log($message, LogLevel::ERROR, []);
-
-            throw new OutputWriteFailedException($message);
-        }
-
+        $encoded = $this->encodeResponse($response, JSON_UNESCAPED_SLASHES);
         $bytes = fwrite($this->output, $encoded . "\n");
         if ($bytes === false) {
             $message = 'Cannot write to output stream';

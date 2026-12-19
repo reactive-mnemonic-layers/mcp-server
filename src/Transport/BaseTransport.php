@@ -5,10 +5,15 @@ namespace Alcedo\Rml\McpServer\Transport;
 use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
+use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
+use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
+use Alcedo\Rml\JsonRpc\DTO\Error;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 
@@ -18,6 +23,18 @@ use Psr\Log\LogLevel;
  */
 abstract class BaseTransport implements Transport
 {
+    /**
+     * The nesting depth allowed in a response. Twice the depth json_decode() accepts in
+     * a request, since an error response can carry the request's params nested inside it.
+     */
+    private const int MAX_OUTPUT_DEPTH = 1024;
+
+    /**
+     * @var RequestFactory|null Lazily built, then reused for every message this
+     *                          transport reads.
+     */
+    private ?RequestFactory $requestFactory = null;
+
     /**
      * Creates a new transport.
      *
@@ -57,6 +74,8 @@ abstract class BaseTransport implements Transport
             $message = '';
             if (!$params || !array_key_exists('_meta', $params)) {
                 $message = 'Request must has "_meta" parameter';
+            } else if (!is_array($params['_meta'])) {
+                $message = 'The "_meta" parameter must be an object';
             } else if (!array_key_exists('io.modelcontextprotocol/protocolVersion', $params['_meta'])) {
                 $message = 'No protocol version specified in the request';
             } else if (!array_key_exists('io.modelcontextprotocol/clientCapabilities', $params['_meta'])) {
@@ -85,6 +104,92 @@ abstract class BaseTransport implements Transport
     public function validatePostExecution(Response|BatchResponse $response): void
     {
         // TODO: Implement validatePostExecution() method.
+    }
+
+    /**
+     * Builds the request from a decoded JSON message, checking its shape first: the
+     * JSON-RPC library's factory raises a TypeError for members of the wrong type, which
+     * would end a long-running server.
+     *
+     * @param mixed $message The decoded JSON message.
+     * @param string $perMessageUnit How this transport carries each message (e.g. "line"),
+     *                               named in the error for a batch.
+     *
+     * @return Request
+     *
+     * @throws BatchRequestNotSupportedException If the message is a JSON-RPC batch.
+     * @throws InvalidRequestException If the message is not a valid JSON-RPC request.
+     */
+    protected function createRequest(mixed $message, string $perMessageUnit): Request
+    {
+        // The factory takes anything with a "0" key for a batch.
+        if (is_array($message) && array_key_exists(0, $message)) {
+            $this->log('Batch request rejected: every message must be its own ' . $perMessageUnit, LogLevel::ERROR);
+
+            throw BatchRequestNotSupportedException::create($perMessageUnit);
+        }
+
+        $id = is_array($message) ? ($message['id'] ?? null) : null;
+        $hasUsableId = is_int($id) || is_string($id);
+        $reason = match (true) {
+            !is_array($message) => 'The message must be a JSON object',
+            ($message['jsonrpc'] ?? null) !== Request::VERSION => 'The "jsonrpc" member must be "2.0"',
+            array_key_exists('id', $message) && !$hasUsableId => 'The "id" member must be a string or an integer',
+            !is_string($message['method'] ?? null) || $message['method'] === '' => 'The "method" member must be a non-empty string',
+            !is_array($message['params'] ?? []) => 'The "params" member must be an object',
+            default => null,
+        };
+
+        if ($reason === null) {
+            $request = ($this->requestFactory ??= new RequestFactory())->fromArray($message);
+            if ($request instanceof Request) {
+                return $request;
+            }
+            // E.g. a method name in the namespace JSON-RPC reserves.
+            $reason = $request instanceof Response && $request->isError()
+                ? $request->error()->message()
+                : 'The message is not a request';
+        }
+
+        $this->log('Invalid request: ' . $reason, LogLevel::ERROR);
+
+        throw InvalidRequestException::create($reason, $hasUsableId ? $id : null);
+    }
+
+    /**
+     * Encodes a response as JSON. A response that cannot be encoded is replaced by an
+     * "Internal error" for the same request, so that one such response does not end a
+     * long-running server. A client can cause it: the JSON number 1e999 decodes to INF,
+     * which cannot be encoded again when an error response repeats the request's params.
+     *
+     * @param Response|BatchResponse $response The response to encode.
+     * @param int $flags The json_encode() flags.
+     *
+     * @return string
+     *
+     * @throws OutputWriteFailedException If neither the response nor its replacement can
+     *                                    be encoded, or the response has no id to answer to.
+     */
+    protected function encodeResponse(Response|BatchResponse $response, int $flags = 0): string
+    {
+        $encoded = json_encode($response, $flags, self::MAX_OUTPUT_DEPTH);
+        if ($encoded !== false) {
+            return $encoded;
+        }
+
+        $message = 'Cannot serialize output to JSON: ' . json_last_error_msg();
+        $this->log($message, LogLevel::ERROR);
+
+        $id = $response instanceof Response ? $response->id() : null;
+        $encoded = $id === null ? false : json_encode(new Response(
+            error: new Error(ErrorCodes::INTERNAL_ERROR->value, ErrorCodes::INTERNAL_ERROR->message()),
+            id: $id
+        ), $flags);
+        if ($encoded === false) {
+            throw new OutputWriteFailedException($message);
+        }
+
+        return $encoded;
     }
 
     /**

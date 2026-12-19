@@ -39,6 +39,9 @@ will become part of the notes of the first tagged release.
 
 ### Added
 
+- `Exception\InvalidRequestException`, thrown by the transports for a message that is not a
+  valid JSON-RPC request. `InputReadFailedException` is now only for unreadable input
+  ([#41](https://github.com/reactive-mnemonic-layers/mcp-server/issues/41)).
 - `Contract\ProvideCacheHints`: a resources container can set `ttlMs` and `cacheScope` of
   the `resources/read`, `resources/list` and `resources/templates/list` results
   ([#33](https://github.com/reactive-mnemonic-layers/mcp-server/pull/33)).
@@ -47,6 +50,14 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
+- A malformed message no longer stops a stdio server, or escapes `McpServer::handle()` over
+  HTTP, with an uncaught exception. A message that is JSON but not a valid request gives
+  `-32600 Invalid Request`, with the request's `id` if it has one, instead of
+  `-32700 Parse error`. Over HTTP the status is `400`
+  ([#41](https://github.com/reactive-mnemonic-layers/mcp-server/issues/41)).
+- A response that cannot be encoded as JSON is replaced by `-32603 Internal error`, instead
+  of stopping a stdio server
+  ([#41](https://github.com/reactive-mnemonic-layers/mcp-server/issues/41)).
 - `resources/read` results carry the required `ttlMs` and `cacheScope`. Clients that
   validate responses rejected them before
   ([#28](https://github.com/reactive-mnemonic-layers/mcp-server/pull/28)).
