@@ -61,6 +61,9 @@ class JsonSchemaTest extends TestCase
             'multipleOf with an amount' => [['multipleOf' => 0.01], 100.1, 100.101],
             'multipleOf with a large amount' => [['multipleOf' => 0.01], 1234567.89, 1234567.895],
             'multipleOf with a rounding error' => [['multipleOf' => 0.1], 0.1 + 0.2, 0.31],
+            'multipleOf beyond 15 digits' => [['multipleOf' => 1], 1000000000000000.0, 1000000000000000.5],
+            'multipleOf near the precision of the value' => [['multipleOf' => 0.01], 10000000000000.0, 10000000000000.001],
+            'multipleOf beyond 64 bits' => [['multipleOf' => 1024], 2.0 ** 70, 1025.0],
             'multipleOf with exponents' => [['multipleOf' => 1.0e-7], 3.0e-7, 2.5e-7],
             'multipleOf with an integer' => [['multipleOf' => 3], 9007199254740993, 9007199254740992],
             'uniqueItems' => [['uniqueItems' => true], [1, '1', true], [1, 2, 1.0]],
@@ -117,6 +120,8 @@ class JsonSchemaTest extends TestCase
             'reference inside a schema with an id' => [
                 ['$id' => 'https://example.com/a', '$ref' => '#/x/y', 'x' => ['y' => ['enum' => ['a']]]], 'a', 'b',
             ],
+            'list rules in a branch' => [['if' => ['type' => 'array'], 'then' => ['maxItems' => 1]], [1], [1, 2]],
+            'contentSchema' => [['type' => 'string', 'contentSchema' => ['$ref' => 'https://example.com/x']], '{}', 1],
             'requirement in a branch' => [['if' => true, 'then' => ['required' => ['a']]], ['a' => 1], []],
             'numeric property names' => [
                 ['type' => 'object', 'properties' => [$string, $integer]],
@@ -454,6 +459,63 @@ class JsonSchemaTest extends TestCase
 
         $this->expectException(ValidationException::class);
         new SchemaValidator()->validateSchema(['s' => 'a', 'p' => ['status' => 'c']], $schema);
+    }
+
+    /**
+     * @return array<string, array{array}> Schemas in which "v" has to be an object with an integer "n".
+     */
+    public static function referencesToUnknownKeywords(): array
+    {
+        $target = ['type' => 'object', 'properties' => ['n' => ['$ref' => '#/parts/y']]];
+        $parts = ['x' => $target, 'y' => ['enum' => [1, 2]]];
+
+        return [
+            'local' => [['parts' => $parts, 'properties' => ['v' => ['$ref' => '#/parts/x']]]],
+            'relative' => [[
+                '$id' => 'https://example.com/root.json',
+                'parts' => $parts,
+                'properties' => ['v' => ['$ref' => 'root.json#/parts/x']],
+            ]],
+            'into a schema with an id of its own' => [[
+                '$id' => 'https://example.com/a',
+                '$defs' => ['b' => ['$id' => 'https://example.com/b', 'parts' => $parts]],
+                'properties' => ['v' => ['$ref' => 'https://example.com/b#/parts/x']],
+            ]],
+        ];
+    }
+
+    #[DataProvider('referencesToUnknownKeywords')]
+    public function testASchemaUnderAnUnknownKeywordIsPreparedLikeAnyOther(array $schema): void
+    {
+        new SchemaValidator()->assertUsable($schema);
+        new SchemaValidator()->validateSchema(['v' => ['n' => 1]], $schema);
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Value at "v.n" must be one of the allowed values');
+        new SchemaValidator()->validateSchema(['v' => ['n' => 3]], $schema);
+    }
+
+    public function testLongNamesDoNotUseUpTheMemory(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('The value takes too much work to validate');
+
+        $this->validate(
+            ['type' => 'object', 'additionalProperties' => ['type' => 'array', 'items' => ['type' => 'object']]],
+            [str_repeat('a', 100_000) => array_fill(0, 20_000, [])]
+        );
+    }
+
+    public function testALongEnumIsNotSearchedForEveryItem(): void
+    {
+        $start = hrtime(true);
+
+        $this->validate(
+            ['type' => 'array', 'items' => ['enum' => array_map(static fn (int $i): string => 'value ' . $i, range(1, 2_000))]],
+            array_fill(0, 20_000, 'value 2000')
+        );
+
+        self::assertLessThan(5, (hrtime(true) - $start) / 1e9);
     }
 
     /**

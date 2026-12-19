@@ -77,7 +77,7 @@ class SchemaValidator implements Validator
             throw new ValidationException('The value cannot be encoded as JSON', previous: $exception);
         }
 
-        $error = $this->firstError($arguments, $schema, $dialect, $preparer->subschemas);
+        $error = $this->firstError($arguments, $schema, $dialect, $preparer);
         if ($error !== null) {
             throw new ValidationException($this->describe($error));
         }
@@ -100,12 +100,13 @@ class SchemaValidator implements Validator
 
         $preparer = new SchemaPreparer();
         [$schema, $dialect] = $preparer->prepare($schema);
-        $parser = new LimitedSchemaParser(new ValidationLimits(), $preparer->subschemas);
+        $parser = new LimitedSchemaParser(new ValidationLimits(), $preparer);
         $loader = new SchemaLoader($parser);
         try {
             $loader->loadObjectSchema($schema, null, $dialect);
-            foreach ($preparer->subschemas as $subschema) {
-                $subschema = $loader->loadObjectSchema($subschema);
+            // Grows while it is walked, with the schemas that only a "$ref" leads to.
+            for ($i = 0; $i < count($preparer->subschemas); $i++) {
+                $subschema = $loader->loadObjectSchema($preparer->subschemas[$i]);
                 $parser->check($subschema->info());
                 $reference = $subschema->info()->data()->{'$ref'} ?? null;
                 if ($reference !== null && Subschemas::referenced($loader, $subschema) === null) {
@@ -121,18 +122,18 @@ class SchemaValidator implements Validator
      * @param mixed $value The decoded value.
      * @param object $schema The prepared schema.
      * @param string $dialect The dialect of the schema.
-     * @param array<int, object> $subschemas The prepared schema and those in it, by object id.
+     * @param SchemaPreparer $preparer What prepared the schema.
      *
      * @return ValidationError|null The first mismatch, or null if there is none.
      *
      * @throws ValidationException If the validation cannot be completed.
      */
-    private function firstError(mixed $value, object $schema, string $dialect, array $subschemas): ?ValidationError
+    private function firstError(mixed $value, object $schema, string $dialect, SchemaPreparer $preparer): ?ValidationError
     {
         // Without a resolver, the loader only knows the schema itself: a "$ref" to another
         // address is an error, and nothing is ever read from the network or from a file.
         // Built anew each time, because loaded schemas are remembered by their "$id".
-        $parser = new LimitedSchemaParser(new ValidationLimits(), $subschemas);
+        $parser = new LimitedSchemaParser(new ValidationLimits(), $preparer);
         $validator = new CompliantValidator(new SchemaLoader($parser));
 
         try {

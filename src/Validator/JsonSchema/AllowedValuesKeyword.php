@@ -22,9 +22,23 @@ final class AllowedValuesKeyword extends KeywordParser implements Keyword
     use ErrorTrait;
 
     /**
-     * @var string[] The keys of the allowed values.
+     * @var array<string, true> The keys of the allowed values.
      */
     private array $allowed = [];
+
+    /**
+     * @var array[] The allowed objects and lists, in their canonical form.
+     */
+    private array $allowedArrays = [];
+
+    /**
+     * @param string $keyword "enum" or "const".
+     * @param ValidationLimits $limits The limits of the current validation.
+     */
+    public function __construct(string $keyword, private readonly ValidationLimits $limits)
+    {
+        parent::__construct($keyword);
+    }
 
     /**
      * @inheritDoc
@@ -50,8 +64,9 @@ final class AllowedValuesKeyword extends KeywordParser implements Keyword
             throw $this->keywordException('{keyword} must be an array', $info);
         }
 
-        $keyword = new self($this->keyword);
-        $keyword->allowed = $values;
+        $keyword = new self($this->keyword, $this->limits);
+        $keyword->allowed = array_fill_keys($values, true);
+        $keyword->allowedArrays = array_values(array_filter(array_map(JsonValue::fromKey(...), $values), is_array(...)));
 
         return $keyword;
     }
@@ -63,7 +78,17 @@ final class AllowedValuesKeyword extends KeywordParser implements Keyword
     {
         $value = $context->currentData();
 
-        return array_any($this->allowed, static fn (string $key): bool => JsonValue::matches($key, $value))
+        if (is_array($value) || is_object($value)) {
+            $this->limits->spend(count($this->allowedArrays));
+            $isAllowed = array_any(
+                $this->allowedArrays,
+                static fn (array $allowed): bool => JsonValue::equalsCanonical($allowed, $value)
+            );
+        } else {
+            $isAllowed = isset($this->allowed[JsonValue::key($value)]);
+        }
+
+        return $isAllowed
             ? null
             : $this->error($schema, $context, $this->keyword, 'The value is not allowed');
     }

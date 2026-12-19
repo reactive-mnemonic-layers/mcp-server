@@ -20,6 +20,14 @@ final class ResultCache
     private array $results = [];
 
     /**
+     * @param ValidationLimits $limits The limits of the current validation.
+     */
+    public function __construct(private readonly ValidationLimits $limits)
+    {
+        // ...
+    }
+
+    /**
      * @param Schema $schema The schema.
      * @param ValidationContext $context The context, with the value.
      * @param bool $isChosen Whether it was decided before that the value is the list it looks like.
@@ -39,7 +47,10 @@ final class ResultCache
             $key .= strlen((string) $segment) . ':' . $segment;
         }
 
-        return $key;
+        // Names can be as long as the client likes, and each value inside repeats them.
+        $this->limits->spend(strlen($key) >> 6);
+
+        return strlen($key) > 64 ? hash('sha256', $key, true) : $key;
     }
 
     /**

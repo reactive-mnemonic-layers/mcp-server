@@ -75,7 +75,9 @@ final class ArrayForm
         }
         $isOnlyList = $list && !$object;
         $isOnlyObject = $object && !$list;
-        if ($isOnlyObject || ($error !== null && !$isOnlyList)) {
+        // A list with items is only tried as an object where the schema speaks of one.
+        $isOpen = !$isOnlyList && ($object || $value === []);
+        if ($isOnlyObject || ($error !== null && $isOpen)) {
             $context->setCurrentData((object) $value);
             $objectError = $schema->validate($context);
             $context->setCurrentData($value);

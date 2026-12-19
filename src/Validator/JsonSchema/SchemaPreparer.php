@@ -25,7 +25,7 @@ final class SchemaPreparer
      * Keywords whose value is a schema.
      */
     private const array SCHEMA_KEYWORDS = [
-        'additionalItems', 'additionalProperties', 'contains', 'contentSchema', 'else', 'if', 'items', 'not',
+        'additionalItems', 'additionalProperties', 'contains', 'else', 'if', 'items', 'not',
         'propertyNames', 'then', 'unevaluatedItems', 'unevaluatedProperties',
     ];
 
@@ -60,19 +60,24 @@ final class SchemaPreparer
     private const int MAX_DEPTH = 128;
 
     /**
-     * @var array<int, object> Every schema that was prepared, by its object id.
+     * @var list<object> Every schema that was prepared.
      */
     private(set) array $subschemas = [];
 
     /**
-     * @var list<array{string, object}> Every "$ref", with the schema that its "#" stands for.
+     * @var array<int, true> Their object ids, as keys.
      */
-    private array $references = [];
+    private array $prepared = [];
 
     /**
-     * @var array<string, object> The schemas that have an "$id", by it.
+     * @var string The dialect of the whole schema.
      */
-    private array $resources = [];
+    private string $dialect = '2020-12';
+
+    /**
+     * @var string[] References that stand for the whole schema, besides "#".
+     */
+    private array $rootReferences = [];
 
     /**
      * @param array $schema The schema as declared by a tool.
@@ -89,32 +94,54 @@ final class SchemaPreparer
             throw new InvalidSchemaException('The schema cannot be encoded as JSON', previous: $exception);
         }
 
-        $dialect = is_object($schema) ? $this->dialect($schema) ?? '2020-12' : '2020-12';
-        $schema = $this->prepareSchema($schema, $dialect, 0);
-        $this->prepareTargets($dialect);
-        if ($dialect === '07') {
-            $this->removeFragment($schema);
-        }
-        if (is_string($schema->{'$id'} ?? null) && preg_match('/^[a-z][a-z0-9+.-]*:/i', $schema->{'$id'}) !== 1) {
-            // The library needs an absolute URI to resolve "$ref" against.
-            $schema->{'$id'} = 'json-schema:///' . ltrim($schema->{'$id'}, '/');
+        if (is_object($schema)) {
+            $this->dialect = $this->dialect($schema) ?? $this->dialect;
+            $this->prepareId($schema);
         }
 
-        return [$schema, $dialect];
+        return [$this->prepareSchema($schema), $this->dialect];
     }
 
     /**
+     * Gives the whole schema an "$id" that the library can work with: an absolute URI without
+     * a fragment. Draft-07 allows one, which names an anchor.
+     *
+     * @param object $root The whole schema.
+     *
+     * @return void
+     */
+    private function prepareId(object $root): void
+    {
+        $id = $root->{'$id'} ?? null;
+        if (!is_string($id)) {
+            return;
+        }
+
+        $fragment = strstr($id, '#');
+        if ($this->dialect === '07' && $fragment !== false && $fragment !== '#') {
+            $this->rootReferences = [$id, $fragment];
+            $id = strstr($id, '#', true);
+        }
+        if ($id === '') {
+            unset($root->{'$id'});
+        } elseif (preg_match('/^[a-z][a-z0-9+.-]*:/i', $id) !== 1) {
+            $root->{'$id'} = 'json-schema:///' . ltrim($id, '/');
+        } else {
+            $root->{'$id'} = $id;
+        }
+    }
+
+    /**
+     * Prepares a schema and the schemas in it. One that was prepared before is left alone.
+     *
      * @param mixed $schema The decoded (sub)schema.
-     * @param string $dialect The dialect of the whole schema.
      * @param int $depth How many schemas this one is nested in.
-     * @param object|null $resource The innermost schema around this one that has an "$id", or
-     *                              the whole schema.
      *
      * @return object|bool
      *
      * @throws InvalidSchemaException If the schema is malformed or not supported.
      */
-    private function prepareSchema(mixed $schema, string $dialect, int $depth, ?object $resource = null): object|bool
+    public function prepareSchema(mixed $schema, int $depth = 0): object|bool
     {
         if ($depth > self::MAX_DEPTH) {
             throw new InvalidSchemaException(sprintf('The schema is nested deeper than %d levels', self::MAX_DEPTH));
@@ -130,10 +157,10 @@ final class SchemaPreparer
             throw new InvalidSchemaException('The schema has a value that is not a schema where one is required');
         }
 
-        if (isset($this->subschemas[spl_object_id($schema)])) {
+        if (isset($this->prepared[spl_object_id($schema)])) {
             return $schema;
         }
-        if (($this->dialect($schema) ?? $dialect) !== $dialect) {
+        if (($this->dialect($schema) ?? $this->dialect) !== $this->dialect) {
             throw new InvalidSchemaException('The schema mixes JSON Schema dialects, which is not supported');
         }
         unset($schema->{'$schema'});
@@ -141,14 +168,8 @@ final class SchemaPreparer
         if (!is_string($schema->{'$id'} ?? '')) {
             throw new InvalidSchemaException('The "$id" of a schema must be a string');
         }
-        $resource ??= $schema;
-        // In draft-07, one that starts with "#" is an anchor.
-        if (($schema->{'$id'} ?? '') !== '' && $schema->{'$id'}[0] !== '#') {
-            $resource = $schema;
-            $this->resources[rtrim($schema->{'$id'}, '#')] = $schema;
-        }
-        if (is_string($schema->{'$ref'} ?? null)) {
-            $this->references[] = [$schema->{'$ref'}, $resource];
+        if (in_array($schema->{'$ref'} ?? null, $this->rootReferences, true)) {
+            $schema->{'$ref'} = '#';
         }
         foreach (self::UNSUPPORTED_KEYWORDS as $keyword) {
             if (property_exists($schema, $keyword)) {
@@ -176,13 +197,13 @@ final class SchemaPreparer
             $keyword = (string) $keyword;
             if (in_array($keyword, self::SCHEMA_LIST_KEYWORDS, true)
                 // The older form of "prefixItems".
-                || ($keyword === 'items' && $dialect === '07' && is_array($value) && $value !== [])
+                || ($keyword === 'items' && $this->dialect === '07' && is_array($value) && $value !== [])
             ) {
                 if (!is_array($value)) {
                     throw new InvalidSchemaException(sprintf('"%s" must be a list of schemas', $keyword));
                 }
                 $schema->{$keyword} = array_map(
-                    fn (mixed $item): object|bool => $this->prepareSchema($item, $dialect, $depth + 1, $resource),
+                    fn (mixed $item): object|bool => $this->prepareSchema($item, $depth + 1),
                     $value
                 );
                 if ($keyword === 'allOf' || $keyword === 'oneOf') {
@@ -197,11 +218,12 @@ final class SchemaPreparer
                     );
                 }
             } elseif (in_array($keyword, self::SCHEMA_KEYWORDS, true)) {
-                $schema->{$keyword} = $this->prepareSchema($value, $dialect, $depth + 1, $resource);
+                $schema->{$keyword} = $this->prepareSchema($value, $depth + 1);
             } elseif (in_array($keyword, self::SCHEMA_MAP_KEYWORDS, true)) {
-                $schema->{$keyword} = $this->prepareMap($keyword, $value, $dialect, $depth, $resource);
+                $schema->{$keyword} = $this->prepareMap($keyword, $value, $depth);
             }
-            // Other keywords are left alone, until a "$ref" turns out to lead into them.
+            // Other keywords are left alone. If a "$ref" leads into one, the schema there is
+            // prepared when it is first used.
         }
 
         return $schema;
@@ -214,91 +236,22 @@ final class SchemaPreparer
      */
     private function register(object $schema): object
     {
-        return $this->subschemas[spl_object_id($schema)] = $schema;
-    }
+        $this->prepared[spl_object_id($schema)] = true;
 
-    /**
-     * Prepares the schemas that a "$ref" finds under a key that is not a keyword.
-     *
-     * @param string $dialect The dialect of the whole schema.
-     *
-     * @return void
-     *
-     * @throws InvalidSchemaException If such a schema is malformed or not supported.
-     */
-    private function prepareTargets(string $dialect): void
-    {
-        // Grows while it is walked: a target can have references of its own.
-        for ($i = 0; $i < count($this->references); $i++) {
-            [$reference, $resource] = $this->references[$i];
-            [$uri, $pointer] = explode('#/', $reference, 2) + [1 => null];
-            $start = $uri === '' ? $resource : $this->resources[$uri] ?? null;
-            if ($pointer === null || $start === null) {
-                continue;
-            }
-
-            $target = &$start;
-            foreach (explode('/', $pointer) as $segment) {
-                $segment = str_replace(['~1', '~0'], ['/', '~'], rawurldecode($segment));
-                if (is_object($target) && property_exists($target, $segment)) {
-                    $target = &$target->{$segment};
-                } elseif (is_array($target) && isset($target[$segment])) {
-                    $target = &$target[$segment];
-                } else {
-                    // Leads nowhere, which the library reports.
-                    unset($target, $start);
-                    continue 2;
-                }
-            }
-            $target = $this->prepareSchema($target, $dialect, 0, $resource);
-            unset($target, $start);
-        }
-    }
-
-    /**
-     * Draft-07 allows the "$id" of the whole schema to name an anchor, which the library does not.
-     *
-     * @param object|bool $root The whole schema.
-     *
-     * @return void
-     */
-    private function removeFragment(object|bool $root): void
-    {
-        $id = $root->{'$id'} ?? '';
-        $fragment = strstr($id, '#');
-        if ($fragment === false || $fragment === '#') {
-            return;
-        }
-
-        $root->{'$id'} = strstr($id, '#', true);
-        if ($root->{'$id'} === '') {
-            unset($root->{'$id'});
-        }
-        foreach ($this->subschemas as $schema) {
-            if (in_array($schema->{'$ref'} ?? null, [$id, $fragment], true)) {
-                $schema->{'$ref'} = '#';
-            }
-        }
+        return $this->subschemas[] = $schema;
     }
 
     /**
      * @param string $keyword The keyword the map belongs to.
      * @param mixed $map Its decoded value.
-     * @param string $dialect The dialect of the whole schema.
      * @param int $depth How many schemas the keyword is nested in.
-     * @param object $resource The innermost schema around it that has an "$id", or the whole one.
      *
      * @return object
      *
      * @throws InvalidSchemaException If the map is malformed or not supported.
      */
-    private function prepareMap(
-        string $keyword,
-        mixed $map,
-        string $dialect,
-        int $depth,
-        object $resource
-    ): object {
+    private function prepareMap(string $keyword, mixed $map, int $depth): object
+    {
         if (!is_array($map) && !is_object($map)) {
             throw new InvalidSchemaException(sprintf('"%s" must be an object', $keyword));
         }
@@ -308,7 +261,7 @@ final class SchemaPreparer
         foreach ((array) $map as $name => $value) {
             $isNames = $keyword === 'dependentRequired'
                 || ($keyword === 'dependencies' && is_array($value) && $value !== []);
-            $prepared[$name] = $isNames ? $value : $this->prepareSchema($value, $dialect, $depth + 1, $resource);
+            $prepared[$name] = $isNames ? $value : $this->prepareSchema($value, $depth + 1);
         }
 
         return (object) $prepared;

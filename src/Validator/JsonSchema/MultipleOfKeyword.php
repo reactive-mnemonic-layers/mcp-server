@@ -27,6 +27,15 @@ final class MultipleOfKeyword extends KeywordParser implements Keyword
     private int|float $divisor = 1;
 
     /**
+     * @param string $keyword "multipleOf".
+     * @param ValidationLimits $limits The limits of the current validation.
+     */
+    public function __construct(string $keyword, private readonly ValidationLimits $limits)
+    {
+        parent::__construct($keyword);
+    }
+
+    /**
      * @inheritDoc
      */
     public function type(): string
@@ -48,7 +57,7 @@ final class MultipleOfKeyword extends KeywordParser implements Keyword
             throw $this->keywordException('{keyword} must be a number greater than 0', $info);
         }
 
-        $keyword = new self($this->keyword);
+        $keyword = new self($this->keyword, $this->limits);
         $keyword->divisor = $divisor;
 
         return $keyword;
@@ -71,22 +80,48 @@ final class MultipleOfKeyword extends KeywordParser implements Keyword
      */
     private function isMultiple(int|float $number): bool
     {
-        if (is_float($number) && floor($number) === $number && abs($number) < PHP_INT_MAX) {
-            $number = (int) $number;
+        $divisor = json_encode($this->divisor);
+        // The shortest notation that stands for this number, as it was in the JSON.
+        if ($this->divides($divisor, json_encode($number))) {
+            return true;
         }
+        if (is_int($number)) {
+            return false;
+        }
+        if (floor($number) === $number) {
+            // Beyond 64 bits the shortest notation ends in zeros that the number does not have.
+            return $this->divides($divisor, sprintf('%.0f', $number));
+        }
+
+        // Computed numbers are off in the last digit, such as 0.1 + 0.2. That is forgiven as
+        // long as it is nothing compared to the divisor.
+        $rounded = sprintf('%.14e', $number);
+
+        return abs((float) $rounded - $number) <= $this->divisor * 1e-9 && $this->divides($divisor, $rounded);
+    }
+
+    /**
+     * @param string $divisor The notation of a positive number.
+     * @param string $number The notation of a number.
+     *
+     * @return bool Whether the number is a multiple of the divisor.
+     */
+    private function divides(string $divisor, string $number): bool
+    {
         [$digits, $exponent] = $this->decimal($number);
-        [$divisorDigits, $divisorExponent] = $this->decimal($this->divisor);
+        [$divisorDigits, $divisorExponent] = $this->decimal($divisor);
 
         // Both as integers, in units of the smaller exponent.
         $shift = min($exponent, $divisorExponent);
         $digits .= str_repeat('0', $exponent - $shift);
-        $divisorDigits .= str_repeat('0', $divisorExponent - $shift);
+        $divisorDigits = ltrim($divisorDigits . str_repeat('0', $divisorExponent - $shift), '0');
         if (strlen($divisorDigits) > 17) {
             // More than an integer holds, as for a tiny value and a huge divisor.
-            return fmod($number, $this->divisor) === 0.0;
+            return fmod((float) $number, (float) $divisor) === 0.0;
         }
 
-        // Long division, which only needs the remainder so far.
+        // Long division, which only needs the remainder so far. 1e300 has 300 digits.
+        $this->limits->spend(strlen($digits) >> 4);
         $divisor = (int) $divisorDigits;
         $remainder = 0;
         foreach (str_split($digits) as $digit) {
@@ -97,15 +132,13 @@ final class MultipleOfKeyword extends KeywordParser implements Keyword
     }
 
     /**
-     * @param int|float $number The number.
+     * @param string $notation The notation of a number.
      *
      * @return array{string, int} Its digits without the sign, and the power of ten to multiply
      *                            them by.
      */
-    private function decimal(int|float $number): array
+    private function decimal(string $notation): array
     {
-        // 15 digits are what a float can hold for sure: 0.1 + 0.2 is 0.30000000000000004.
-        $notation = is_int($number) ? (string) $number : sprintf('%.14e', $number);
         preg_match('/^-?(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i', $notation, $parts);
         $fraction = rtrim($parts[2] ?? '', '0');
 
