@@ -16,6 +16,7 @@ You provide prompts by implementing `Repository\PromptsContainer` and passing it
 - [Message templates and content types](#message-templates-and-content-types)
 - [Required arguments](#required-arguments)
 - [Unknown prompt names](#unknown-prompt-names)
+- [Errors from `list()`](#errors-from-list)
 - [Custom prompts](#custom-prompts)
 - [`_meta` on prompts](#_meta-on-prompts)
 
@@ -159,6 +160,13 @@ recommends. It also logs the event at `info`:
 You can also throw a JSON-RPC `ErrorException` from `get()` to choose another code, as the
 container above does. Only the **code** reaches the client. The library replaces the
 message with the standard text for that code and sets the data to `{"prompt": name}`.
+
+## Errors from `list()`
+
+When `PromptsContainer::list()` throws, the client gets `{"cursor": …}` as the error data,
+never your message. An `ErrorException` keeps only its code and is logged at `warning`. A
+`ValidationException` gives `-32602 Invalid params` and is logged at `info`. See
+[Error handling](error-handling.md).
 
 ## Custom prompts
 
