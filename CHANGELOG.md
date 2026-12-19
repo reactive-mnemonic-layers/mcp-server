@@ -8,6 +8,21 @@ will become part of the notes of the first tagged release.
 
 ### Upgrade steps
 
+- **`subscriptions/listen` opens a stream**, as the specification requires, instead of
+  returning the pending notifications in its result
+  ([#45](https://github.com/reactive-mnemonic-layers/mcp-server/issues/45)). If you configure a
+  `SubscriptionsProcedure`:
+  - Over HTTP, emit the response body piece by piece and flush after each one. `echo $body`
+    never returns. See [Subscriptions](docs/subscriptions.md#over-http) and
+    [`examples/http.php`](examples/http.php). Every open subscription occupies a PHP worker.
+  - `NotificationEmitter::drain()` is replaced by `subscribe()`, which returns a
+    `NotificationQueue` for one subscription. `emit()` is unchanged. Rewrite
+    [your own emitter](docs/subscriptions.md#writing-your-own-emitter).
+  - The server now advertises `listChanged` and `subscribe`. Pass the notifications your code
+    really emits as the 2nd argument of `SubscriptionsProcedure`.
+  - The `notifications` parameter of the request is required.
+  - `SubscriptionsListenResult` has no `$pendingNotifications`, and the
+    `com.alcedo-rml/pendingNotifications` entry in `_meta` is gone.
 - **Error codes changed to those MCP `2026-07-28` allows**
   ([#43](https://github.com/reactive-mnemonic-layers/mcp-server/issues/43)):
   - A missing resource gives `-32602` instead of `-32002`. `McpErrorCodes::RESOURCE_NOT_FOUND`
@@ -58,6 +73,9 @@ will become part of the notes of the first tagged release.
 
 ### Added
 
+- Subscriptions are delivered live over stdio and Streamable HTTP. A custom transport can
+  support them by implementing the new `Contract\StreamingTransport`; `Contract\Transport` is
+  unchanged ([#45](https://github.com/reactive-mnemonic-layers/mcp-server/issues/45)).
 - `Exception\InvalidRequestException`, thrown by the transports for a message that is not a
   valid JSON-RPC request. `InputReadFailedException` is now only for unreadable input
   ([#41](https://github.com/reactive-mnemonic-layers/mcp-server/issues/41)).

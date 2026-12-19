@@ -13,6 +13,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 - [RateLimit](#ratelimit)
 - [Notification](#notification)
 - [Validator](#validator)
+- [Subscription](#subscription)
 - [Exception](#exception)
 - [Utility](#utility)
 
@@ -21,7 +22,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | Type | Signature / members | Notes |
 |------|---------------------|-------|
 | `McpServer` | `__construct(McpProtocol $protocol, JsonRpc\Factory\RequestFactory $factory)`<br>`withTransport(Transport): self`<br>`inDevMode(): self`<br>`handle(Model\Server): Response\|BatchResponse`<br>`serve(Model\Server): void` | `handle()` throws `RuntimeException` when no transport is set. `serve()` returns on `EndOfInputException`. |
-| `McpProtocol` (final) | `__construct(?ServerProcedure, ?ToolsProcedure, ?PromptsProcedure, ?ResourcesProcedure, ContainerInterface $provider, ?SubscriptionsProcedure = null, ?CompletionProcedure = null)`<br>`init(Model\Server): void`<br>`const MCP_VERSION = '2026-07-28'` | Extends `JsonRpc\ProceduresCollection`, implements `ServerAware` |
+| `McpProtocol` (final) | `__construct(?ServerProcedure, ?ToolsProcedure, ?PromptsProcedure, ?ResourcesProcedure, ContainerInterface $provider, ?SubscriptionsProcedure = null, ?CompletionProcedure = null)`<br>`init(Model\Server, bool $streaming = true): void`<br>`const MCP_VERSION = '2026-07-28'` | Extends `JsonRpc\ProceduresCollection`, implements `ServerAware` |
 | `McpErrorCodes` (enum: int) | `HEADER_MISMATCH = -32020`, `MISSING_REQUIRED_CLIENT_CAPABILITY = -32021`, `UNSUPPORTED_PROTOCOL = -32022`, `RATE_LIMITED = -31029` | `toAllowedCode(int): int` replaces a reserved code that must not be sent |
 | `Role` (enum: string) | `User = 'user'`, `Assistant = 'assistant'` | |
 
@@ -30,10 +31,12 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | Interface | Methods | Implemented by |
 |-----------|---------|----------------|
 | `Transport` | `validateInput()`, `read(): Request\|BatchRequest`, `validatePreExecution($request)`, `validatePostExecution($response)`, `write($response): int` | `Transport\*` |
+| `StreamingTransport` | extends `Transport`; `stream(Subscription)`, `cancel(int\|string $requestId)` | `Transport\*` |
 | `McpProcedure` | `getProceduresMap(Server): array<string, array{class-string, string}>` | Every procedure group |
 | `McpPrimitive` | `name(): string`, `capabilities(): array` | Tools, Prompts, Resources, Completion |
 | `ServerAware` | `setServer(Server)`, `getServer(): ?Server` | `McpProtocol`, most procedures (via `Model\ServerAwareTrait`) |
-| `NotificationEmitter` | `emit(Notification)`, `drain(SubscriptionFilter): Notification[]` | `Notification\InMemoryNotificationEmitter`, your own emitter |
+| `NotificationEmitter` | `emit(Notification)`, `subscribe(SubscriptionFilter): NotificationQueue` | `Notification\InMemoryNotificationEmitter`, your own emitter |
+| `NotificationQueue` | `drain(): Notification[]`, `close()` | Your own emitter's queues |
 | `SchemaAwareClass` | `static getInputSchema(): array`, `static getOutputSchema(): array` | Tool objects |
 | `ProvideMeta` | `getMeta(): array` | Tool objects, resources container, `Prompt` |
 | `ProvideCacheHints` | `getCacheHints(string $method, array $params): ?Cache` | Resources container |
@@ -67,7 +70,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `PromptsProcedure` | `(PromptsContainer, ?LoggerInterface = null)` | `prompts/list`, `prompts/get` → `get($name, $arguments = [], $requestState = '', $inputResponses = [], $_meta = [])` |
 | `ResourcesProcedure` | `(ResourcesContainer, ?LoggerInterface = null)` | `resources/list`, `resources/read` → `read($uri, $requestState = '', $inputResponses = [], $_meta = [])`, `resources/templates/list` → `listTemplates()` |
 | `CompletionProcedure` (final) | `(CompletionProvider, ?LoggerInterface = null)` | `completion/complete` → `complete(array $ref, array $argument, array $context = [], array $_meta = [])` |
-| `SubscriptionsProcedure` (final) | `(NotificationEmitter)` | `subscriptions/listen` → `listen(array $_meta, array $notifications = [])` |
+| `SubscriptionsProcedure` (final) | `(NotificationEmitter, string[] $supported = [all], int $pollIntervalMs = 500, ?int $maxDurationMs = null, ?LoggerInterface = null)` | `subscriptions/listen` → `listen(array $_meta, array $notifications): Subscription` |
 | `SanitizesCalledCodeErrorsTrait` | – | Internal error-translation helpers |
 
 `ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE` is `'The tool failed to complete the request.'`.
@@ -78,7 +81,8 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 |-------|-------------|-------|
 | `BaseTransport` (abstract) | `(mixed $input, mixed $output, ?LoggerInterface = null)` | Checks `_meta` in `validatePreExecution()` |
 | `StdioTransport` | `(resource $input, resource $output, ?LoggerInterface = null)` | Newline-delimited JSON; EOF throws `EndOfInputException` |
-| `HttpTransport` | `(RequestInterface $input, ResponseInterface $output, ?LoggerInterface = null, ?RequestValidatorInterface[] $validators = null)` | `getOutput(): ResponseInterface` |
+| `HttpTransport` | `(RequestInterface $input, ResponseInterface $output, ?LoggerInterface = null, ?RequestValidatorInterface[] $validators = null, int $keepAliveMs = 15000)` | `getOutput(): ResponseInterface` |
+| `EventStream` (final) | – | The body of a `subscriptions/listen` response: reading it waits for events |
 | `Validation\RequestValidatorInterface` | `validate(RequestInterface): void` | |
 | `Validation\OriginHeaderValidator` | `(array $allowedOrigins = [])` | Empty list: same origin only |
 | `Validation\HttpMethodValidator` | `(array $allowedMethods = ['POST'])` | |
@@ -93,8 +97,8 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `Annotations` | `(Role[] $audience = [], ?float $priority = null, ?string $lastModified = null)` | Priority in 0–1; `lastModified` must parse as a date |
 | `Icon` | `(string $src, ?string $mimeType = null, array $sizes = [], ?string $theme = null)` | `src` is `http(s)://` or `data:` |
 | `ElicitRequest` (final) | `::form(string $message, array $requestedSchema)`, `::url(string $message, string $url)` | Serializes as `elicitation/create` |
-| `Notification` (final) | `(string $method, array $params = [])`, `::toolsListChanged()`, `::promptsListChanged()`, `::resourcesListChanged()`, `::resourceUpdated($uri)`, `::subscriptionsAcknowledged($filter)` | |
-| `SubscriptionFilter` (final) | `(bool $toolsListChanged = false, bool $promptsListChanged = false, bool $resourcesListChanged = false, string[] $resourceSubscriptions = [])`, `::fromArray()` | `subscribesToResource($uri)` |
+| `Notification` (final) | `(string $method, array $params = [])`, `::toolsListChanged()`, `::promptsListChanged()`, `::resourcesListChanged()`, `::resourceUpdated($uri)`, `::subscriptionsAcknowledged($filter)`, `::cancelled($requestId)` | `withSubscriptionId($id)` returns a marked copy |
+| `SubscriptionFilter` (final) | `(bool $toolsListChanged = false, bool $promptsListChanged = false, bool $resourcesListChanged = false, string[] $resourceSubscriptions = [])`, `::fromArray()` | `subscribesToResource($uri)`, `matches(Notification)` |
 | `PromptReference` (final) | `(string $name, ?string $title = null)`, `::fromArray()` | The name is validated |
 | `ResourceTemplateReference` (final) | `(string $uri)`, `::fromArray()` | A non-empty URI |
 | `ReservedMetaNamespace` | `const PREFIX = 'com.alcedo-rml/'` | |
@@ -121,7 +125,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `ServerResult` | `(string $resultType, Server $server)` | `supportedVersions`, `capabilities`, `instructions`, `ttlMs`, `cacheScope` |
 | `InputRequestsResult` | `(array $inputRequests, string $requestState)` | `resultType: input_required`, `inputRequests`, `requestState` |
 | `CompleteResult` | `(string $resultType, string[] $values, ?int $total = null, ?bool $hasMore = null, array $meta = [])` | `completion` (at most 100 values) |
-| `SubscriptionsListenResult` | `(string $resultType, string\|int $subscriptionId, Notification[] $pendingNotifications = [], array $meta = [])` | Everything is in `_meta` |
+| `SubscriptionsListenResult` | `(string $resultType, string\|int $subscriptionId, array $meta = [])` | Everything is in `_meta` |
 | `ListAwareCachedResult` (abstract) | `(resultType, items, name, ?nextCursor, ttlMs, cacheScope, meta, additionalProperties)` | `<name>`, `nextCursor`, `ttlMs`, `cacheScope` |
 | `Tool\Tool` | `(string $resultType, ContentBlock[] $content, array\|object\|null $structuredContent = null, bool $isError = false, array $meta = [])` | `content`, `isError`, `structuredContent` |
 | `Tool\ListToolsResult` | `(string $resultType, array $tools, ?string $nextCursor = null, int $ttlMs = 0, string $cacheScope = 'public', array $meta = [])` | `tools`, `nextCursor`, cache |
@@ -153,7 +157,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 
 | Class | Notes |
 |-------|-------|
-| `InMemoryNotificationEmitter` (final) | A queue for one process. `drain()` removes what it returns. |
+| `InMemoryNotificationEmitter` (final) | Passes notifications to the subscriptions of the same process. |
 
 ## Validator
 
@@ -162,6 +166,12 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `SchemaValidator` | `validate($schema, $label)` checks that a value is a JSON Schema object. `validateSchema(ContentBlock\|array $value, array $schema)` validates a value against a subset of JSON Schema. |
 | `NameValidator` | `validate($name, $label = 'name')`: `^[A-Za-z0-9_-]+$` |
 | `IconsValidator` | Every entry must be an `Icon` |
+
+## Subscription
+
+| Class | Purpose |
+|-------|---------|
+| `Subscription` (final) | One open `subscriptions/listen` stream. `next(): (Notification\|Response)[]`, `end(): ?Response`, `cancel()`, `hasEnded()`, `id()`, `->filter`, `->pollIntervalMs` |
 
 ## Exception
 

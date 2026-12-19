@@ -3,67 +3,53 @@
 namespace Alcedo\Rml\McpServer\Notification;
 
 use Alcedo\Rml\McpServer\Contract\NotificationEmitter;
+use Alcedo\Rml\McpServer\Contract\NotificationQueue;
 use Alcedo\Rml\McpServer\Model\Notification;
 use Alcedo\Rml\McpServer\Model\SubscriptionFilter;
 
 /**
- * Default {@see NotificationEmitter} implementation: holds pending
- * notifications in memory for the lifetime of the object. Suitable for a
- * single-process deployment where every "subscriptions/listen" call is
- * handled by the same {@see McpProtocol} instance that recorded the
- * change (e.g. the common case of one PHP process per request sharing a
- * container-scoped instance, or a long-running worker); a multi-process
- * deployment needs a shared-storage implementation of its own (e.g. over
- * Redis), which this package does not provide.
+ * Default {@see NotificationEmitter}, for a server that runs in one process, such as a
+ * stdio server: a notification only reaches the subscriptions of the process it is
+ * emitted in. Where every request has its own process (e.g. PHP-FPM), the process holding
+ * a stream open never sees what another one emits; that needs an implementation over
+ * shared storage, such as Redis.
  */
 final class InMemoryNotificationEmitter implements NotificationEmitter
 {
     /**
-     * @var Notification[]
+     * @var \WeakMap<InMemoryNotificationQueue, SubscriptionFilter> Weak, so that a queue
+     *      whose subscription is gone without being closed does not keep growing.
      */
-    private array $pending = [];
+    private \WeakMap $queues;
+
+    /**
+     * Creates an emitter without any subscriptions.
+     */
+    public function __construct()
+    {
+        $this->queues = new \WeakMap();
+    }
 
     /**
      * @inheritDoc
      */
     public function emit(Notification $notification): void
     {
-        $this->pending[] = $notification;
+        foreach ($this->queues as $queue => $filter) {
+            if ($filter->matches($notification)) {
+                $queue->push($notification);
+            }
+        }
     }
 
     /**
      * @inheritDoc
      */
-    public function drain(SubscriptionFilter $filter): array
+    public function subscribe(SubscriptionFilter $filter): NotificationQueue
     {
-        $matching = [];
-        $remaining = [];
-        foreach ($this->pending as $notification) {
-            if ($this->matches($notification, $filter)) {
-                $matching[] = $notification;
-            } else {
-                $remaining[] = $notification;
-            }
-        }
-        $this->pending = $remaining;
+        $queue = new InMemoryNotificationQueue();
+        $this->queues[$queue] = $filter;
 
-        return $matching;
-    }
-
-    /**
-     * @param Notification $notification The notification to check.
-     * @param SubscriptionFilter $filter The filter to check it against.
-     *
-     * @return bool Whether the filter opts in to the notification's type.
-     */
-    private function matches(Notification $notification, SubscriptionFilter $filter): bool
-    {
-        return match ($notification->method()) {
-            'notifications/tools/list_changed' => $filter->toolsListChanged,
-            'notifications/prompts/list_changed' => $filter->promptsListChanged,
-            'notifications/resources/list_changed' => $filter->resourcesListChanged,
-            'notifications/resources/updated' => $filter->subscribesToResource((string) ($notification->params['uri'] ?? '')),
-            default => false,
-        };
+        return $queue;
     }
 }

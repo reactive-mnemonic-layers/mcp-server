@@ -21,6 +21,8 @@ builds results, sanitizes errors and limits request rates.
   **Streamable HTTP** on any PSR-7 implementation. The HTTP transport checks the
   `Origin`, method, `Content-Type`, `Accept` and `MCP-Protocol-Version` / `Mcp-Method` /
   `Mcp-Name` headers.
+- **Subscriptions**: clients receive change notifications over an open stream, on both
+  transports.
 - **Tools**: closures, invokable objects, `[object, 'method']` and static-method callables, or
   static content. Optional input/output **JSON Schema validation**, structured content,
   annotations, icons and `_meta`.
@@ -152,7 +154,7 @@ The full documentation is in [`docs/`](docs/README.md).
 | [Prompts](docs/prompts.md) | Prompt definitions, arguments, message templates, content types, custom prompts |
 | [Resources](docs/resources.md) | Resources, templates, reading contents, not-found handling, caching hints |
 | [Completions](docs/completions.md) | Argument autocompletion for prompts and resource templates |
-| [Subscriptions & notifications](docs/subscriptions.md) | `subscriptions/listen`, notification emitters, polling model |
+| [Subscriptions & notifications](docs/subscriptions.md) | `subscriptions/listen`, emitting notifications, streaming over stdio and HTTP |
 | [Multi-round-trip requests](docs/multi-round-trip.md) | Pausing a request to ask the client for input (elicitation) |
 | [Rate limiting](docs/rate-limiting.md) | Attribute, dynamic and self-managed limits, stores, key resolvers |
 | [Transports](docs/transports.md) | stdio and Streamable HTTP, header validation, HTTP status codes, custom transports |

@@ -8,13 +8,17 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Contract\StreamingTransport;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
+use Alcedo\Rml\McpServer\Exception\NotAcceptableException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
+use Alcedo\Rml\McpServer\Model\Notification;
+use Alcedo\Rml\McpServer\Subscription\Subscription;
 use Alcedo\Rml\McpServer\Transport\Validation\AcceptHeaderValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\ContentTypeValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\HttpMethodValidator;
@@ -27,9 +31,11 @@ use Psr\Log\LogLevel;
 
 /**
  * Transport that reads MCP requests from a PSR-7 HTTP request body and
- * writes responses to a PSR-7 HTTP response body.
+ * writes responses to a PSR-7 HTTP response body. The response to
+ * "subscriptions/listen" gets a body that produces Server-Sent Events while it
+ * is read (see {@see EventStream}).
  */
-class HttpTransport extends BaseTransport
+class HttpTransport extends BaseTransport implements StreamingTransport
 {
     private const string HEADER_PROTOCOL_VERSION = 'MCP-Protocol-Version';
 
@@ -56,13 +62,21 @@ class HttpTransport extends BaseTransport
      * @param RequestValidatorInterface[]|null $validators Preconditions a request must satisfy before
      *                                                      JSON-RPC processing. Defaults to the standard
      *                                                      HTTP method, Content-Type and Accept checks.
+     * @param int $keepAliveMs After how long without an event a comment is sent on an event
+     *                         stream, so that nothing on the way closes it as idle.
+     *
+     * @throws \InvalidArgumentException If $keepAliveMs is not positive.
      */
     public function __construct(
         RequestInterface $input,
         ResponseInterface $output,
         ?LoggerInterface $logger = null,
-        ?array $validators = null
+        ?array $validators = null,
+        private readonly int $keepAliveMs = 15_000
     ) {
+        if ($keepAliveMs < 1) {
+            throw new \InvalidArgumentException('The keep-alive interval must be positive');
+        }
         parent::__construct($input, $output, $logger);
         $this->validators = $validators ?? self::defaultValidators();
     }
@@ -269,6 +283,54 @@ class HttpTransport extends BaseTransport
         $this->log(sprintf('Successfully write %d bytes', $bytes));
 
         return $bytes;
+    }
+
+    /**
+     * Makes the HTTP response an event stream that carries the subscription. Nothing is
+     * sent yet: the events are produced while the body of {@see self::getOutput()} is read.
+     *
+     * @param Subscription $subscription The subscription, already opened.
+     *
+     * @return void
+     *
+     * @throws NotAcceptableException If the client does not accept an event stream.
+     */
+    public function stream(Subscription $subscription): void
+    {
+        new AcceptHeaderValidator(['text/event-stream'])->validate($this->input);
+
+        // By default PHP stops the script when it finds the client gone, without the
+        // subscription releasing what it holds. The stream notices and ends instead.
+        ignore_user_abort(true);
+
+        $this->output = $this->output
+            ->withStatus(200)
+            ->withoutHeader('Content-Length')
+            ->withHeader('Content-Type', 'text/event-stream')
+            ->withHeader('Cache-Control', 'no-cache')
+            // Keeps reverse proxies such as nginx from holding events back.
+            ->withHeader('X-Accel-Buffering', 'no')
+            ->withBody(new EventStream(
+                $subscription,
+                fn (Notification|Response $message): ?string => $message instanceof Response
+                    ? $this->encodeResponse($message)
+                    : $this->encodeNotification($message),
+                $this->keepAliveMs
+            ));
+        $this->log('Subscription opened');
+    }
+
+    /**
+     * Does nothing: over HTTP, a client cancels a subscription by closing its stream, and
+     * this transport only knows the request it was created for.
+     *
+     * @param int|string $requestId Not used.
+     *
+     * @return void
+     */
+    public function cancel(int|string $requestId): void
+    {
+        // ...
     }
 
     /**

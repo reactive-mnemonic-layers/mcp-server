@@ -535,12 +535,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * @return array The capability flags advertised for the tools primitive. Empty: this
-     *               package has no live notification delivery yet (see {@see
-     *               \Alcedo\Rml\McpServer\Procedures\SubscriptionsProcedure}), so
-     *               `listChanged` is not advertised until a client calling
-     *               "subscriptions/listen" can actually expect live updates rather than
-     *               this package's current synchronous polling approximation.
+     * @return array The capability flags advertised for the tools primitive. Empty:
+     *               `listChanged` is added only if the server delivers change
+     *               notifications (see {@see
+     *               \Alcedo\Rml\McpServer\Procedures\SubscriptionsProcedure::capabilitiesOf()}).
      */
     public function capabilities(): array
     {
@@ -583,8 +581,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * allowance into $meta so a successful result can surface it, under the
      * `com.alcedo-rml/rateLimit` key — not reserved by the MCP spec itself (unlike
      * `io.modelcontextprotocol/...` keys), but reserved by this package for its own
-     * extensions (the same convention {@see \Alcedo\Rml\McpServer\Result\SubscriptionsListenResult}
-     * uses, and see {@see \Alcedo\Rml\McpServer\Model\ReservedMetaNamespace}) rather
+     * extensions (see {@see \Alcedo\Rml\McpServer\Model\ReservedMetaNamespace}) rather
      * than a bare `rateLimit`. A {@see ProvideMeta} tool cannot forge that key on the
      * normal response path: this call merges it into $meta before {@see
      * self::postToolExecution()} ever runs, and that method strips the whole

@@ -6,8 +6,7 @@ namespace Alcedo\Rml\McpServer\Model;
  * Merges a tool's, prompt's, or resources container's own contributed `_meta`
  * into a result's `_meta` bag, stripping the `com.alcedo-rml/` namespace this
  * package reserves for its own `_meta` extensions first (e.g.
- * `com.alcedo-rml/rateLimit`, {@see \Alcedo\Rml\McpServer\Result\SubscriptionsListenResult}'s
- * `com.alcedo-rml/pendingNotifications`), so none of them can forge an entry
+ * `com.alcedo-rml/rateLimit`), so none of them can forge an entry
  * under a key this package itself owns the meaning of.
  *
  * Shared by every procedure that merges a {@see \Alcedo\Rml\McpServer\Contract\ProvideMeta}-style
