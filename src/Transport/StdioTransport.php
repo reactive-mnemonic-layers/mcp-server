@@ -7,11 +7,14 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Contract\StreamingTransport;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
+use Alcedo\Rml\McpServer\Model\Notification;
+use Alcedo\Rml\McpServer\Subscription\Subscription;
 use Psr\Log\LogLevel;
 
 /**
@@ -30,9 +33,18 @@ use Psr\Log\LogLevel;
  * mode a real subprocess's STDIN is ever opened in): {@see self::read()}
  * treats `fgets()` returning `false` as end-of-file. A non-blocking stream,
  * where `false` can also mean "no data available yet", is not supported.
+ *
+ * While subscriptions are open, {@see self::read()} sends their notifications until the
+ * next message arrives. It needs stream_select() to notice that; where the input does not
+ * support it (pipes on Windows), notifications are only sent when a message arrives.
  */
-class StdioTransport extends BaseTransport
+class StdioTransport extends BaseTransport implements StreamingTransport
 {
+    /**
+     * @var Subscription[] The open subscriptions. They all share the one output stream.
+     */
+    private array $subscriptions = [];
+
     /**
      * Ensures the input is a readable stream resource.
      *
@@ -114,7 +126,12 @@ class StdioTransport extends BaseTransport
      */
     private function readNonBlankLine(): string
     {
-        while (($line = fgets($this->input)) !== false) {
+        while (true) {
+            $this->sendNotificationsUntilInput();
+            $line = fgets($this->input);
+            if ($line === false) {
+                break;
+            }
             $line = trim($line);
             if ($line !== '') {
                 return $line;
@@ -122,8 +139,157 @@ class StdioTransport extends BaseTransport
         }
 
         $this->log('Input stream reached end-of-file', LogLevel::DEBUG);
+        $this->endSubscriptions();
 
         throw new EndOfInputException('Input stream reached end-of-file');
+    }
+
+    /**
+     * Opens a subscription: sends its acknowledgment now, and its notifications while
+     * waiting for input.
+     *
+     * @param Subscription $subscription The subscription, already opened.
+     *
+     * @return void
+     *
+     * @throws OutputWriteFailedException If the output stream fails.
+     */
+    public function stream(Subscription $subscription): void
+    {
+        // A client must not reuse the id of an open request. If it does, the messages of
+        // the two could not be told apart, so only the new one goes on.
+        $this->cancel($subscription->id());
+
+        $this->subscriptions[] = $subscription;
+        $this->sendMessages($subscription);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function cancel(int|string $requestId): void
+    {
+        foreach ($this->subscriptions as $key => $subscription) {
+            if ($subscription->id() === $requestId) {
+                $subscription->cancel();
+                unset($this->subscriptions[$key]);
+                $this->log('Subscription cancelled by the client');
+            }
+        }
+    }
+
+    /**
+     * Sends the notifications of the open subscriptions as they come, until there is input
+     * to read. Returns at once if there are no subscriptions.
+     *
+     * @return void
+     *
+     * @throws OutputWriteFailedException If the output stream fails.
+     */
+    private function sendNotificationsUntilInput(): void
+    {
+        do {
+            $waitMs = null;
+            foreach ($this->subscriptions as $key => $subscription) {
+                $this->sendMessages($subscription);
+                if ($subscription->hasEnded()) {
+                    unset($this->subscriptions[$key]);
+                } else {
+                    $waitMs = min($waitMs ?? PHP_INT_MAX, $subscription->pollIntervalMs);
+                }
+            }
+        } while ($waitMs !== null && !$this->hasInput($waitMs));
+    }
+
+    /**
+     * Waits for input. Input that cannot be waited for counts as present, so that the
+     * caller goes on to read it, which waits as well.
+     *
+     * @param int $waitMs How long to wait at most.
+     *
+     * @return bool Whether there is something to read, which includes the end of the input.
+     */
+    private function hasInput(int $waitMs): bool
+    {
+        $read = [$this->input];
+        $none = null;
+        try {
+            // Suppressed: it warns about a stream that cannot be waited for, and about a signal.
+            $ready = @stream_select($read, $none, $none, intdiv($waitMs, 1000), $waitMs % 1000 * 1000);
+            if ($ready === false) {
+                // A signal ended the wait: look again, so that this is not taken for input.
+                $read = [$this->input];
+                $ready = @stream_select($read, $none, $none, 0, 0);
+            }
+
+            return $ready !== 0;
+        } catch (\ValueError) {
+            return true;
+        }
+    }
+
+    /**
+     * Sends what a subscription has to send now. If the server ended it, the closing
+     * response is followed by "notifications/cancelled", which on stdio stands for closing
+     * the stream.
+     *
+     * @param Subscription $subscription The subscription to send the messages of.
+     *
+     * @return void
+     *
+     * @throws OutputWriteFailedException If the output stream fails.
+     */
+    private function sendMessages(Subscription $subscription): void
+    {
+        foreach ($subscription->next() as $message) {
+            $this->sendMessage($message, $subscription->id());
+        }
+    }
+
+    /**
+     * Sends one message of a subscription (see {@see self::sendMessages()}).
+     *
+     * @param Notification|Response $message The message to send.
+     * @param int|string $subscriptionId The subscription it belongs to.
+     *
+     * @return void
+     *
+     * @throws OutputWriteFailedException If the output stream fails.
+     */
+    private function sendMessage(Notification|Response $message, int|string $subscriptionId): void
+    {
+        if ($message instanceof Response) {
+            $this->write($message);
+            $message = Notification::cancelled($subscriptionId)->withSubscriptionId($subscriptionId);
+        }
+
+        $encoded = $this->encodeNotification($message, JSON_UNESCAPED_SLASHES);
+        if ($encoded !== null) {
+            $this->writeLine($encoded);
+        }
+    }
+
+    /**
+     * Ends every open subscription because the server is about to stop. The client closed
+     * the input, and may be gone already, so failing to tell it is not an error.
+     *
+     * @return void
+     */
+    private function endSubscriptions(): void
+    {
+        $subscriptions = $this->subscriptions;
+        $this->subscriptions = [];
+        foreach ($subscriptions as $subscription) {
+            $response = $subscription->end();
+            if ($response === null) {
+                continue;
+            }
+            try {
+                $this->sendMessage($response, $subscription->id());
+            } catch (OutputWriteFailedException) {
+                // Logged by writeLine(). The others still have to be ended.
+            }
+        }
     }
 
     /**
@@ -140,20 +306,33 @@ class StdioTransport extends BaseTransport
      */
     public function write(Response|BatchResponse $response): int
     {
-        if (!is_resource($this->output)) {
-            $message = 'Output stream is invalid';
-            $this->log($message, LogLevel::ERROR, []);
+        return $this->writeLine($this->encodeResponse($response, JSON_UNESCAPED_SLASHES));
+    }
 
-            throw new OutputWriteFailedException($message);
+    /**
+     * Writes one message, followed by a newline, to the output stream.
+     *
+     * @param string $message The encoded message.
+     *
+     * @return int Bytes, written to output
+     *
+     * @throws OutputWriteFailedException When the output stream is invalid, or the write fails.
+     */
+    private function writeLine(string $message): int
+    {
+        if (!is_resource($this->output)) {
+            $error = 'Output stream is invalid';
+            $this->log($error, LogLevel::ERROR, []);
+
+            throw new OutputWriteFailedException($error);
         }
 
-        $encoded = $this->encodeResponse($response, JSON_UNESCAPED_SLASHES);
-        $bytes = fwrite($this->output, $encoded . "\n");
+        $bytes = fwrite($this->output, $message . "\n");
         if ($bytes === false) {
-            $message = 'Cannot write to output stream';
-            $this->log($message, LogLevel::ERROR, []);
+            $error = 'Cannot write to output stream';
+            $this->log($error, LogLevel::ERROR, []);
 
-            throw new OutputWriteFailedException($message);
+            throw new OutputWriteFailedException($error);
         }
 
         $this->log(sprintf('Successfully write %d bytes', $bytes));

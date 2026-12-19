@@ -51,8 +51,27 @@ final readonly class SubscriptionFilter implements \JsonSerializable
             ($data['toolsListChanged'] ?? false) === true,
             ($data['promptsListChanged'] ?? false) === true,
             ($data['resourcesListChanged'] ?? false) === true,
-            $uris
+            array_values($uris)
         );
+    }
+
+    /**
+     * @param Notification $notification The notification to check.
+     *
+     * @return bool Whether this filter opts in to the notification. False for any type
+     *              that cannot be subscribed to.
+     */
+    public function matches(Notification $notification): bool
+    {
+        $uri = $notification->params['uri'] ?? null;
+
+        return match ($notification->method()) {
+            'notifications/tools/list_changed' => $this->toolsListChanged,
+            'notifications/prompts/list_changed' => $this->promptsListChanged,
+            'notifications/resources/list_changed' => $this->resourcesListChanged,
+            'notifications/resources/updated' => is_string($uri) && $this->subscribesToResource($uri),
+            default => false,
+        };
     }
 
     /**
@@ -66,9 +85,10 @@ final readonly class SubscriptionFilter implements \JsonSerializable
     /**
      * Serializes the filter into its MCP wire representation, omitting unset optional fields.
      *
-     * @return array
+     * @return array|\stdClass An object when empty, since an empty array would be encoded as
+     *                         `[]` and the specification requires an object.
      */
-    public function jsonSerialize(): array
+    public function jsonSerialize(): array|\stdClass
     {
         $return = [];
         if ($this->toolsListChanged) {
@@ -84,6 +104,6 @@ final readonly class SubscriptionFilter implements \JsonSerializable
             $return['resourceSubscriptions'] = $this->resourceSubscriptions;
         }
 
-        return $return;
+        return $return === [] ? new \stdClass() : $return;
     }
 }

@@ -59,10 +59,13 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
      * given server. A no-op when already initialized for the same server.
      *
      * @param Server $server The server the procedures are being registered for.
+     * @param bool $streaming Whether the transport can carry subscriptions. If not,
+     *                        "subscriptions/listen" is not registered and no change
+     *                        notifications are advertised.
      *
      * @return void
      */
-    public function init(Server $server): void
+    public function init(Server $server, bool $streaming = true): void
     {
         // Also for a server already initialized: a long-running worker may build an equal
         // Server object for every request, and each is checked for the versions it supports.
@@ -72,11 +75,12 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
             $this->assertServerIsSame($server);
         } catch (\InvalidArgumentException) {
             $this->setServer($server);
+            $subscriptions = $streaming ? $this->subscriptionsProcedure : null;
             $this->loadProcedureMap($this->serverProcedure);
-            $this->loadProcedureMap($this->toolsProcedure);
-            $this->loadProcedureMap($this->promptsProcedure);
-            $this->loadProcedureMap($this->resourceProcedure);
-            $this->loadProcedureMap($this->subscriptionsProcedure);
+            $this->loadProcedureMap($this->toolsProcedure, $subscriptions);
+            $this->loadProcedureMap($this->promptsProcedure, $subscriptions);
+            $this->loadProcedureMap($this->resourceProcedure, $subscriptions);
+            $this->loadProcedureMap($subscriptions);
             $this->loadProcedureMap($this->completionProcedure);
         }
     }
@@ -88,12 +92,14 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
      * resources) can still be built.
      *
      * @param McpProcedure|null $procedure The procedure group to load, or null to skip.
+     * @param SubscriptionsProcedure|null $subscriptions Adds the capability flags of the
+     *                                                   changes clients can subscribe to.
      *
      * @return void
      *
      * @throws \RuntimeException If no server has been set yet.
      */
-    private function loadProcedureMap(?McpProcedure $procedure): void
+    private function loadProcedureMap(?McpProcedure $procedure, ?SubscriptionsProcedure $subscriptions = null): void
     {
         if ($procedure === null) {
             return;
@@ -108,7 +114,9 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
         }
 
         if ($procedure instanceof McpPrimitive) {
-            $this->server->addCapability($procedure->name(), (object) $procedure->capabilities());
+            $this->server->addCapability($procedure->name(), (object) (
+                $procedure->capabilities() + ($subscriptions?->capabilitiesOf($procedure->name()) ?? [])
+            ));
         }
 
         foreach ($procedure->getProceduresMap($this->getServer()) as $name => $procedure) {

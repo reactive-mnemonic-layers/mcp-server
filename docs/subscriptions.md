@@ -1,42 +1,31 @@
 # Subscriptions & notifications
 
 MCP servers tell clients about changes, such as a changed tool list or an updated
-resource, through **notifications**. The library splits this into two parts:
+resource, through **notifications**. A client asks for them with `subscriptions/listen`,
+which opens a stream that stays open. The library splits the work into two parts:
 
-- **Recording** a change: your code calls `NotificationEmitter::emit()` when something changes.
-- **Delivering** it: the client calls `subscriptions/listen`, and the library returns the
-  notifications recorded so far that match the client's filter.
+- **Emitting** a change: your code calls `NotificationEmitter::emit()` when something changes.
+- **Delivering** it: every open subscription that asked for this change sends it to its client.
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant App as Your code (e.g. admin action)
+    participant App as Your code (e.g. a tool)
     participant E as NotificationEmitter
+    participant S as Subscription
     participant C as MCP client
-    participant S as SubscriptionsProcedure
 
+    C->>S: subscriptions/listen (id 8) {toolsListChanged: true}
+    S->>E: subscribe(filter)
+    S-->>C: notifications/subscriptions/acknowledged
     App->>E: emit(Notification::toolsListChanged())
-    App->>E: emit(Notification::resourceUpdated("file:///a.md"))
-    C->>S: subscriptions/listen {notifications: {toolsListChanged: true}}
-    S->>E: drain(filter)
-    E-->>S: [tools/list_changed]
-    S-->>C: result: subscriptionId + acknowledged + pending notifications
-    Note over E: resources/updated stays queued (the client did not subscribe to it)
+    S->>E: drain()
+    S-->>C: notifications/tools/list_changed
+    App->>E: emit(Notification::promptsListChanged())
+    Note over E: Dropped: no subscription asked for it
+    Note over S,C: Open until the client cancels or the server ends it
+    S-->>C: response to request 8
 ```
-
-## Polling, not push
-
-The `2026-07-28` specification describes `subscriptions/listen` as a long-lived stream.
-**This library's transports have no persistent streams.** Each `subscriptions/listen`
-call:
-
-1. acknowledges the filter (`notifications/subscriptions/acknowledged`),
-2. **drains** the matching notifications from the emitter, which removes them, and
-3. answers right away, with the notifications in the result's `_meta`.
-
-A client that wants updates calls `subscriptions/listen` again from time to time. For the
-same reason, the `tools`, `prompts` and `resources` capabilities do not advertise
-`listChanged`.
 
 ## Wiring
 
@@ -62,7 +51,25 @@ $emitter->emit(Notification::resourcesListChanged());
 $emitter->emit(Notification::resourceUpdated('file:///README.md'));
 ```
 
-## The request and the result
+`SubscriptionsProcedure` has these options:
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `$supported` | all four | The notifications your code emits, by their names in the [filter](#the-filter) |
+| `$pollIntervalMs` | `500` | How often an open subscription asks the emitter for new notifications |
+| `$maxDurationMs` | `null` (never) | After how long the server ends a subscription. The client can subscribe again |
+| `$logger` | `null` | Records failures of the emitter |
+
+**Leave out of `$supported` what you never emit.** The server advertises the rest to
+clients, as `listChanged` on `tools`, `prompts` and `resources`, and `subscribe` on
+`resources`. A client that relies on it stops asking for changes itself.
+
+```php
+// Only the tool list ever changes:
+new SubscriptionsProcedure($emitter, ['toolsListChanged']);
+```
+
+## The messages
 
 ```json
 {"jsonrpc":"2.0","id":8,"method":"subscriptions/listen","params":{
@@ -73,20 +80,39 @@ $emitter->emit(Notification::resourceUpdated('file:///README.md'));
   "_meta":{ ... }}}
 ```
 
+The first message on the stream is the acknowledgment. Its `notifications` are those the
+server agreed to send: what it does not advertise is left out.
+
 ```json
-{"jsonrpc":"2.0","id":8,"result":{
-  "resultType":"complete",
-  "_meta":{
-    "io.modelcontextprotocol/subscriptionId":1,
-    "com.alcedo-rml/pendingNotifications":[
-      {"jsonrpc":"2.0","method":"notifications/subscriptions/acknowledged",
-       "params":{"notifications":{"toolsListChanged":true,"resourceSubscriptions":["file:///README.md"]}}},
-      {"jsonrpc":"2.0","method":"notifications/tools/list_changed"},
-      {"jsonrpc":"2.0","method":"notifications/resources/updated","params":{"uri":"file:///README.md"}}
-    ]}}}
+{"jsonrpc":"2.0","method":"notifications/subscriptions/acknowledged","params":{
+  "_meta":{"io.modelcontextprotocol/subscriptionId":8},
+  "notifications":{"toolsListChanged":true,"resourceSubscriptions":["file:///README.md"]}}}
 ```
 
-The filter (`Model\SubscriptionFilter`) has these fields:
+Notifications follow as they are emitted. Every message carries the subscription's id, which
+is the `id` of the `subscriptions/listen` request:
+
+```json
+{"jsonrpc":"2.0","method":"notifications/resources/updated","params":{
+  "_meta":{"io.modelcontextprotocol/subscriptionId":8},"uri":"file:///README.md"}}
+```
+
+When the **server** ends the subscription, it sends the response to the request as the last
+message:
+
+```json
+{"jsonrpc":"2.0","id":8,"result":{"resultType":"complete","_meta":{
+  "io.modelcontextprotocol/serverInfo":{"name":"weather","version":"1.0.0"},
+  "io.modelcontextprotocol/subscriptionId":8}}}
+```
+
+That happens after `$maxDurationMs`, when the emitter fails, and on stdio when the client
+closes the server's input. Changes from before a subscription are not sent: a client learns
+the current state from `tools/list` and the other methods.
+
+### The filter
+
+The filter (`Model\SubscriptionFilter`) is required and has these fields, all optional:
 
 | Field | Matches |
 |-------|---------|
@@ -97,60 +123,125 @@ The filter (`Model\SubscriptionFilter`) has these fields:
 
 A boolean flag matches only when it is exactly `true`.
 
+## Over stdio
+
+`serve()` sends notifications while it waits for the next message, so a client can call
+tools while its subscriptions are open. Several subscriptions can be open at once.
+
+- The client ends one with `notifications/cancelled` and the request's `id`. Nothing more
+  is sent for it.
+- When the server ends one, the response is followed by `notifications/cancelled`, as the
+  specification requires on stdio.
+- While a tool runs, nothing else is sent. Its notifications follow its response.
+
+> On Windows, PHP cannot wait for input on a pipe for a limited time. There, notifications
+> are only sent when the next message arrives.
+
+## Over HTTP
+
+The response is a stream of Server-Sent Events (`Content-Type: text/event-stream`). A client
+whose `Accept` header does not allow that gets `406`. The client ends the subscription by
+closing the connection.
+
+`handle()` returns at once. The events are produced while you **read the body** of
+`$transport->getOutput()`, so your code must pass on each piece as it reads it:
+
+```php
+$body = $transport->getOutput()->getBody();
+set_time_limit(0);
+while (ob_get_level() > 0) {
+    ob_end_flush();          // an output buffer would hold the events back
+}
+while (!$body->eof()) {
+    echo $body->read(8192);  // waits until there is something to send
+    flush();
+}
+```
+
+Code that reads the whole body first, such as `echo $body`, never sends anything. In a
+framework, use its streamed response. For example, pass `true` as the second argument of
+`createResponse()` in Symfony's `HttpFoundationFactory`.
+
+In quiet periods the stream carries a comment every 15 seconds, the `$keepAliveMs` argument
+of `HttpTransport`. It keeps proxies from closing the connection, and it is how PHP notices
+that the client is gone.
+
+**Every open subscription occupies a PHP worker.** With PHP-FPM, make sure that
+`pm.max_children` leaves enough workers for other requests, and that
+`request_terminate_timeout` does not cut subscriptions off. `$maxDurationMs` limits how long
+one client can hold a worker. If clients open sessions, call `session_write_close()` first.
+
+If you do not want this, pass no `SubscriptionsProcedure` to `McpProtocol`. The server then
+does not advertise change notifications, and the method gives `-32601`.
+
 ## Writing your own emitter
 
-`InMemoryNotificationEmitter` keeps its queue in memory. That only works when the code
-that emits and the `subscriptions/listen` call run in the **same PHP process**, for
-example a long-running stdio server. Under PHP-FPM, where every HTTP request is a new
-process, implement `Contract\NotificationEmitter` on top of shared storage:
+`InMemoryNotificationEmitter` only works when the code that emits runs in the **same PHP
+process** as the subscription, as in a stdio server. Under PHP-FPM, every request has its own
+process, so a tool call never reaches the stream of another request. Implement
+`Contract\NotificationEmitter` on top of shared storage instead, for example a database
+table:
 
 ```php
 use Alcedo\Rml\McpServer\Contract\NotificationEmitter;
+use Alcedo\Rml\McpServer\Contract\NotificationQueue;
 use Alcedo\Rml\McpServer\Model\Notification;
 use Alcedo\Rml\McpServer\Model\SubscriptionFilter;
 
-final class RedisNotificationEmitter implements NotificationEmitter
+// CREATE TABLE mcp_notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, method TEXT, params TEXT)
+final class PdoNotificationEmitter implements NotificationEmitter
 {
-    public function __construct(private readonly \Redis $redis, private readonly string $key = 'mcp:notifications') {}
+    public function __construct(private readonly \PDO $pdo) {}
 
     public function emit(Notification $notification): void
     {
-        $this->redis->rPush($this->key, json_encode([$notification->method, $notification->params]));
+        $this->pdo->prepare('INSERT INTO mcp_notifications (method, params) VALUES (?, ?)')
+            ->execute([$notification->method(), json_encode($notification->params)]);
     }
 
-    public function drain(SubscriptionFilter $filter): array
+    public function subscribe(SubscriptionFilter $filter): NotificationQueue
     {
+        $last = (int) $this->pdo->query('SELECT MAX(id) FROM mcp_notifications')->fetchColumn();
+
+        return new PdoNotificationQueue($this->pdo, $filter, $last);
+    }
+}
+
+final class PdoNotificationQueue implements NotificationQueue
+{
+    public function __construct(
+        private readonly \PDO $pdo,
+        private readonly SubscriptionFilter $filter,
+        private int $last,
+    ) {}
+
+    public function drain(): array
+    {
+        $rows = $this->pdo->prepare('SELECT id, method, params FROM mcp_notifications WHERE id > ? ORDER BY id');
+        $rows->execute([$this->last]);
+
         $matching = [];
-        $keep = [];
-        foreach ($this->redis->lRange($this->key, 0, -1) as $raw) {
-            [$method, $params] = json_decode($raw, true);
-            $n = new Notification($method, $params);
-            $this->matches($n, $filter) ? $matching[] = $n : $keep[] = $raw;
+        foreach ($rows->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+            $this->last = (int) $row['id'];
+            $notification = new Notification($row['method'], json_decode($row['params'], true));
+            if ($this->filter->matches($notification)) {
+                $matching[] = $notification;
+            }
         }
-        // Not atomic: use a Lua script or MULTI for production.
-        $this->redis->del($this->key);
-        $keep && $this->redis->rPush($this->key, ...$keep);
 
         return $matching;
     }
 
-    private function matches(Notification $n, SubscriptionFilter $f): bool
-    {
-        return match ($n->method()) {
-            'notifications/tools/list_changed'     => $f->toolsListChanged,
-            'notifications/prompts/list_changed'   => $f->promptsListChanged,
-            'notifications/resources/list_changed' => $f->resourcesListChanged,
-            'notifications/resources/updated'      => $f->subscribesToResource((string) ($n->params['uri'] ?? '')),
-            default => false,
-        };
-    }
+    public function close(): void {}
 }
 ```
 
-> `drain()` **removes** what it returns, so one queue is shared by all clients: the first
-> client that listens receives each notification. If several clients each need every
-> notification, keep one queue per subscriber, for example keyed by a client id that you
-> read from the request's `_meta` or from your authentication layer.
+- Each subscription needs its **own queue**: every client must receive every notification it
+  asked for. Here that is the last id each one has read.
+- `drain()` must not block. It is called every `$pollIntervalMs`.
+- Delete old rows from time to time, but keep them longer than the poll interval.
+- Emit **after** the change is committed, outside its transaction. Otherwise clients may
+  read the old state, and rows that become visible out of order can be missed.
 
-The subscription id in the result counts up from `1` in each `SubscriptionsProcedure`
-instance. It restarts with every new process.
+If `drain()` throws, the exception is logged and the subscription ends, so that the client
+can subscribe again.

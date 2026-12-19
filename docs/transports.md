@@ -8,6 +8,7 @@ responses. The library ships two transports and lets you write your own.
 | Channel | stdin / stdout streams | A PSR-7 request and response |
 | Lifetime | Many messages; use `McpServer::serve()` | One message; use `McpServer::handle()` |
 | Framing | One JSON message per line (`\n`) | One JSON message per POST body |
+| [Subscriptions](subscriptions.md) | Notifications are sent between the responses | The response is a stream of Server-Sent Events |
 | Batches | Rejected | Rejected |
 | Extra validation | Readable input stream | Origin, method, Content-Type, Accept, MCP headers |
 
@@ -36,12 +37,12 @@ $mcp->withTransport(new StdioTransport(STDIN, STDOUT, $logger))->serve($server);
 - A response that cannot be encoded as JSON is replaced by `-32603 Internal error`.
 - End of input (the client closed stdin) throws `EndOfInputException` inside the
   transport. `serve()` catches it and returns normally, which is the clean way to shut
-  down.
+  down. Open subscriptions are ended first.
 - A failure to **write** (`OutputWriteFailedException`) is *not* caught. It ends the loop,
   because every later write would fail as well.
 - Notifications (messages without an `id`) never get a response, not even when they are
-  invalid. `notifications/cancelled` is accepted and ignored, because requests run one at a
-  time.
+  invalid. `notifications/cancelled` ends an open [subscription](subscriptions.md#over-stdio).
+  For any other request it is ignored, because requests run one at a time.
 
 > Never write logs or debug output to stdout. Use stderr or a file.
 
@@ -62,7 +63,7 @@ follow `php.ini`. To cover them too, start the server with
 ```php
 use Alcedo\Rml\McpServer\Transport\HttpTransport;
 
-$transport = new HttpTransport($psrRequest, $psrResponse, $logger /*, $validators */);
+$transport = new HttpTransport($psrRequest, $psrResponse, $logger /*, $validators, $keepAliveMs */);
 $rpcResponse = $mcp->withTransport($transport)->handle($server);
 $psrResponse = $transport->getOutput();     // always read the response back from the transport
 ```
@@ -196,8 +197,9 @@ HTTP/1.1 400 Bad Request
 {"jsonrpc":"2.0","id":1,"error":{"code":-32020,"message":"Header mismatch: Mcp-Method header value \"tools/list\" does not match body value \"prompts/get\".","data":{"header":"Mcp-Method","headerValue":"tools/list","bodyValue":"prompts/get"}}}
 ```
 
-> Server-to-client streaming (SSE) is not implemented. Every response is a single JSON
-> body. See [Subscriptions](subscriptions.md) for how notifications are delivered.
+> Only `subscriptions/listen` is answered with an event stream (SSE). Every other response is
+> a single JSON body. See [Subscriptions](subscriptions.md#over-http) for how to emit the
+> stream from your code.
 
 ## Writing a custom transport
 
@@ -215,6 +217,22 @@ interface Transport
     public function write(Response|BatchResponse $response): int;                  // 5. send (skipped for notifications)
 }
 ```
+
+To support subscriptions, implement `Contract\StreamingTransport` as well. It adds two
+methods. Without it, the server does not advertise change notifications, and
+`subscriptions/listen` gives `-32601`.
+
+```php
+interface StreamingTransport extends Transport
+{
+    public function stream(Subscription $subscription): void; // send its messages; must not block
+    public function cancel(int|string $requestId): void;      // the client ended it
+}
+```
+
+Call `$subscription->next()` every `$subscription->pollIntervalMs` and send what it returns, until
+`$subscription->hasEnded()`. Call `$subscription->cancel()` when the client is gone, and
+`$subscription->end()` when your server stops. It returns the last message to send.
 
 Contract for the exceptions:
 

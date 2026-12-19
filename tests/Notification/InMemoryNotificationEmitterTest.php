@@ -9,93 +9,58 @@ use PHPUnit\Framework\TestCase;
 
 class InMemoryNotificationEmitterTest extends TestCase
 {
-    public function testDrainReturnsNothingWhenNoneWasEmitted(): void
+    public function testAQueueReceivesOnlyWhatItsFilterMatchesAndOnlyOnce(): void
     {
         $emitter = new InMemoryNotificationEmitter();
+        $queue = $emitter->subscribe(new SubscriptionFilter(toolsListChanged: true));
+        $tools = Notification::toolsListChanged();
 
-        self::assertSame([], $emitter->drain(new SubscriptionFilter(toolsListChanged: true)));
+        $emitter->emit($tools);
+        $emitter->emit(Notification::promptsListChanged());
+
+        self::assertSame([$tools], $queue->drain());
+        self::assertSame([], $queue->drain());
     }
 
-    public function testDrainReturnsAnEmittedNotificationMatchingTheFilter(): void
+    public function testEveryQueueReceivesTheNotification(): void
     {
         $emitter = new InMemoryNotificationEmitter();
-        $notification = Notification::toolsListChanged();
-        $emitter->emit($notification);
+        $first = $emitter->subscribe(new SubscriptionFilter(toolsListChanged: true));
+        $second = $emitter->subscribe(new SubscriptionFilter(toolsListChanged: true));
+        $tools = Notification::toolsListChanged();
 
-        $drained = $emitter->drain(new SubscriptionFilter(toolsListChanged: true));
+        $emitter->emit($tools);
 
-        self::assertSame([$notification], $drained);
+        self::assertSame([$tools], $first->drain());
+        self::assertSame([$tools], $second->drain());
     }
 
-    public function testDrainOmitsANotificationNotMatchingTheFilter(): void
+    public function testNotificationsFromBeforeTheSubscriptionAreNotDelivered(): void
     {
         $emitter = new InMemoryNotificationEmitter();
         $emitter->emit(Notification::toolsListChanged());
 
-        self::assertSame([], $emitter->drain(new SubscriptionFilter(promptsListChanged: true)));
+        self::assertSame([], $emitter->subscribe(new SubscriptionFilter(toolsListChanged: true))->drain());
     }
 
-    public function testDrainRemovesMatchedNotificationsSoTheyAreNotReturnedTwice(): void
+    public function testAClosedQueueReceivesNothing(): void
     {
         $emitter = new InMemoryNotificationEmitter();
+        $queue = $emitter->subscribe(new SubscriptionFilter(toolsListChanged: true));
         $emitter->emit(Notification::toolsListChanged());
-        $filter = new SubscriptionFilter(toolsListChanged: true);
 
-        $emitter->drain($filter);
-        $second = $emitter->drain($filter);
+        $queue->close();
+        $emitter->emit(Notification::toolsListChanged());
 
-        self::assertSame([], $second);
+        self::assertSame([], $queue->drain());
     }
 
-    public function testDrainKeepsNonMatchingNotificationsPendingForALaterDrain(): void
+    public function testAnAbandonedQueueIsReleased(): void
     {
         $emitter = new InMemoryNotificationEmitter();
-        $toolsNotification = Notification::toolsListChanged();
-        $promptsNotification = Notification::promptsListChanged();
-        $emitter->emit($toolsNotification);
-        $emitter->emit($promptsNotification);
+        $queue = \WeakReference::create($emitter->subscribe(new SubscriptionFilter(toolsListChanged: true)));
 
-        $toolsOnly = $emitter->drain(new SubscriptionFilter(toolsListChanged: true));
-        $promptsOnly = $emitter->drain(new SubscriptionFilter(promptsListChanged: true));
-
-        self::assertSame([$toolsNotification], $toolsOnly);
-        self::assertSame([$promptsNotification], $promptsOnly);
-    }
-
-    public function testDrainMatchesResourcesListChanged(): void
-    {
-        $emitter = new InMemoryNotificationEmitter();
-        $notification = Notification::resourcesListChanged();
-        $emitter->emit($notification);
-
-        $matching = $emitter->drain(new SubscriptionFilter(resourcesListChanged: true));
-
-        self::assertSame([$notification], $matching);
-    }
-
-    public function testDrainMatchesResourceUpdatedByUri(): void
-    {
-        $emitter = new InMemoryNotificationEmitter();
-        $notification = Notification::resourceUpdated('file:///notes.txt');
-        $emitter->emit($notification);
-
-        $matching = $emitter->drain(new SubscriptionFilter(resourceSubscriptions: ['file:///notes.txt']));
-        $nonMatching = $emitter->drain(new SubscriptionFilter(resourceSubscriptions: ['file:///other.txt']));
-
-        self::assertSame([$notification], $matching);
-        self::assertSame([], $nonMatching);
-    }
-
-    public function testDrainIgnoresAnUnknownNotificationMethod(): void
-    {
-        $emitter = new InMemoryNotificationEmitter();
-        $emitter->emit(new Notification('notifications/subscriptions/acknowledged'));
-
-        self::assertSame([], $emitter->drain(new SubscriptionFilter(
-            toolsListChanged: true,
-            promptsListChanged: true,
-            resourcesListChanged: true,
-            resourceSubscriptions: ['file:///notes.txt']
-        )));
+        self::assertNull($queue->get());
+        $emitter->emit(Notification::toolsListChanged());
     }
 }

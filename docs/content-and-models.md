@@ -192,7 +192,7 @@ is sent exactly as built.
 | Prefix | Owner | Examples |
 |--------|-------|----------|
 | `io.modelcontextprotocol/` | The MCP specification | `protocolVersion`, `clientCapabilities`, `clientInfo`, `serverInfo`, `subscriptionId` |
-| `com.alcedo-rml/` | **This library** (`Model\ReservedMetaNamespace::PREFIX`) | `rateLimit`, `pendingNotifications` |
+| `com.alcedo-rml/` | **This library** (`Model\ReservedMetaNamespace::PREFIX`) | `rateLimit` |
 | anything else, e.g. `com.example/` | You | – |
 
 `_meta` in a result is put together in this order:

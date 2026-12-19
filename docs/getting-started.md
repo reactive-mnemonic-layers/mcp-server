@@ -262,13 +262,25 @@ foreach ($response->getHeaders() as $name => $values) {
     }
 }
 if (!$rpcResponse->isNotification()) {
-    echo $response->getBody();
+    $body = $response->getBody();
+    if ($body->isSeekable()) {
+        $body->rewind();
+    }
+    set_time_limit(0);                  // a subscription stays open: send each piece at once
+    while (ob_get_level() > 0) {
+        ob_end_flush();
+    }
+    while (!$body->eof()) {
+        echo $body->read(8192);
+        flush();
+    }
 }
 ```
 
 [`examples/http.php`](../examples/http.php) is a complete version of this bootstrap. In a
 framework (Symfony, Laravel, Slim and so on), take the PSR-7 request from the framework
-and return `$transport->getOutput()` from your controller.
+and return `$transport->getOutput()` from your controller. If you offer
+[subscriptions](subscriptions.md#over-http), return it as a streamed response.
 
 See [Transports](transports.md) for the headers the HTTP transport requires and the
 HTTP status codes it returns.

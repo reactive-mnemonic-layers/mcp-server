@@ -74,4 +74,17 @@ class NotificationTest extends TestCase
             'params' => ['notifications' => ['toolsListChanged' => true]],
         ], json_decode(json_encode($notification), true));
     }
+
+    public function testWithSubscriptionIdKeepsOtherParamsAndMeta(): void
+    {
+        $notification = new Notification('notifications/resources/updated', ['uri' => 'a', '_meta' => [
+            'x/y' => 1,
+            'io.modelcontextprotocol/subscriptionId' => 'forged',
+        ]]);
+
+        self::assertEquals(
+            ['uri' => 'a', '_meta' => ['x/y' => 1, 'io.modelcontextprotocol/subscriptionId' => 7]],
+            $notification->withSubscriptionId(7)->params
+        );
+    }
 }

@@ -11,6 +11,7 @@ use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\JsonRpc\Server as RpcServer;
+use Alcedo\Rml\McpServer\Contract\StreamingTransport;
 use Alcedo\Rml\McpServer\Contract\Transport;
 use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
@@ -18,6 +19,7 @@ use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Subscription\Subscription;
 
 /**
  * Entry point that wires a transport, the MCP procedures and the
@@ -93,9 +95,14 @@ class McpServer
      * (see {@see \Alcedo\Rml\McpServer\Transport\HttpTransport}) gets the
      * chance to do so — instead of propagating out of this method uncaught.
      *
+     * A "subscriptions/listen" request is not answered here: the subscription is handed to
+     * the transport, which keeps sending its messages (see {@see StreamingTransport}).
+     *
      * @param Server $server The server to handle the request for.
      *
-     * @return Response|BatchResponse The response produced by the JSON-RPC server.
+     * @return Response|BatchResponse The response produced by the JSON-RPC server. For a
+     *                                subscription, the one that will be sent if the server
+     *                                ends it.
      *
      * @throws \RuntimeException If no transport has been set.
      */
@@ -105,7 +112,7 @@ class McpServer
             throw new \RuntimeException('No server transport set');
         }
 
-        $this->mcpProtocol->init($server);
+        $this->mcpProtocol->init($server, $this->transport instanceof StreamingTransport);
         $rpcRequest = null;
         try {
             $this->transport->validateInput();
@@ -121,7 +128,13 @@ class McpServer
             return $this->writeErrorResponse($exception, $rpcRequest);
         }
 
+        $this->cancelSubscription($rpcRequest);
         $rpcResponse = $this->withAllowedErrorCodes($this->rpcServer->execute($rpcRequest));
+        $result = $rpcResponse instanceof Response ? $rpcResponse->result() : null;
+        if ($result instanceof Subscription) {
+            return $this->openSubscription($result, $rpcResponse, $rpcRequest);
+        }
+
         $this->transport->validatePostExecution($rpcResponse);
         if ($this->debug && $rpcResponse->isError()) {
             $rpcResponse->error()->useExceptionAsData();
@@ -196,6 +209,79 @@ class McpServer
                 );
             }
         }
+    }
+
+    /**
+     * Passes a client's "notifications/cancelled" on to the transport, which ends the
+     * subscription opened by that request, if there is one. Any other request has been
+     * answered by the time the next message is read, so there is nothing left to cancel.
+     *
+     * @param Request|BatchRequest $request The message about to be executed.
+     *
+     * @return void
+     */
+    private function cancelSubscription(Request|BatchRequest $request): void
+    {
+        if (!$this->transport instanceof StreamingTransport
+            || !$request instanceof Request
+            || !$request->isNotification()
+            || $request->method() !== 'notifications/cancelled'
+        ) {
+            return;
+        }
+
+        $requestId = $request->params()['requestId'] ?? null;
+        if (is_float($requestId) && floor($requestId) === $requestId) {
+            // Some clients write integers as 1.0; the transport reads request ids the same way.
+            $requestId = (int) $requestId;
+        }
+        // The specification has malformed cancellations ignored.
+        if (is_int($requestId) || is_string($requestId)) {
+            $this->transport->cancel($requestId);
+        }
+    }
+
+    /**
+     * Opens the subscription that "subscriptions/listen" set up, and hands it over to the
+     * transport. Its id is that of the request, which the procedure does not know.
+     *
+     * @param Subscription $subscription The subscription to open.
+     * @param Response $rpcResponse The response that carries it, which is never sent.
+     * @param Request|BatchRequest $rpcRequest The request being handled.
+     *
+     * @return Response
+     */
+    private function openSubscription(
+        Subscription $subscription,
+        Response $rpcResponse,
+        Request|BatchRequest $rpcRequest
+    ): Response {
+        $id = $rpcResponse->id();
+        if ($id === null) {
+            // Without an id there is nothing to identify the messages by.
+            $subscription->cancel();
+            $this->transport->validatePostExecution($rpcResponse);
+
+            return $rpcResponse;
+        }
+
+        if (!$this->transport instanceof StreamingTransport) {
+            // Only if the protocol was initialized with another transport before.
+            $subscription->cancel();
+
+            return $this->writeErrorResponse(ErrorException::fromErrorCode(ErrorCodes::METHOD_NOT_FOUND), $rpcRequest);
+        }
+
+        $subscription->open($id);
+        try {
+            $this->transport->stream($subscription);
+        } catch (ProcedureException $exception) {
+            $subscription->cancel();
+
+            return $this->writeErrorResponse($exception, $rpcRequest);
+        }
+
+        return $subscription->closingResponse();
     }
 
     /**

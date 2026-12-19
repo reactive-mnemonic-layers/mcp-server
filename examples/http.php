@@ -55,10 +55,17 @@ foreach ($response->getHeaders() as $name => $values) {
 }
 $body = $response->getBody();
 if (!$rpcResponse || !$rpcResponse->isNotification()) {
-    $lineLength = 256;
-    $body->seek(0);
-    while (!$body->eof()) {
-        echo $body->read($lineLength);
+    if ($body->isSeekable()) {
+        $body->rewind();
     }
-    echo PHP_EOL;
+    // The body of a "subscriptions/listen" response is an event stream, which stays open:
+    // send every piece at once, without collecting it in an output buffer first.
+    set_time_limit(0);
+    while (ob_get_level() > 0) {
+        ob_end_flush();
+    }
+    while (!$body->eof()) {
+        echo $body->read(8192);
+        flush();
+    }
 }

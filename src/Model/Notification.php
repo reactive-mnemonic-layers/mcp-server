@@ -70,6 +70,34 @@ final readonly class Notification implements \JsonSerializable
     }
 
     /**
+     * @param int|string $requestId The id of the "subscriptions/listen" request whose
+     *                              subscription the server has ended. A server must not
+     *                              send this notification for any other request.
+     *
+     * @return self A "notifications/cancelled" notification.
+     */
+    public static function cancelled(int|string $requestId): self
+    {
+        return new self('notifications/cancelled', ['requestId' => $requestId]);
+    }
+
+    /**
+     * Marks the notification as part of a subscription, as every message of one must be,
+     * so that the client can tell its subscriptions apart.
+     *
+     * @param int|string $subscriptionId The id of the "subscriptions/listen" request.
+     *
+     * @return self A copy that keeps any other `_meta` entries.
+     */
+    public function withSubscriptionId(int|string $subscriptionId): self
+    {
+        $meta = $this->params['_meta'] ?? [];
+        $meta = ['io.modelcontextprotocol/subscriptionId' => $subscriptionId] + (is_array($meta) ? $meta : []);
+
+        return new self($this->method, ['_meta' => $meta] + $this->params);
+    }
+
+    /**
      * @return string The notification's JSON-RPC method.
      */
     public function method(): string
