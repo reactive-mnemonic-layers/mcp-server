@@ -60,6 +60,7 @@ class JsonSchemaTest extends TestCase
             'multipleOf' => [['multipleOf' => 0.01], 19.99, 19.999],
             'multipleOf with an amount' => [['multipleOf' => 0.01], 100.1, 100.101],
             'multipleOf with a large amount' => [['multipleOf' => 0.01], 1234567.89, 1234567.895],
+            'multipleOf with a rounding error' => [['multipleOf' => 0.1], 0.1 + 0.2, 0.31],
             'multipleOf with exponents' => [['multipleOf' => 1.0e-7], 3.0e-7, 2.5e-7],
             'multipleOf with an integer' => [['multipleOf' => 3], 9007199254740993, 9007199254740992],
             'uniqueItems' => [['uniqueItems' => true], [1, '1', true], [1, 2, 1.0]],
@@ -110,6 +111,13 @@ class JsonSchemaTest extends TestCase
             'decimal limits' => [['maxItems' => 2.0], [1, 2], [1, 2, 3]],
             'boolean schemas' => [['properties' => ['a' => true, 'b' => false]], ['a' => 1], ['b' => 1]],
             'empty schemas' => [['properties' => ['a' => []], 'items' => [], 'minProperties' => 1], ['a' => 1], (object) []],
+            'reference with braces' => [
+                ['$id' => 'https://example.com/b', '$ref' => '#/$defs/{x}', '$defs' => ['{x}' => $integer]], 1, 'a',
+            ],
+            'reference inside a schema with an id' => [
+                ['$id' => 'https://example.com/a', '$ref' => '#/x/y', 'x' => ['y' => ['enum' => ['a']]]], 'a', 'b',
+            ],
+            'requirement in a branch' => [['if' => true, 'then' => ['required' => ['a']]], ['a' => 1], []],
             'numeric property names' => [
                 ['type' => 'object', 'properties' => [$string, $integer]],
                 ['a', 1],
@@ -381,7 +389,7 @@ class JsonSchemaTest extends TestCase
 
         return [
             'reference to itself' => [['$ref' => '#']],
-            'exponential' => [['$ref' => '#/$defs/d0', '$defs' => $definitions]],
+            'exponential' => [['properties' => ['v' => ['$ref' => '#/$defs/d0']], '$defs' => $definitions]],
         ];
     }
 
@@ -431,6 +439,91 @@ class JsonSchemaTest extends TestCase
         }
         // About 2 seconds, and several times that with Xdebug. Without a bound it takes minutes.
         self::assertLessThan(60, (hrtime(true) - $start) / 1e9);
+    }
+
+    public function testReferencesMayLeadIntoEachOther(): void
+    {
+        $schema = [
+            'components' => ['pet' => ['type' => 'object', 'properties' => ['status' => ['enum' => ['a', 'b']]]]],
+            'properties' => [
+                's' => ['$ref' => '#/components/pet/properties/status'],
+                'p' => ['$ref' => '#/components/pet'],
+            ],
+        ];
+        new SchemaValidator()->validateSchema(['s' => 'a', 'p' => ['status' => 'a']], $schema);
+
+        $this->expectException(ValidationException::class);
+        new SchemaValidator()->validateSchema(['s' => 'a', 'p' => ['status' => 'c']], $schema);
+    }
+
+    /**
+     * @return array<string, array{array, mixed, bool}> Values whose validation once took a time
+     *                                                   that doubled with every level.
+     */
+    public static function nested(): array
+    {
+        $any = ['anyOf' => [
+            ['type' => 'integer'],
+            ['type' => 'array', 'items' => ['$ref' => '#/$defs/n']],
+            ['type' => 'object', 'additionalProperties' => ['$ref' => '#/$defs/n']],
+        ]];
+        $tree = [
+            'type' => 'object',
+            'properties' => ['name' => true],
+            'anyOf' => [['properties' => ['child' => ['$ref' => '#/$defs/n']]]],
+            'unevaluatedProperties' => false,
+        ];
+        $null = null;
+        $one = 1;
+        $valid = ['name' => 'x'];
+        $invalid = ['nam' => 'x'];
+        for ($i = 0; $i < 22; $i++) {
+            [$null, $one] = [[$null], [$one]];
+            [$valid, $invalid] = [['child' => $valid], ['child' => $invalid]];
+        }
+
+        return [
+            'list or object, invalid' => [$any, $null, false],
+            'list or object, valid' => [$any, $one, true],
+            'unevaluated properties, invalid' => [$tree, $invalid, false],
+            'unevaluated properties, valid' => [$tree, $valid, true],
+        ];
+    }
+
+    #[DataProvider('nested')]
+    public function testANestedValueIsValidatedOncePerSchema(array $definition, mixed $value, bool $isValid): void
+    {
+        $nesting = ini_set('xdebug.max_nesting_level', '-1');
+        $message = null;
+        try {
+            new SchemaValidator()->validateSchema(['v' => $value], [
+                '$defs' => ['n' => $definition],
+                'properties' => ['v' => ['$ref' => '#/$defs/n']],
+            ]);
+        } catch (ValidationException $exception) {
+            $message = $exception->getMessage();
+        } finally {
+            if ($nesting !== false) {
+                ini_set('xdebug.max_nesting_level', $nesting);
+            }
+        }
+
+        self::assertSame($isValid, $message === null, (string) $message);
+        self::assertStringNotContainsString('too much work', (string) $message);
+    }
+
+    public function testALargeValueIsComparedWithSmallOnesWithoutReadingIt(): void
+    {
+        $choices = array_map(static fn (int $i): array => ['const' => 'c' . $i], range(1, 20));
+        $start = hrtime(true);
+
+        try {
+            $this->validate(['oneOf' => $choices], range(1, 50_000));
+            self::fail('The value was accepted.');
+        } catch (ValidationException $exception) {
+            self::assertSame('Value at "v" must match exactly one of the alternatives', $exception->getMessage());
+        }
+        self::assertLessThan(5, (hrtime(true) - $start) / 1e9);
     }
 
     private function validate(array $schema, mixed $value): void

@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Validator\JsonSchema;
 
+use Opis\JsonSchema\JsonPointer;
 use Opis\JsonSchema\Schema;
 use Opis\JsonSchema\SchemaLoader;
 use Opis\JsonSchema\Uri;
@@ -35,6 +36,11 @@ final class Subschemas
         $reference = $schema->info()->data()->{'$ref'} ?? null;
         if (!is_string($reference)) {
             return null;
+        }
+        $pointer = str_starts_with($reference, '#/') ? JsonPointer::parse(substr($reference, 1)) : null;
+        if ($pointer !== null) {
+            // Encodes what a URI cannot hold, such as a brace in a name.
+            $reference = '#' . $pointer;
         }
         $uri = Uri::merge($reference, $schema->info()->idBaseRoot(), true);
 

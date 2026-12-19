@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Validator\JsonSchema;
 
+use Alcedo\Rml\McpServer\Exception\InvalidSchemaException;
 use Closure;
 use Opis\JsonSchema\Exceptions\SchemaException;
 use Opis\JsonSchema\Info\SchemaInfo;
@@ -41,11 +42,18 @@ final class LimitedSchemaParser extends SchemaParser
     private readonly ArrayForm $arrayForm;
 
     /**
-     * @param ValidationLimits $limits The limits of the current validation.
+     * @var ResultCache The results of the current validation.
      */
-    public function __construct(private readonly ValidationLimits $limits)
+    private readonly ResultCache $results;
+
+    /**
+     * @param ValidationLimits $limits The limits of the current validation.
+     * @param array<int, object> $prepared The schemas that were prepared, by their object ids.
+     */
+    public function __construct(private readonly ValidationLimits $limits, private readonly array $prepared)
     {
         $this->arrayForm = new ArrayForm();
+        $this->results = new ResultCache();
         parent::__construct();
     }
 
@@ -54,7 +62,12 @@ final class LimitedSchemaParser extends SchemaParser
      */
     public function parseSchema(SchemaInfo $info): Schema
     {
-        return new LimitedSchema(parent::parseSchema($info), $this->limits, $this->arrayForm);
+        if ($info->isObject() && !isset($this->prepared[spl_object_id($info->data())])) {
+            // Would be applied with unsupported keywords and without our changes to others.
+            throw new InvalidSchemaException('The schema has a "$ref" to a place where no schema is expected');
+        }
+
+        return new LimitedSchema(parent::parseSchema($info), $this->limits, $this->arrayForm, $this->results);
     }
 
     /**
@@ -113,7 +126,7 @@ final class LimitedSchemaParser extends SchemaParser
                 $parser instanceof ContentEncodingKeywordParser,
                 $parser instanceof ContentMediaTypeKeywordParser,
                 $parser instanceof ContentSchemaKeywordParser => null,
-                $parser instanceof UniqueItemsKeywordParser => new UniqueItemsKeyword('uniqueItems'),
+                $parser instanceof UniqueItemsKeywordParser => new UniqueItemsKeyword('uniqueItems', $this->limits),
                 $parser instanceof EnumKeywordParser => new AllowedValuesKeyword('enum'),
                 $parser instanceof ConstKeywordParser => new AllowedValuesKeyword('const'),
                 $parser instanceof MinimumKeywordParser => new LimitKeyword('minimum'),

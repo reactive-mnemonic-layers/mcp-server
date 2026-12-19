@@ -22,6 +22,15 @@ final class UniqueItemsKeyword extends UniqueItemsKeywordParser implements Keywo
     use ErrorTrait;
 
     /**
+     * @param string $keyword "uniqueItems".
+     * @param ValidationLimits $limits The limits of the current validation.
+     */
+    public function __construct(string $keyword, private readonly ValidationLimits $limits)
+    {
+        parent::__construct($keyword);
+    }
+
+    /**
      * @inheritDoc
      */
     public function parse(SchemaInfo $info, SchemaParser $parser, object $shared): ?Keyword
@@ -35,9 +44,11 @@ final class UniqueItemsKeyword extends UniqueItemsKeywordParser implements Keywo
      */
     public function validate(ValidationContext $context, Schema $schema): ?ValidationError
     {
+        $this->limits->spend(count($context->currentData()) >> 3);
         $seen = [];
         foreach ($context->currentData() as $item) {
             $key = JsonValue::key($item);
+            $this->limits->spend(strlen($key) >> 5);
             if (isset($seen[$key])) {
                 return $this->error($schema, $context, 'uniqueItems', 'Array must have unique items');
             }

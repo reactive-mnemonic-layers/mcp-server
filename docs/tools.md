@@ -219,7 +219,8 @@ What to know when you write a schema:
   schema decides which one it is, so always give a `type`. If both are allowed, or neither is named,
   the value is accepted if one of them matches. The tool gets the same PHP array in every case.
 - **The work is limited**: a schema can nest 128 levels deep, and one validation can go through 256
-  nested and 500,000 subschemas in total. Beyond that, the value is rejected.
+  nested and 300,000 subschemas in total. Large values count for more. Beyond that, the value is
+  rejected. A list of 100,000 numbers takes about a third of it.
 
 ### Repeating arguments in HTTP headers
 

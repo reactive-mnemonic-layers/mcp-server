@@ -43,7 +43,7 @@ final class ArrayForm
     private int $chosenDepth = -1;
 
     /**
-     * @var array<int, array{bool, bool}> What each schema expects, by its object id.
+     * @var array<int, array{bool, bool, bool}> What each schema expects, by its object id.
      */
     private array $expected = [];
 
@@ -58,15 +58,16 @@ final class ArrayForm
      */
     public function validate(Schema $schema, ValidationContext $context): ?ValidationError
     {
-        $depth = count($context->fullDataPath());
-        if ($depth === $this->chosenDepth) {
+        if ($this->isChosen($context)) {
             return $schema->validate($context);
         }
 
         $outerDepth = $this->chosenDepth;
-        $this->chosenDepth = $depth;
+        $this->chosenDepth = count($context->fullDataPath());
         $value = $context->currentData();
-        [$object, $list] = $this->expects($schema, $context);
+        [$object, $list, $branchObject] = $this->expects($schema, $context);
+        // An empty array says nothing itself, so that even a branch that may not apply counts.
+        $object = $object || ($branchObject && !$list && $value === []);
 
         $error = null;
         if ($list || !$object) {
@@ -86,10 +87,21 @@ final class ArrayForm
     }
 
     /**
+     * @param ValidationContext $context The context.
+     *
+     * @return bool Whether the form of the current array is settled.
+     */
+    public function isChosen(ValidationContext $context): bool
+    {
+        return count($context->fullDataPath()) === $this->chosenDepth;
+    }
+
+    /**
      * @param Schema $schema The schema.
      * @param ValidationContext $context The context.
      *
-     * @return array{bool, bool} Whether the schema mentions an object, and a list.
+     * @return array{bool, bool, bool} Whether the schema mentions an object, a list, and an
+     *                                 object in "then" or "else".
      */
     private function expects(Schema $schema, ValidationContext $context): array
     {
@@ -98,7 +110,9 @@ final class ArrayForm
             return $this->expected[$id];
         }
 
-        $object = $list = false;
+        // Also ends the search in a schema that contains itself.
+        $this->expected[$id] = [false, false, false];
+        $object = $list = $branchObject = false;
         $queue = [$schema];
         $seen = [];
         while (($next = array_shift($queue)) !== null) {
@@ -112,6 +126,11 @@ final class ArrayForm
             $object = $object || ($types === [] ? $this->hasAnyOf($data, self::OBJECT_KEYWORDS) : in_array('object', $types, true));
             $list = $list || ($types === [] ? $this->hasAnyOf($data, self::LIST_KEYWORDS) : in_array('array', $types, true));
 
+            foreach ([$data->then ?? null, $data->else ?? null] as $branch) {
+                $branch = Subschemas::load($context->loader(), $branch);
+                $branchObject = $branchObject || ($branch !== null && $this->expects($branch, $context)[0]);
+            }
+
             $queue[] = Subschemas::referenced($context->loader(), $next);
             foreach (self::IN_PLACE_KEYWORDS as $keyword) {
                 $value = $data->{$keyword} ?? null;
@@ -122,7 +141,7 @@ final class ArrayForm
             $queue = array_filter($queue);
         }
 
-        return $this->expected[$id] = [$object, $list];
+        return $this->expected[$id] = [$object, $list, $branchObject];
     }
 
     /**

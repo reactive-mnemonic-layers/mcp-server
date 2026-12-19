@@ -22,6 +22,45 @@ final class JsonValue
     }
 
     /**
+     * Compares without looking at more of the second value than the first one has, so that a
+     * large value costs nothing when it is compared with a small one.
+     *
+     * @param string $key The {@see self::key()} of a value.
+     * @param mixed $value The decoded JSON value to compare it with.
+     *
+     * @return bool
+     */
+    public static function matches(string $key, mixed $value): bool
+    {
+        return self::equalsCanonical(unserialize($key, ['allowed_classes' => false]), $value);
+    }
+
+    /**
+     * @param mixed $canonical The canonical form of a value.
+     * @param mixed $value The decoded JSON value to compare it with.
+     *
+     * @return bool
+     */
+    private static function equalsCanonical(mixed $canonical, mixed $value): bool
+    {
+        if (!is_array($value) && !is_object($value)) {
+            return $canonical === self::canonical($value);
+        }
+
+        $value = (array) $value;
+        if (!is_array($canonical) || count($canonical) !== count($value)) {
+            return false;
+        }
+        foreach ($canonical as $name => $part) {
+            if (!array_key_exists($name, $value) || !self::equalsCanonical($part, $value[$name])) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
      * @param mixed $value The decoded JSON value.
      *
      * @return mixed

@@ -71,6 +71,9 @@ final class MultipleOfKeyword extends KeywordParser implements Keyword
      */
     private function isMultiple(int|float $number): bool
     {
+        if (is_float($number) && floor($number) === $number && abs($number) < PHP_INT_MAX) {
+            $number = (int) $number;
+        }
         [$digits, $exponent] = $this->decimal($number);
         [$divisorDigits, $divisorExponent] = $this->decimal($this->divisor);
 
@@ -101,9 +104,10 @@ final class MultipleOfKeyword extends KeywordParser implements Keyword
      */
     private function decimal(int|float $number): array
     {
-        // The shortest notation that stands for this number, as it was in the JSON.
-        preg_match('/^-?(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i', json_encode($number), $parts);
-        $fraction = $parts[2] ?? '';
+        // 15 digits are what a float can hold for sure: 0.1 + 0.2 is 0.30000000000000004.
+        $notation = is_int($number) ? (string) $number : sprintf('%.14e', $number);
+        preg_match('/^-?(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i', $notation, $parts);
+        $fraction = rtrim($parts[2] ?? '', '0');
 
         return [$parts[1] . $fraction, (int) ($parts[3] ?? 0) - strlen($fraction)];
     }

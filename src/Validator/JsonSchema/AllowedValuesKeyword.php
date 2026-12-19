@@ -22,7 +22,7 @@ final class AllowedValuesKeyword extends KeywordParser implements Keyword
     use ErrorTrait;
 
     /**
-     * @var array<string, true> The keys of the allowed values.
+     * @var string[] The keys of the allowed values.
      */
     private array $allowed = [];
 
@@ -51,7 +51,7 @@ final class AllowedValuesKeyword extends KeywordParser implements Keyword
         }
 
         $keyword = new self($this->keyword);
-        $keyword->allowed = array_fill_keys($values, true);
+        $keyword->allowed = $values;
 
         return $keyword;
     }
@@ -61,7 +61,9 @@ final class AllowedValuesKeyword extends KeywordParser implements Keyword
      */
     public function validate(ValidationContext $context, Schema $schema): ?ValidationError
     {
-        return isset($this->allowed[JsonValue::key($context->currentData())])
+        $value = $context->currentData();
+
+        return array_any($this->allowed, static fn (string $key): bool => JsonValue::matches($key, $value))
             ? null
             : $this->error($schema, $context, $this->keyword, 'The value is not allowed');
     }
