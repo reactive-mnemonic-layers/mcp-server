@@ -1070,6 +1070,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // guarantees $theTool was truthy.
             $inputSchema = $this->toolSchema($theTool, 'getInputSchema', $name);
             try {
+                // Also the parts that this call does not touch, so that a mistake in the schema
+                // does not go unnoticed until some client sends the one argument.
+                $this->schemaValidator->assertUsable($inputSchema);
                 $this->schemaValidator->validateSchema($arguments, $inputSchema);
             } catch (InvalidSchemaException $exception) {
                 throw $this->invalidSchema($exception, $name, 'input');
@@ -1084,6 +1087,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     'arguments' => json_encode($arguments, JSON_UNESCAPED_UNICODE),
                     'validation_message' => $exception->getMessage(),
                 ]);
+            }
+            try {
+                // Not only when there is a result to check: the tool would have run by then.
+                $this->schemaValidator->assertUsable($this->toolSchema($theTool, 'getOutputSchema', $name));
+            } catch (InvalidSchemaException $exception) {
+                throw $this->invalidSchema($exception, $name, 'output');
             }
         }
 

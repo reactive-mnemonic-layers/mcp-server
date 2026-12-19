@@ -9,8 +9,8 @@ use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\LimitedSchemaParser;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\LimitExceededException;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\SchemaPreparer;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\Subschemas;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\ValidationLimits;
-use Alcedo\Rml\McpServer\Validator\JsonSchema\ValuePreparer;
 use JsonException;
 use Opis\JsonSchema\CompliantValidator;
 use Opis\JsonSchema\Errors\ValidationError;
@@ -68,7 +68,8 @@ class SchemaValidator implements Validator
             $arguments = $arguments->outputParameters();
         }
 
-        [$schema, $dialect] = new SchemaPreparer()->prepare($schema);
+        $preparer = new SchemaPreparer();
+        [$schema, $dialect] = $preparer->prepare($schema);
         try {
             // As the other side sees it: a value may hold objects that encode themselves.
             $arguments = json_decode(json_encode($arguments, JSON_THROW_ON_ERROR), false, flags: JSON_THROW_ON_ERROR);
@@ -76,43 +77,85 @@ class SchemaValidator implements Validator
             throw new ValidationException('The value cannot be encoded as JSON', previous: $exception);
         }
 
-        $preparer = new ValuePreparer($schema);
-        $error = $this->firstError($preparer->prepare($arguments), $schema, $dialect);
-        if ($error !== null && $preparer->isAmbiguous) {
-            $preparer = new ValuePreparer($schema, preferObject: true);
-            $error = $this->firstError($preparer->prepare($arguments), $schema, $dialect);
-        }
+        $error = $this->firstError($arguments, $schema, $dialect, $preparer);
         if ($error !== null) {
             throw new ValidationException($this->describe($error));
         }
     }
 
     /**
-     * @param mixed $value The prepared value.
+     * Checks that a schema can be used, before there is a value to validate.
+     *
+     * @param array $schema The JSON Schema.
+     *
+     * @return void
+     *
+     * @throws InvalidSchemaException If the schema is malformed or not supported.
+     */
+    public function assertUsable(array $schema): void
+    {
+        if ($schema === []) {
+            return;
+        }
+
+        $preparer = new SchemaPreparer();
+        [$schema, $dialect] = $preparer->prepare($schema);
+        $parser = new LimitedSchemaParser(new ValidationLimits(), $preparer);
+        $loader = new SchemaLoader($parser);
+        try {
+            $loader->loadObjectSchema($schema, null, $dialect);
+            // Grows while it is walked, with the schemas that only a "$ref" leads to.
+            for ($i = 0; $i < count($preparer->subschemas); $i++) {
+                $subschema = $loader->loadObjectSchema($preparer->subschemas[$i]);
+                $parser->check($subschema->info());
+                $reference = $subschema->info()->data()->{'$ref'} ?? null;
+                if ($reference !== null && Subschemas::referenced($loader, $subschema) === null) {
+                    throw new InvalidSchemaException('The schema is not valid: Unresolved reference: ' . $reference);
+                }
+            }
+        } catch (SchemaException $exception) {
+            throw $this->invalidSchema($exception);
+        }
+    }
+
+    /**
+     * @param mixed $value The decoded value.
      * @param object $schema The prepared schema.
      * @param string $dialect The dialect of the schema.
+     * @param SchemaPreparer $preparer What prepared the schema.
      *
      * @return ValidationError|null The first mismatch, or null if there is none.
      *
      * @throws ValidationException If the validation cannot be completed.
      */
-    private function firstError(mixed $value, object $schema, string $dialect): ?ValidationError
+    private function firstError(mixed $value, object $schema, string $dialect, SchemaPreparer $preparer): ?ValidationError
     {
         // Without a resolver, the loader only knows the schema itself: a "$ref" to another
         // address is an error, and nothing is ever read from the network or from a file.
         // Built anew each time, because loaded schemas are remembered by their "$id".
-        $validator = new CompliantValidator(new SchemaLoader(new LimitedSchemaParser(new ValidationLimits())));
+        $parser = new LimitedSchemaParser(new ValidationLimits(), $preparer);
+        $validator = new CompliantValidator(new SchemaLoader($parser));
 
         try {
             return $validator->dataValidation($value, $schema, draft: $dialect);
         } catch (LimitExceededException $exception) {
             throw new ValidationException($exception->getMessage(), previous: $exception);
         } catch (SchemaException $exception) {
-            throw new InvalidSchemaException(
-                'The schema is not valid: ' . $exception->getMessage(),
-                previous: $exception
-            );
+            throw $this->invalidSchema($exception);
         }
+    }
+
+    /**
+     * @param SchemaException $exception What the library found wrong with a schema.
+     *
+     * @return InvalidSchemaException
+     */
+    private function invalidSchema(SchemaException $exception): InvalidSchemaException
+    {
+        return new InvalidSchemaException(
+            'The schema is not valid: ' . $exception->getMessage(),
+            previous: $exception
+        );
     }
 
     /**
@@ -149,13 +192,14 @@ class SchemaValidator implements Validator
             'minLength' => sprintf('String at "%s" must be at least %d character(s) long', $path, $args['min']),
             'maxLength' => sprintf('String at "%s" must be at most %d character(s) long', $path, $args['max']),
             'pattern' => sprintf('String at "%s" does not match the required pattern', $path),
-            'minimum' => sprintf('Number at "%s" must be greater than or equal to %s', $path, $args['min']),
-            'maximum' => sprintf('Number at "%s" must be less than or equal to %s', $path, $args['max']),
-            'exclusiveMinimum' => sprintf('Number at "%s" must be greater than %s', $path, $args['min']),
-            'exclusiveMaximum' => sprintf('Number at "%s" must be less than %s', $path, $args['max']),
+            'minimum' => sprintf('Number at "%s" must be greater than or equal to %s', $path, $args['limit']),
+            'maximum' => sprintf('Number at "%s" must be less than or equal to %s', $path, $args['limit']),
+            'exclusiveMinimum' => sprintf('Number at "%s" must be greater than %s', $path, $args['limit']),
+            'exclusiveMaximum' => sprintf('Number at "%s" must be less than %s', $path, $args['limit']),
             'multipleOf' => sprintf('Number at "%s" must be a multiple of %s', $path, $args['divisor']),
             'anyOf' => sprintf('Value at "%s" must match at least one of the alternatives', $path),
             'oneOf' => sprintf('Value at "%s" must match exactly one of the alternatives', $path),
+            '' => sprintf('Value at "%s" is not allowed', $path),
             default => sprintf('Value at "%s" does not satisfy "%s"', $path, $error->keyword()),
         };
     }
