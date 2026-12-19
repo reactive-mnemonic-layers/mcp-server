@@ -18,14 +18,20 @@ class InvalidRequestException extends ProcedureException
     private int|string|null $requestId = null;
 
     /**
+     * @var bool Whether the rejected message is a notification, which must not be answered.
+     */
+    private bool $notification = false;
+
+    /**
      * Creates the exception for a rejected message.
      *
      * @param string $reason What is wrong with the message; sent to the client.
      * @param int|string|null $requestId The id of the message, if it has a usable one.
+     * @param bool $notification Whether the message is a notification.
      *
      * @return self
      */
-    public static function create(string $reason, int|string|null $requestId = null): self
+    public static function create(string $reason, int|string|null $requestId = null, bool $notification = false): self
     {
         $exception = new self(
             ErrorCodes::INVALID_REQUEST->message(),
@@ -34,6 +40,7 @@ class InvalidRequestException extends ProcedureException
             400
         );
         $exception->requestId = $requestId;
+        $exception->notification = $notification;
 
         return $exception;
     }
@@ -45,5 +52,13 @@ class InvalidRequestException extends ProcedureException
     public function requestId(): int|string|null
     {
         return $this->requestId;
+    }
+
+    /**
+     * @return bool Whether the rejected message is a notification, which must not be answered.
+     */
+    public function isNotification(): bool
+    {
+        return $this->notification;
     }
 }

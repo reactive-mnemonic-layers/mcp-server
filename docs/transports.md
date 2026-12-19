@@ -11,7 +11,7 @@ responses. The library ships two transports and lets you write your own.
 | Batches | Rejected | Rejected |
 | Extra validation | Readable input stream | Origin, method, Content-Type, Accept, MCP headers |
 
-Both transports require every request to carry `_meta` with
+Both transports require every request (but not a `notifications/*` message) to carry `_meta` with
 `io.modelcontextprotocol/protocolVersion` and
 `io.modelcontextprotocol/clientCapabilities` (checked in `BaseTransport`). Otherwise the
 client gets `-32602 Invalid params`:
@@ -39,7 +39,9 @@ $mcp->withTransport(new StdioTransport(STDIN, STDOUT, $logger))->serve($server);
   down.
 - A failure to **write** (`OutputWriteFailedException`) is *not* caught. It ends the loop,
   because every later write would fail as well.
-- Notifications (messages without an `id`) are run, but no response is written.
+- Notifications (messages without an `id`) never get a response, not even when they are
+  invalid. `notifications/cancelled` is accepted and ignored, because requests run one at a
+  time.
 
 > Never write logs or debug output to stdout. Use stderr or a file.
 
@@ -154,7 +156,8 @@ final class BearerTokenValidator implements RequestValidatorInterface
 | Situation | Status |
 |-----------|--------|
 | Success | `200` |
-| A notification (the request had no `id`) | `202`, empty body |
+| A notification (the message had no `id`) | `202`, empty body |
+| A notification that was rejected, e.g. malformed or with headers that do not match | The status of the failure, normally `400`, empty body |
 | A validation failure (`ProcedureException`) | The exception's status: `400`, `403`, `405`, `406` or `415` |
 | `Method not found` (`-32601`), including an unknown tool name | `404` |
 | `Unsupported protocol version` (`-32022`) from `server/discover` | `400` |
