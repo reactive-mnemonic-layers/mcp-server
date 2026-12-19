@@ -362,6 +362,10 @@ classDiagram
         +stream(Subscription)
         +cancel(requestId)
     }
+    class ToolCallValidator {
+        <<interface>>
+        +validateToolCall(arguments, inputSchema)
+    }
     class StdioTransport {
         +read(): one non-blank line, sends notifications while waiting
         +write(): JSON + newline
@@ -383,6 +387,7 @@ classDiagram
     Transport <|-- StreamingTransport
     StreamingTransport <|.. StdioTransport
     StreamingTransport <|.. HttpTransport
+    ToolCallValidator <|.. HttpTransport
     HttpTransport o-- RequestValidatorInterface
     RequestValidatorInterface <|.. OriginHeaderValidator
     RequestValidatorInterface <|.. HttpMethodValidator

@@ -29,7 +29,7 @@ MCP-specific codes (`McpErrorCodes`):
 
 | Code | Case | Raised when |
 |------|------|-------------|
-| `-32020` | `HEADER_MISMATCH` | An HTTP MCP header is missing or does not match the body |
+| `-32020` | `HEADER_MISMATCH` | An HTTP MCP header is missing, malformed or does not match the body. Over HTTP the status is `400` |
 | `-32021` | `MISSING_REQUIRED_CLIENT_CAPABILITY` | Reserved for your code: a capability the client did not declare is needed |
 | `-32022` | `UNSUPPORTED_PROTOCOL` | A request of any method asked for a protocol version the server does not support. Nothing of your code has run. The data lists `supported` and `requested`. Over HTTP the status is `400`. |
 | `-31029` | `RATE_LIMITED` | A `tools/call` was denied by the rate limiter. Defined by this library, not by MCP |

@@ -97,7 +97,9 @@ flowchart TD
     H -- no --> E020[400 · -32020 Header mismatch]
     H -- yes --> V{Protocol version supported?}
     V -- no --> E022[400 · -32022]
-    V -- yes --> RUN[Run the procedure]
+    V -- yes --> P{"tools/call: Mcp-Param-* headers<br/>match the arguments?"}
+    P -- no --> E020b[400 · -32020 Header mismatch]
+    P -- yes --> RUN[Run the procedure]
 ```
 
 The four input validators (`Transport\Validation\*`) run in this order by default:
@@ -116,6 +118,16 @@ After the body has been read, the MCP headers are checked against it:
 | `MCP-Protocol-Version` | `params._meta["io.modelcontextprotocol/protocolVersion"]` | every request |
 | `Mcp-Method` | `method` | every request |
 | `Mcp-Name` | `params.name`, or `params.uri` | `tools/call`, `prompts/get`, `resources/read` |
+| `Mcp-Param-{name}` | The argument whose schema has `x-mcp-header: {name}` (see [Tools](tools.md#repeating-arguments-in-http-headers)) | `tools/call`, unless the argument is absent or `null` |
+
+`Mcp-Name` and `Mcp-Param-*` can only hold printable ASCII. The client must send any other
+text, and text that starts or ends with a space, as `=?base64?{Base64 of the UTF-8 text}?=`.
+The transport decodes it before it compares. A value that is not encoded although it must be,
+or not encoded correctly, gives `-32020`:
+
+```http
+Mcp-Name: =?base64?0YLRitGA0YHQuA==?=
+```
 
 Pass your own validator list to allow browser origins or more methods. **Passing a list
 replaces the default list**, so include every validator you want:
@@ -167,6 +179,7 @@ final class BearerTokenValidator implements RequestValidatorInterface
 | `_meta` is not an object, or the protocol version is not a string (`-32602`) | `400` |
 | `Method not found` (`-32601`), including an unknown tool name | `404` |
 | `Unsupported protocol version` (`-32022`), for any method | `400` |
+| `Header mismatch` (`-32020`) | `400` |
 | Any other JSON-RPC error, raised while running the method (e.g. `-32602` for invalid tool arguments) | `200`, with the error in the body |
 
 ### Example exchange
@@ -233,6 +246,10 @@ interface StreamingTransport extends Transport
 Call `$subscription->next()` every `$subscription->pollIntervalMs` and send what it returns, until
 `$subscription->hasEnded()`. Call `$subscription->cancel()` when the client is gone, and
 `$subscription->end()` when your server stops. It returns the last message to send.
+
+A transport that has to compare a tool's arguments with something outside the message can
+implement `Contract\ToolCallValidator`. `validateToolCall($arguments, $inputSchema)` is called
+before the tool runs, and throws a `HeaderMismatchException` to reject the call.
 
 Contract for the exceptions:
 

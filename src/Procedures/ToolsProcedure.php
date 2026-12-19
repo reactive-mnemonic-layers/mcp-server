@@ -11,7 +11,9 @@ use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
+use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
 use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
@@ -56,6 +58,17 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     public const string GENERIC_TOOL_ERROR_MESSAGE = 'The tool failed to complete the request.';
 
     /**
+     * How many pages of the tool list are searched for a tool's schema at most, in case a
+     * container's list never ends.
+     */
+    private const int MAX_SEARCHED_PAGES = 1000;
+
+    /**
+     * @var ToolCallValidator|null Checks each call before the tool runs, if set.
+     */
+    private ?ToolCallValidator $toolCallValidator = null;
+
+    /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
      */
     private readonly SchemaValidator $schemaValidator;
@@ -94,6 +107,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         private readonly ?LoggerInterface $logger = null
     ) {
         $this->schemaValidator = new SchemaValidator();
+    }
+
+    /**
+     * Sets what checks each call against the tool's input schema before the tool runs.
+     *
+     * @param ToolCallValidator|null $validator The validator, or null for no check.
+     *
+     * @return void
+     */
+    public function setToolCallValidator(?ToolCallValidator $validator): void
+    {
+        $this->toolCallValidator = $validator;
     }
 
     /**
@@ -322,6 +347,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // only call()'s own flow should read that state.
             $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
+            $this->validateToolCall($tool, $name, $arguments);
             $toolInfo = $this->preToolExecution($tool, $name, $arguments);
             try {
                 $content = $this->isInvokablePrimitive($tool) ? $tool(...$arguments) : $tool;
@@ -752,6 +778,97 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
         } catch (\Throwable) {
             // Deliberately ignored, see above.
+        }
+    }
+
+    /**
+     * Has the transport check the call, if it needs to. Runs after the rate limiter, like
+     * the validation of the arguments, so that a rejected call is counted too.
+     *
+     * @param mixed $tool The tool resolved from the container.
+     * @param string $name The tool name.
+     * @param array $arguments The arguments of the call.
+     *
+     * @return void
+     *
+     * @throws DeliberateErrorException HEADER_MISMATCH if the check fails, INTERNAL_ERROR if
+     *                                  the tool's schema cannot be found out.
+     */
+    private function validateToolCall(mixed $tool, string $name, array $arguments): void
+    {
+        if ($this->toolCallValidator === null) {
+            return;
+        }
+
+        // The listed schema is the one clients build their requests from. A schema-aware tool
+        // declares its own separately, which only counts here if the tool is not listed.
+        $schema = $this->listedInputSchema($name);
+        if ($schema === null) {
+            $toolObject = $this->resolvePrimitiveObject($tool);
+            $schema = $toolObject instanceof SchemaAwareClass
+                ? $this->toolSchema($toolObject, 'getInputSchema', $name)
+                : [];
+        }
+
+        try {
+            // Through JSON, as the client sees it: a schema may hold objects.
+            $schema = json_decode(json_encode($schema, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            $this->logInternalError('Tool schema cannot be encoded', $name, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
+        }
+
+        try {
+            $this->toolCallValidator->validateToolCall($arguments, is_array($schema) ? $schema : []);
+        } catch (HeaderMismatchException $exception) {
+            throw DeliberateErrorException::of(
+                McpErrorCodes::HEADER_MISMATCH,
+                $exception,
+                $exception->getData(),
+                $exception->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Looks a tool's input schema up in the tool list.
+     *
+     * @param string $name The tool name.
+     *
+     * @return mixed The schema, an empty array for a tool without one, or null for a tool that
+     *               is not listed.
+     *
+     * @throws DeliberateErrorException INTERNAL_ERROR if the tools cannot be listed: the call
+     *                                  must not go on without the check.
+     */
+    private function listedInputSchema(string $name): mixed
+    {
+        try {
+            $cursor = base64_encode('10|1');
+            $previous = null;
+            for ($page = 0; $page < self::MAX_SEARCHED_PAGES; $page++) {
+                $tools = $this->toolsContainer->list($cursor);
+                foreach ($tools as $tool) {
+                    if (!is_array($tool)) {
+                        $tool = json_decode(json_encode($tool, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+                    }
+                    if (($tool['name'] ?? null) === $name) {
+                        return $tool['inputSchema'] ?? [];
+                    }
+                }
+                // Ends like the list the client sees (see hasNextPage()).
+                $encoded = json_encode($tools, JSON_THROW_ON_ERROR);
+                if ($tools === [] || $encoded === $previous) {
+                    return null;
+                }
+                $previous = $encoded;
+                $cursor = $this->nextCursor($cursor);
+            }
+
+            throw new \RuntimeException('The tool list does not end');
+        } catch (\Throwable $exception) {
+            $this->logInternalError('Tool schema could not be looked up', $name, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
         }
     }
 

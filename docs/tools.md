@@ -198,6 +198,46 @@ return `[]`, which turns the check off.
 `minLength`, `maxLength`, `pattern`, `minimum` and `maximum`. Other keywords are
 ignored. An empty schema (`[]`) accepts anything.
 
+### Repeating arguments in HTTP headers
+
+Load balancers and gateways can route a call by an argument without reading the body, if the
+client repeats the argument in a header. Mark it with `x-mcp-header` in the input schema:
+
+```php
+'inputSchema' => [
+    'type' => 'object',
+    'properties' => [
+        'region' => ['type' => 'string', 'x-mcp-header' => 'Region'],
+        'query'  => ['type' => 'string'],
+    ],
+    'required' => ['region', 'query'],
+],
+```
+
+Over HTTP, the client then sends `Mcp-Param-Region: us-west1` with
+`"arguments": {"region": "us-west1", …}`. The library checks every such header **before** the
+tool runs, so a gateway and the tool always act on the same value. A header that is missing,
+malformed or different gives `400` and `-32020`, as does one for an argument that is absent or
+`null`. Integers are compared as numbers, so `42.0` equals `42`. stdio has no headers, and the
+annotation has no effect there.
+
+The annotation has these rules. **Clients hide the whole tool from the model if one is broken**,
+and the library does not check them for you:
+
+- The value is a valid header name part: letters, digits and ``!#$%&'*+-.^_`|~``, not empty.
+- It is unique in the schema, ignoring case.
+- The argument is a `string`, `integer` or `boolean`, not a `number`.
+- It is under `properties`, also of nested objects, but not inside `items`, `anyOf`, `$ref` and
+  the like.
+
+> Do not mark passwords, tokens or personal data. Every proxy on the way can read and log
+> headers.
+
+The library takes the annotations from the tool's descriptor in `ToolsContainer::list()`, which
+is what clients see, and uses `getInputSchema()` only for a tool that is not listed. So the list
+is searched, page by page until the tool is found, on **every `tools/call` over HTTP**. If yours is
+slow to build, cache it. If it fails, so does the call, with `-32603`.
+
 ## Reporting errors from a tool
 
 | What is thrown, and where | The client receives |
