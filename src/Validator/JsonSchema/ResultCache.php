@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Validator\JsonSchema;
 
+use Opis\JsonSchema\Errors\ValidationError;
 use Opis\JsonSchema\Schema;
 use Opis\JsonSchema\ValidationContext;
 
@@ -15,9 +16,19 @@ use Opis\JsonSchema\ValidationContext;
 final class ResultCache
 {
     /**
+     * How many errors are kept. They take much more memory than the fact that there was one.
+     */
+    private const int MAX_ERRORS = 1000;
+
+    /**
      * @var array<string, bool> Whether the value satisfied the schema.
      */
     private array $results = [];
+
+    /**
+     * @var array<string, ValidationError> Why it did not, for the first ones.
+     */
+    private array $errors = [];
 
     /**
      * @param ValidationLimits $limits The limits of the current validation.
@@ -65,12 +76,25 @@ final class ResultCache
 
     /**
      * @param string $key The key.
-     * @param bool $isValid Whether the value satisfied the schema.
+     *
+     * @return ValidationError|null Why the value did not satisfy the schema, if that was kept.
+     */
+    public function error(string $key): ?ValidationError
+    {
+        return $this->errors[$key] ?? null;
+    }
+
+    /**
+     * @param string $key The key.
+     * @param ValidationError|null $error Why the value did not satisfy the schema, or null if it did.
      *
      * @return void
      */
-    public function set(string $key, bool $isValid): void
+    public function set(string $key, ?ValidationError $error): void
     {
-        $this->results[$key] = $isValid;
+        $this->results[$key] = $error === null;
+        if ($error !== null && count($this->errors) < self::MAX_ERRORS) {
+            $this->errors[$key] = $error;
+        }
     }
 }

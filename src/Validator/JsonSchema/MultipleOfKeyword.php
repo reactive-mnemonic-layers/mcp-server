@@ -80,9 +80,8 @@ final class MultipleOfKeyword extends KeywordParser implements Keyword
      */
     private function isMultiple(int|float $number): bool
     {
-        $divisor = json_encode($this->divisor);
-        // The shortest notation that stands for this number, as it was in the JSON.
-        if ($this->divides($divisor, json_encode($number))) {
+        $divisor = $this->shortest($this->divisor);
+        if ($this->divides($divisor, $this->shortest($number))) {
             return true;
         }
         if (is_int($number)) {
@@ -90,14 +89,48 @@ final class MultipleOfKeyword extends KeywordParser implements Keyword
         }
         if (floor($number) === $number) {
             // Beyond 64 bits the shortest notation ends in zeros that the number does not have.
-            return $this->divides($divisor, sprintf('%.0f', $number));
+            return $this->divides($divisor, number_format($number, 0, '', ''));
         }
 
         // Computed numbers are off in the last digit, such as 0.1 + 0.2. That is forgiven as
         // long as it is nothing compared to the divisor.
-        $rounded = sprintf('%.14e', $number);
+        $rounded = $this->notation($number, 15);
 
         return abs((float) $rounded - $number) <= $this->divisor * 1e-9 && $this->divides($divisor, $rounded);
+    }
+
+    /**
+     * @param int|float $number The number.
+     *
+     * @return string The shortest notation that stands for it, as it was in the JSON. Encoding it
+     *                again gives another one with some values of "serialize_precision".
+     */
+    private function shortest(int|float $number): string
+    {
+        if (is_int($number)) {
+            return (string) $number;
+        }
+
+        for ($digits = 15; $digits < 17; $digits++) {
+            $notation = $this->notation($number, $digits);
+            if ((float) $notation === $number) {
+                return $notation;
+            }
+        }
+
+        return $this->notation($number, 17);
+    }
+
+    /**
+     * @param float $number The number.
+     * @param int $digits How many significant digits to write.
+     *
+     * @return string
+     */
+    private function notation(float $number, int $digits): string
+    {
+        // Some locales have a decimal comma.
+        return str_replace(',', '.', sprintf('%.' . ($digits - 1) . 'e', $number));
     }
 
     /**

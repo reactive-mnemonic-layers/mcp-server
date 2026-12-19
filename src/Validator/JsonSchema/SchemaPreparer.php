@@ -44,6 +44,21 @@ final class SchemaPreparer
     ];
 
     /**
+     * Keywords in which an empty array is a list or a plain value, also below unknown keywords.
+     */
+    private const array VALUE_KEYWORDS = [
+        'const', 'default', 'dependencies', 'dependentRequired', 'enum', 'examples', 'required',
+    ];
+
+    /**
+     * Keywords with a list or a plain value, in which an empty array is not a schema.
+     */
+    private const array KNOWN_LISTS = [
+        ...self::SCHEMA_KEYWORDS, ...self::SCHEMA_LIST_KEYWORDS, ...self::SCHEMA_MAP_KEYWORDS,
+        'const', 'default', 'enum', 'examples', 'required', 'type',
+    ];
+
+    /**
      * The library finds the wrong target for these, so that invalid values would pass.
      */
     private const array UNSUPPORTED_KEYWORDS = ['$dynamicRef', '$recursiveRef'];
@@ -183,7 +198,10 @@ final class SchemaPreparer
             }
         }
         foreach (self::ANNOTATIONS as $keyword) {
-            unset($schema->{$keyword});
+            // Kept otherwise, as a "$ref" may lead there.
+            if (preg_match('/"\$(id|anchor)"/', (string) json_encode($schema->{$keyword} ?? null)) === 1) {
+                unset($schema->{$keyword});
+            }
         }
         // Replaced by their keys, so that the library does not look for an "$id" in them either.
         if (property_exists($schema, 'const')) {
@@ -222,11 +240,40 @@ final class SchemaPreparer
             } elseif (in_array($keyword, self::SCHEMA_MAP_KEYWORDS, true)) {
                 $schema->{$keyword} = $this->prepareMap($keyword, $value, $depth);
             }
-            // Other keywords are left alone. If a "$ref" leads into one, the schema there is
-            // prepared when it is first used.
+        }
+        // Other keywords are left alone. If a "$ref" leads into one, the schema there is prepared
+        // when it is first used. Only an empty one would not be found by then.
+        foreach (get_object_vars($schema) as $keyword => $value) {
+            if (!in_array((string) $keyword, self::KNOWN_LISTS, true)) {
+                $schema->{$keyword} = $this->withEmptySchemas($value);
+            }
         }
 
         return $schema;
+    }
+
+    /**
+     * @param mixed $value The value of a keyword that is not known, or a part of it.
+     *
+     * @return mixed The value with `{}` in place of each `[]` that could be an empty schema.
+     */
+    private function withEmptySchemas(mixed $value): mixed
+    {
+        if ($value === []) {
+            return (object) [];
+        }
+        if (is_array($value)) {
+            return array_map($this->withEmptySchemas(...), $value);
+        }
+        if (is_object($value)) {
+            foreach (get_object_vars($value) as $name => $part) {
+                if (!in_array((string) $name, self::VALUE_KEYWORDS, true)) {
+                    $value->{$name} = $this->withEmptySchemas($part);
+                }
+            }
+        }
+
+        return $value;
     }
 
     /**

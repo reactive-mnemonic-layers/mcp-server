@@ -61,15 +61,18 @@ final class LimitedSchema implements Schema
     {
         $key = $this->results->key($this, $context, $this->arrayForm->isChosen($context));
         $isValid = $this->results->get($key);
-        if ($isValid !== null) {
-            // The reason was reported the first time.
-            return $isValid ? null : new ValidationError('', $this, DataInfo::fromContext($context), 'Not valid');
+        if ($isValid === true) {
+            return null;
+        }
+        if ($isValid === false) {
+            return $this->results->error($key)
+                ?? new ValidationError('', $this, DataInfo::fromContext($context), 'Not valid');
         }
 
         $error = is_array($context->currentData())
             ? $this->arrayForm->validate($this->schema, $context)
             : $this->schema->validate($context);
-        $this->results->set($key, $error === null);
+        $this->results->set($key, $error);
 
         return $error;
     }

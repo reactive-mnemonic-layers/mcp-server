@@ -122,6 +122,29 @@ class JsonSchemaTest extends TestCase
             ],
             'list rules in a branch' => [['if' => ['type' => 'array'], 'then' => ['maxItems' => 1]], [1], [1, 2]],
             'contentSchema' => [['type' => 'string', 'contentSchema' => ['$ref' => 'https://example.com/x']], '{}', 1],
+            'numeric names in a branch' => [
+                [
+                    'if' => ['type' => 'string'],
+                    'else' => ['type' => 'object', 'additionalProperties' => ['type' => 'string']],
+                ],
+                ['a'],
+                [1],
+            ],
+            'numeric names next to not' => [['not' => ['required' => ['bad']]], ['a'], ['bad' => 1]],
+            'reference to an example' => [
+                ['$id' => 'https://example.com/e', '$ref' => '#/examples/0', 'examples' => [$string]], 'a', 1,
+            ],
+            'reference to an empty schema' => [
+                [
+                    '$id' => 'https://example.com/f',
+                    'properties' => ['a' => ['$ref' => '#/parts/x'], 'b' => ['$ref' => '#/contentSchema']],
+                    'required' => ['a'],
+                    'parts' => ['x' => []],
+                    'contentSchema' => [],
+                ],
+                ['a' => 1, 'b' => 1],
+                ['b' => 1],
+            ],
             'requirement in a branch' => [['if' => true, 'then' => ['required' => ['a']]], ['a' => 1], []],
             'numeric property names' => [
                 ['type' => 'object', 'properties' => [$string, $integer]],
@@ -268,6 +291,34 @@ class JsonSchemaTest extends TestCase
         $this->expectExceptionMessageIs($message);
 
         $this->validate($schema, $value);
+    }
+
+    public function testTheMessageIsKeptWhenTheSameSchemaIsAppliedAgain(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Missing required property "v.name"');
+
+        $named = ['$ref' => '#/$defs/named'];
+        new SchemaValidator()->validateSchema(['v' => ['x' => 1]], [
+            '$defs' => ['named' => ['required' => ['name']]],
+            'properties' => [
+                'v' => ['type' => 'object', 'if' => $named, 'then' => ['required' => ['k']], 'else' => $named],
+            ],
+        ]);
+    }
+
+    public function testMultipleOfDoesNotDependOnTheConfiguredPrecision(): void
+    {
+        $precision = ini_set('serialize_precision', '17');
+        try {
+            foreach ([0.3, 0.7, 1.5] as $value) {
+                $this->validate(['multipleOf' => 0.1], $value);
+            }
+        } finally {
+            ini_set('serialize_precision', $precision);
+        }
+
+        $this->addToAssertionCount(1);
     }
 
     public function testFormatIsNotEnforced(): void
