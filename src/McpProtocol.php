@@ -64,11 +64,14 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
      */
     public function init(Server $server): void
     {
+        // Also for a server already initialized: a long-running worker may build an equal
+        // Server object for every request, and each is checked for the versions it supports.
+        $server->addSupportedVersion(self::MCP_VERSION);
+
         try {
             $this->assertServerIsSame($server);
         } catch (\InvalidArgumentException) {
             $this->setServer($server);
-            $this->server->addSupportedVersion(self::MCP_VERSION);
             $this->loadProcedureMap($this->serverProcedure);
             $this->loadProcedureMap($this->toolsProcedure);
             $this->loadProcedureMap($this->promptsProcedure);

@@ -77,6 +77,27 @@ class ProtocolVersionTest extends TestCase
         $this->assertUnsupportedVersion(json_decode((string) $response->getBody(), true)['error']);
     }
 
+    public function testDevModeKeepsTheSupportedVersionsInTheError(): void
+    {
+        $message = $this->message('server/discover', [], '1900-01-01');
+        $response = json_decode($this->stdio($message, $this->server()->inDevMode()), true);
+
+        $this->assertUnsupportedVersion($response['error']);
+    }
+
+    public function testALongRunningServerAcceptsANewServerObjectForEveryRequest(): void
+    {
+        $mcpServer = $this->server();
+        $message = $this->message('server/discover', [], '2026-07-28');
+
+        // stdio() passes a new, equal Server object each time.
+        $first = json_decode($this->stdio($message, $mcpServer), true);
+        $second = json_decode($this->stdio($message, $mcpServer), true);
+
+        self::assertArrayHasKey('result', $first);
+        self::assertSame($first, $second);
+    }
+
     public function testAVersionTheServerAddsIsAccepted(): void
     {
         $response = json_decode($this->stdio($this->message('server/discover', [], '2027-01-01')), true);
@@ -148,13 +169,13 @@ class ProtocolVersionTest extends TestCase
         ]], static fn (mixed $value): bool => $value !== null));
     }
 
-    private function stdio(string $message): string
+    private function stdio(string $message, ?McpServer $mcpServer = null): string
     {
         $input = fopen('php://memory', 'w+');
         fwrite($input, $message . "\n");
         rewind($input);
         $output = fopen('php://memory', 'w+');
-        $this->server()->withTransport(new StdioTransport($input, $output))->serve($this->model());
+        ($mcpServer ?? $this->server())->withTransport(new StdioTransport($input, $output))->serve($this->model());
         rewind($output);
 
         return stream_get_contents($output);

@@ -173,6 +173,9 @@ class McpServer
      * transport (see {@see Transport::validatePreExecution()}), and it is not for a
      * notification.
      *
+     * A batch, which only a custom transport can return, is rejected as a whole, as it is
+     * when one of its messages lacks `_meta`. MCP itself has no batches.
+     *
      * @param Request|BatchRequest $request The message about to be executed.
      * @param Server $server The server it is executed for.
      *
@@ -241,7 +244,8 @@ class McpServer
         $rpcResponse = new Response(error: $error, id: $id);
 
         $this->transport->validatePostExecution($rpcResponse);
-        if ($this->debug) {
+        // The specification defines the data of this error: a client picks another version from it.
+        if ($this->debug && !$exception instanceof UnsupportedProtocolVersionError) {
             $rpcResponse->error()->useExceptionAsData();
         }
         if (!$isNotification) {
