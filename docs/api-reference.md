@@ -164,7 +164,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 
 | Class | Purpose |
 |-------|---------|
-| `SchemaValidator` | `validate($schema, $label)` checks that a value is a JSON Schema object. `validateSchema(ContentBlock\|array $value, array $schema)` validates a value against a JSON Schema in the 2020-12 or draft-07 dialect. See [Tools](tools.md#supported-json-schema). |
+| `SchemaValidator` | `validate($schema, $label)` checks that a value is a JSON Schema object. `validateSchema(ContentBlock\|array $value, array $schema)` validates a value against a JSON Schema in the 2020-12 or draft-07 dialect. `assertUsable(array $schema)` only checks the schema. See [Tools](tools.md#supported-json-schema). |
 | `NameValidator` | `validate($name, $label = 'name')`: `^[A-Za-z0-9_-]+$` |
 | `IconsValidator` | Every entry must be an `Icon` |
 

@@ -9,8 +9,8 @@ use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\LimitedSchemaParser;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\LimitExceededException;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\SchemaPreparer;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\Subschemas;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\ValidationLimits;
-use Alcedo\Rml\McpServer\Validator\JsonSchema\ValuePreparer;
 use JsonException;
 use Opis\JsonSchema\CompliantValidator;
 use Opis\JsonSchema\Errors\ValidationError;
@@ -76,19 +76,48 @@ class SchemaValidator implements Validator
             throw new ValidationException('The value cannot be encoded as JSON', previous: $exception);
         }
 
-        $preparer = new ValuePreparer($schema);
-        $error = $this->firstError($preparer->prepare($arguments), $schema, $dialect);
-        if ($error !== null && $preparer->isAmbiguous) {
-            $preparer = new ValuePreparer($schema, preferObject: true);
-            $error = $this->firstError($preparer->prepare($arguments), $schema, $dialect);
-        }
+        $error = $this->firstError($arguments, $schema, $dialect);
         if ($error !== null) {
             throw new ValidationException($this->describe($error));
         }
     }
 
     /**
-     * @param mixed $value The prepared value.
+     * Checks that a schema can be used, before there is a value to validate.
+     *
+     * @param array $schema The JSON Schema.
+     *
+     * @return void
+     *
+     * @throws InvalidSchemaException If the schema is malformed or not supported.
+     */
+    public function assertUsable(array $schema): void
+    {
+        if ($schema === []) {
+            return;
+        }
+
+        $preparer = new SchemaPreparer();
+        [$schema, $dialect] = $preparer->prepare($schema);
+        $parser = new LimitedSchemaParser(new ValidationLimits());
+        $loader = new SchemaLoader($parser);
+        try {
+            $loader->loadObjectSchema($schema, null, $dialect);
+            foreach ($preparer->subschemas as $subschema) {
+                $subschema = $loader->loadObjectSchema($subschema);
+                $parser->check($subschema->info());
+                $reference = $subschema->info()->data()->{'$ref'} ?? null;
+                if ($reference !== null && Subschemas::referenced($loader, $subschema) === null) {
+                    throw new InvalidSchemaException('The schema is not valid: Unresolved reference: ' . $reference);
+                }
+            }
+        } catch (SchemaException $exception) {
+            throw $this->invalidSchema($exception);
+        }
+    }
+
+    /**
+     * @param mixed $value The decoded value.
      * @param object $schema The prepared schema.
      * @param string $dialect The dialect of the schema.
      *
@@ -108,11 +137,21 @@ class SchemaValidator implements Validator
         } catch (LimitExceededException $exception) {
             throw new ValidationException($exception->getMessage(), previous: $exception);
         } catch (SchemaException $exception) {
-            throw new InvalidSchemaException(
-                'The schema is not valid: ' . $exception->getMessage(),
-                previous: $exception
-            );
+            throw $this->invalidSchema($exception);
         }
+    }
+
+    /**
+     * @param SchemaException $exception What the library found wrong with a schema.
+     *
+     * @return InvalidSchemaException
+     */
+    private function invalidSchema(SchemaException $exception): InvalidSchemaException
+    {
+        return new InvalidSchemaException(
+            'The schema is not valid: ' . $exception->getMessage(),
+            previous: $exception
+        );
     }
 
     /**

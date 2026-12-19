@@ -37,7 +37,7 @@ final class UniqueItemsKeyword extends UniqueItemsKeywordParser implements Keywo
     {
         $seen = [];
         foreach ($context->currentData() as $item) {
-            $key = serialize($this->canonical($item));
+            $key = JsonValue::key($item);
             if (isset($seen[$key])) {
                 return $this->error($schema, $context, 'uniqueItems', 'Array must have unique items');
             }
@@ -45,26 +45,5 @@ final class UniqueItemsKeyword extends UniqueItemsKeywordParser implements Keywo
         }
 
         return null;
-    }
-
-    /**
-     * @param mixed $value The decoded JSON value.
-     *
-     * @return mixed The same for values that are equal in JSON: the order of properties does
-     *               not matter, and neither does the notation of a number.
-     */
-    private function canonical(mixed $value): mixed
-    {
-        if (is_float($value) && floor($value) === $value && abs($value) < PHP_INT_MAX) {
-            return (int) $value;
-        }
-        if (is_object($value)) {
-            $properties = array_map($this->canonical(...), get_object_vars($value));
-            ksort($properties, SORT_STRING);
-
-            return (object) $properties;
-        }
-
-        return is_array($value) ? array_map($this->canonical(...), $value) : $value;
     }
 }

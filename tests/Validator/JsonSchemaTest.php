@@ -44,6 +44,10 @@ class JsonSchemaTest extends TestCase
             'exclusiveMinimum' => [['exclusiveMinimum' => 1], 2, 1],
             'exclusiveMaximum' => [['exclusiveMaximum' => 1], 0, 1],
             'multipleOf' => [['multipleOf' => 0.01], 19.99, 19.999],
+            'multipleOf with an amount' => [['multipleOf' => 0.01], 100.1, 100.101],
+            'multipleOf with a large amount' => [['multipleOf' => 0.01], 1234567.89, 1234567.895],
+            'multipleOf with exponents' => [['multipleOf' => 1.0e-7], 3.0e-7, 2.5e-7],
+            'multipleOf with an integer' => [['multipleOf' => 3], 9007199254740993, 9007199254740992],
             'uniqueItems' => [['uniqueItems' => true], [1, '1', true], [1, 2, 1.0]],
             'uniqueItems with objects' => [
                 ['uniqueItems' => true],
@@ -59,6 +63,26 @@ class JsonSchemaTest extends TestCase
                 ['allOf' => [['properties' => ['a' => $string]]], 'unevaluatedProperties' => false],
                 ['a' => 'x'],
                 ['a' => 'x', 'b' => 1],
+            ],
+            'unevaluatedProperties next to a nested object' => [
+                ['properties' => ['a' => ['properties' => ['b' => true]]], 'unevaluatedProperties' => false],
+                ['a' => ['b' => 1]],
+                ['a' => ['b' => 1], 'b' => 2],
+            ],
+            'unevaluatedProperties with alternatives' => [
+                [
+                    'anyOf' => [
+                        ['properties' => ['a' => $string], 'required' => ['a']],
+                        ['properties' => ['b' => $string], 'required' => ['b']],
+                    ],
+                    'unevaluatedProperties' => $integer,
+                ],
+                ['a' => 'x', 'b' => 1],
+                ['a' => 'x', 'c' => 'y'],
+            ],
+            'unevaluatedItems' => [['prefixItems' => [true], 'unevaluatedItems' => false], [1], [1, 2]],
+            'unevaluatedItems with contains' => [
+                ['contains' => $string, 'unevaluatedItems' => $integer], ['a', 1, 'b'], ['a', null],
             ],
             'patternProperties' => [['patternProperties' => ['^n_' => $integer]], ['n_a' => 1], ['n_a' => 'x']],
             'propertyNames' => [['propertyNames' => ['maxLength' => 1]], ['a' => 1], ['ab' => 1]],
@@ -105,6 +129,18 @@ class JsonSchemaTest extends TestCase
             'object in additional properties' => [['additionalProperties' => ['type' => 'object']], ['a' => []]],
             'object in pattern properties' => [['patternProperties' => ['^a' => ['type' => 'object']]], ['a' => []]],
             'object in a tuple' => [['prefixItems' => [['type' => 'array'], ['type' => 'object']]], [[], []]],
+            'object behind an anchor' => [['$ref' => '#anchor'], []],
+            'neither excluded by not: list' => [['not' => ['type' => 'object']], []],
+            'neither excluded by not: object' => [['not' => ['type' => 'array']], []],
+            'empty object in enum' => [['type' => 'object', 'enum' => [[], ['a' => 1]]], []],
+            'empty object in const' => [['type' => 'object', 'const' => []], []],
+            'list and object side by side' => [
+                ['properties' => [
+                    'a' => ['anyOf' => [['type' => 'array'], ['type' => 'object', 'minProperties' => 1]]],
+                    'b' => ['anyOf' => [$list, ['type' => 'object']]],
+                ]],
+                ['a' => [], 'b' => []],
+            ],
             'a real object' => [['type' => 'object'], (object) []],
         ];
     }
@@ -115,6 +151,52 @@ class JsonSchemaTest extends TestCase
         $this->validate($schema, $value);
 
         $this->addToAssertionCount(1);
+    }
+
+    public function testAnEmptyArrayIsTakenForAnObjectByTheKeywordsOfAnAlternative(): void
+    {
+        $this->expectException(ValidationException::class);
+
+        $this->validate(['anyOf' => [['type' => 'string'], ['required' => ['a']]]], []);
+    }
+
+    public function testAnEmptyObjectIsFoundInsideOfDraft07Dependencies(): void
+    {
+        new SchemaValidator()->validateSchema(['a' => 1, 'b' => []], [
+            '$schema' => 'http://json-schema.org/draft-07/schema#',
+            'type' => 'object',
+            'dependencies' => ['a' => ['properties' => ['b' => ['type' => 'object']]]],
+        ]);
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testADraft07IdMayNameAnAnchor(): void
+    {
+        $schema = [
+            '$schema' => 'http://json-schema.org/draft-07/schema#',
+            '$id' => '#root',
+            'type' => 'object',
+            'properties' => ['child' => ['$ref' => '#root'], 'n' => ['type' => 'integer']],
+        ];
+        new SchemaValidator()->validateSchema(['child' => ['n' => 1]], $schema);
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Value at "child.n" must be of type "integer"');
+        new SchemaValidator()->validateSchema(['child' => ['n' => 'x']], $schema);
+    }
+
+    public function testAReferenceMayLeadUnderAnUnknownKeyword(): void
+    {
+        $schema = [
+            'components' => ['a' => ['type' => 'object', 'properties' => ['any' => [], 'n' => ['$ref' => '#/components/n']]], 'n' => ['type' => 'integer']],
+            'properties' => ['v' => ['$ref' => '#/components/a']],
+        ];
+        new SchemaValidator()->validateSchema(['v' => ['any' => 1, 'n' => 1]], $schema);
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageIs('Value at "v.n" must be of type "integer"');
+        new SchemaValidator()->validateSchema(['v' => ['n' => 'x']], $schema);
     }
 
     public function testAnObjectIsNotAcceptedAsAList(): void
@@ -204,6 +286,10 @@ class JsonSchemaTest extends TestCase
                 'The schema mixes JSON Schema dialects',
             ],
             'dynamic reference' => [['items' => ['$dynamicRef' => '#x']], '"$dynamicRef" is not supported'],
+            'dynamic reference under an unknown keyword' => [
+                ['x' => ['a' => ['$dynamicRef' => '#m']], 'properties' => ['v' => ['$ref' => '#/x/a']]],
+                '"$dynamicRef" is not supported',
+            ],
             'network reference' => [['$ref' => 'https://example.com/schema.json'], 'Unresolved reference'],
             'file reference' => [['$ref' => 'file://' . __FILE__], 'Unresolved reference'],
             'missing target' => [['$ref' => '#/$defs/missing'], 'Unresolved reference'],
@@ -223,6 +309,27 @@ class JsonSchemaTest extends TestCase
         $this->expectExceptionMessageIsOrContains($message);
 
         new SchemaValidator()->validateSchema(['v' => 1], $schema);
+    }
+
+    #[DataProvider('unusable')]
+    public function testASchemaThatCannotBeUsedIsFoundWithoutAValue(array $schema, string $message): void
+    {
+        $this->expectException(InvalidSchemaException::class);
+        $this->expectExceptionMessageIsOrContains($message);
+
+        new SchemaValidator()->assertUsable($schema);
+    }
+
+    public function testAUsableSchemaIsNotReported(): void
+    {
+        new SchemaValidator()->assertUsable([]);
+        foreach (self::keywords() as [$schema]) {
+            new SchemaValidator()->assertUsable($schema + [
+                '$defs' => ['name' => ['type' => 'string'], 'tree' => self::TREE],
+            ]);
+        }
+
+        $this->addToAssertionCount(1);
     }
 
     public function testAPropertyMayBeNamedLikeAKeyword(): void
@@ -287,11 +394,36 @@ class JsonSchemaTest extends TestCase
         self::assertLessThan(5, (hrtime(true) - $start) / 1e9);
     }
 
+    public function testTellingListsFromObjectsIsBoundedToo(): void
+    {
+        $alternatives = [];
+        for ($i = 0; $i < 200; $i++) {
+            $alternatives[] = ['type' => 'object', 'properties' => ['k' => ['const' => $i], 'x' => ['type' => 'object']]];
+        }
+        $start = hrtime(true);
+
+        try {
+            $this->validate(
+                ['type' => 'array', 'items' => ['anyOf' => $alternatives]],
+                array_fill(0, 50_000, ['k' => 199, 'x' => []])
+            );
+            self::fail('The validation was not stopped.');
+        } catch (ValidationException $exception) {
+            self::assertSame('The value takes too much work to validate', $exception->getMessage());
+        }
+        // About 2 seconds, and several times that with Xdebug. Without a bound it takes minutes.
+        self::assertLessThan(60, (hrtime(true) - $start) / 1e9);
+    }
+
     private function validate(array $schema, mixed $value): void
     {
         new SchemaValidator()->validateSchema(['v' => $value], [
             '$schema' => 'https://json-schema.org/draft/2020-12/schema',
-            '$defs' => ['name' => ['type' => 'string'], 'tree' => self::TREE],
+            '$defs' => [
+                'name' => ['type' => 'string'],
+                'tree' => self::TREE,
+                'anchor' => ['$anchor' => 'anchor', 'type' => 'object'],
+            ],
             'type' => 'object',
             'properties' => ['v' => $schema],
         ]);

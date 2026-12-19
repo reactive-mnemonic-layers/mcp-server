@@ -1,0 +1,138 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Validator\JsonSchema;
+
+use Opis\JsonSchema\Errors\ValidationError;
+use Opis\JsonSchema\Schema;
+use Opis\JsonSchema\ValidationContext;
+
+/**
+ * Finds out whether an array is a JSON list or object. PHP does not tell `{}` from `[]`, nor
+ * `{"0": "a"}` from `["a"]`, so the schema is asked which of the two it expects, separately
+ * for each place in the value. If that leaves both open, one of them has to satisfy it.
+ *
+ * @internal
+ */
+final class ArrayForm
+{
+    /**
+     * Keywords whose schemas apply to the same value as the keyword. Without "not", which says
+     * what the value must not be.
+     */
+    private const array IN_PLACE_KEYWORDS = ['allOf', 'anyOf', 'oneOf', 'if', 'then', 'else'];
+
+    /**
+     * Keywords that only say something about an object.
+     */
+    private const array OBJECT_KEYWORDS = [
+        'additionalProperties', 'dependencies', 'dependentRequired', 'dependentSchemas', 'maxProperties',
+        'minProperties', 'patternProperties', 'properties', 'propertyNames', 'required', 'unevaluatedProperties',
+    ];
+
+    /**
+     * Keywords that only say something about a list.
+     */
+    private const array LIST_KEYWORDS = [
+        'additionalItems', 'contains', 'items', 'maxItems', 'minItems', 'prefixItems', 'unevaluatedItems',
+        'uniqueItems',
+    ];
+
+    /**
+     * @var int How deep in the value the innermost array is whose form was chosen, or -1.
+     */
+    private int $chosenDepth = -1;
+
+    /**
+     * @var array<int, array{bool, bool}> What each schema expects, by its object id.
+     */
+    private array $expected = [];
+
+    /**
+     * Validates an array in the form that the schema expects. Schemas that are applied to the
+     * same array from within the given one get to see the same form.
+     *
+     * @param Schema $schema The schema.
+     * @param ValidationContext $context The context, whose current value is an array.
+     *
+     * @return ValidationError|null
+     */
+    public function validate(Schema $schema, ValidationContext $context): ?ValidationError
+    {
+        $depth = count($context->fullDataPath());
+        if ($depth === $this->chosenDepth) {
+            return $schema->validate($context);
+        }
+
+        $outerDepth = $this->chosenDepth;
+        $this->chosenDepth = $depth;
+        $value = $context->currentData();
+        [$object, $list] = $this->expects($schema, $context);
+
+        $error = null;
+        if ($list || !$object) {
+            $error = $schema->validate($context);
+        }
+        $isOnlyList = $list && !$object;
+        $isOnlyObject = $object && !$list;
+        if ($isOnlyObject || ($error !== null && !$isOnlyList)) {
+            $context->setCurrentData((object) $value);
+            $objectError = $schema->validate($context);
+            $context->setCurrentData($value);
+            $error = $objectError === null ? null : $error ?? $objectError;
+        }
+        $this->chosenDepth = $outerDepth;
+
+        return $error;
+    }
+
+    /**
+     * @param Schema $schema The schema.
+     * @param ValidationContext $context The context.
+     *
+     * @return array{bool, bool} Whether the schema mentions an object, and a list.
+     */
+    private function expects(Schema $schema, ValidationContext $context): array
+    {
+        $id = spl_object_id($schema->info()->data());
+        if (isset($this->expected[$id])) {
+            return $this->expected[$id];
+        }
+
+        $object = $list = false;
+        $queue = [$schema];
+        $seen = [];
+        while (($next = array_shift($queue)) !== null) {
+            $data = $next->info()->data();
+            if (!is_object($data) || isset($seen[spl_object_id($data)])) {
+                continue;
+            }
+            $seen[spl_object_id($data)] = true;
+
+            $types = (array) ($data->type ?? []);
+            $object = $object || ($types === [] ? $this->hasAnyOf($data, self::OBJECT_KEYWORDS) : in_array('object', $types, true));
+            $list = $list || ($types === [] ? $this->hasAnyOf($data, self::LIST_KEYWORDS) : in_array('array', $types, true));
+
+            $queue[] = Subschemas::referenced($context->loader(), $next);
+            foreach (self::IN_PLACE_KEYWORDS as $keyword) {
+                $value = $data->{$keyword} ?? null;
+                foreach (is_array($value) ? $value : [$value] as $part) {
+                    $queue[] = Subschemas::load($context->loader(), $part);
+                }
+            }
+            $queue = array_filter($queue);
+        }
+
+        return $this->expected[$id] = [$object, $list];
+    }
+
+    /**
+     * @param object $schema The decoded schema.
+     * @param string[] $keywords The keywords to look for.
+     *
+     * @return bool
+     */
+    private function hasAnyOf(object $schema, array $keywords): bool
+    {
+        return array_any($keywords, static fn (string $keyword): bool => property_exists($schema, $keyword));
+    }
+}
