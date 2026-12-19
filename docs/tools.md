@@ -284,8 +284,10 @@ final class WhoAmI implements RequireMeta
 ## Pagination
 
 `tools/list` passes a cursor to `list()`. When the client sends no cursor, the library
-uses `base64_encode('10|1')` (page size 10, page 1). Each response carries a
-`nextCursor` with the page number increased by one. Decode it to page your data:
+uses `base64_encode('10|1')` (page size 10, page 1). While there are more tools, the
+response carries a `nextCursor` with the page number increased by one. If you have only a
+few tools, ignore the cursor and always return all of them. Otherwise decode it to page
+your data:
 
 ```php
 public function list(string $cursor): array
@@ -301,8 +303,10 @@ The library validates the cursor before it calls `list()`: it must decode to
 other cursor gives `-32602 Invalid params` with the data `{"cursor": "…"}`. The client can
 still change both numbers, so limit the page size if a large page is expensive for you.
 
-> `nextCursor` is always returned, even on the last page. When a page comes back empty,
-> the client has reached the end.
+> To learn whether there is a next page, the library calls `list()` a second time, with the
+> next cursor. `nextCursor` is left out when that page is empty or the same as the current
+> one, so return an empty array past the end. If the second call throws, the current page is
+> still returned, with a `nextCursor`.
 
 ## A complete class-based tool
 

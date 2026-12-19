@@ -29,6 +29,7 @@ use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Tool\ListToolsResult;
 use Alcedo\Rml\McpServer\Result\Tool\Tool;
+use Alcedo\Rml\McpServer\Result\Tool\ToolAnnotations;
 use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Closure;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -62,13 +63,14 @@ class ToolsTest extends TestCase
         return ['io.modelcontextprotocol/serverInfo' => ['name' => 'test-server', 'version' => '1.0.0']];
     }
 
+    #[AllowMockObjectsWithoutExpectations]
     public function testListWrapsTheRepositoryToolsInAResult(): void
     {
         $tools = [['name' => 'search']];
-        $this->repository->expects(self::once())
-            ->method('list')
-            ->with(base64_encode('10|1'))
-            ->willReturn($tools);
+        $this->repository->method('list')->willReturnMap([
+            [base64_encode('10|1'), $tools],
+            [base64_encode('10|2'), [['name' => 'fetch']]],
+        ]);
 
         $procedure = new ToolsProcedure($this->repository);
 
@@ -87,19 +89,104 @@ class ToolsTest extends TestCase
         ], $result->jsonSerialize());
     }
 
+    #[AllowMockObjectsWithoutExpectations]
     public function testListForwardsAGivenCursorToTheRepository(): void
     {
-        $cursor = base64_encode('10|3');
-        $this->repository->expects(self::once())
-            ->method('list')
-            ->with($cursor)
-            ->willReturn([]);
+        $tools = [['name' => 'search']];
+        $this->repository->method('list')->willReturnMap([
+            [base64_encode('10|3'), $tools],
+            [base64_encode('10|4'), [['name' => 'fetch']]],
+        ]);
 
-        $procedure = new ToolsProcedure($this->repository);
+        $result = $this->procedure->list([], base64_encode('10|3'))->jsonSerialize();
 
-        $result = $procedure->list([], $cursor);
+        self::assertSame($tools, $result['tools']);
+        self::assertSame(base64_encode('10|4'), $result['nextCursor']);
+    }
 
-        self::assertSame(base64_encode('10|4'), $result->jsonSerialize()['nextCursor']);
+    /**
+     * @return array<string, array{int, int, int}> Tool count, the container's page size,
+     *                                             and the expected number of pages.
+     */
+    public static function pagedContainers(): array
+    {
+        return [
+            'no tools' => [0, 10, 1],
+            'one short page' => [3, 10, 1],
+            'one full page' => [10, 10, 1],
+            'short last page' => [25, 10, 3],
+            'full last page' => [20, 10, 2],
+            'own smaller page size' => [12, 5, 3],
+            'own larger page size' => [60, 25, 3],
+        ];
+    }
+
+    #[DataProvider('pagedContainers')]
+    #[AllowMockObjectsWithoutExpectations]
+    public function testFollowingNextCursorListsEveryToolOnceAndEnds(int $count, int $size, int $expectedPages): void
+    {
+        $all = $count === 0 ? [] : array_map(static fn (int $i): array => ['name' => "tool-$i"], range(1, $count));
+        $this->repository->method('list')->willReturnCallback(
+            static function (string $cursor) use ($all, $size): array {
+                $page = (int) explode('|', base64_decode($cursor))[1];
+
+                return array_slice($all, ($page - 1) * $size, $size);
+            }
+        );
+
+        $listed = [];
+        $cursor = '';
+        $pages = 0;
+        do {
+            $result = $this->procedure->list([], $cursor)->jsonSerialize();
+            $listed = [...$listed, ...$result['tools']];
+            $cursor = $result['nextCursor'] ?? null;
+            $pages++;
+        } while ($cursor !== null && $pages < 64);
+
+        self::assertNull($cursor);
+        self::assertSame($expectedPages, $pages);
+        self::assertSame($all, $listed);
+    }
+
+    #[DataProvider('unpagedToolCounts')]
+    #[AllowMockObjectsWithoutExpectations]
+    public function testListReturnsNoNextCursorWhenTheContainerIgnoresTheCursor(int $count): void
+    {
+        // New objects on every call, like a container building its descriptors in list().
+        $this->repository->method('list')->willReturnCallback(static fn (): array => array_map(
+            static fn (int $i): array => ['name' => "tool-$i", 'annotations' => new ToolAnnotations("Tool $i")],
+            range(1, $count)
+        ));
+
+        $result = $this->procedure->list([])->jsonSerialize();
+
+        self::assertCount($count, $result['tools']);
+        self::assertArrayNotHasKey('nextCursor', $result);
+    }
+
+    /**
+     * @return array<string, array{int}>
+     */
+    public static function unpagedToolCounts(): array
+    {
+        return ['fewer than a page' => [1], 'exactly a page' => [10], 'more than a page' => [11]];
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testListKeepsThePageWhenLookingAheadFails(): void
+    {
+        $tools = [['name' => 'search']];
+        $this->repository->method('list')->willReturnCallback(
+            static fn (string $cursor): array => $cursor === base64_encode('10|1')
+                ? $tools
+                : throw new ErrorException('DB at 10.0.3.7 is down', -32000)
+        );
+
+        $result = $this->procedure->list([])->jsonSerialize();
+
+        self::assertSame($tools, $result['tools']);
+        self::assertSame(base64_encode('10|2'), $result['nextCursor']);
     }
 
     /**
@@ -150,10 +237,14 @@ class ToolsTest extends TestCase
         }
     }
 
+    #[AllowMockObjectsWithoutExpectations]
     public function testListAcceptsTheLastPageWhoseOffsetFitsInAnInteger(): void
     {
         $last = intdiv(PHP_INT_MAX, 10) - 1;
-        $this->repository->expects(self::once())->method('list')->willReturn([]);
+        $this->repository->method('list')->willReturnMap([
+            [base64_encode('10|' . $last), [['name' => 'search']]],
+            [base64_encode('10|' . ($last + 1)), [['name' => 'fetch']]],
+        ]);
 
         $result = $this->procedure->list([], base64_encode('10|' . $last));
 

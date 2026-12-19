@@ -103,7 +103,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param string $cursor An opaque cursor identifying the page of tools to return; empty
      *                       starts from the first page.
      *
-     * @return ListToolsResult The page of tools and the cursor pointing at the next page.
+     * @return ListToolsResult The page of tools and, unless it is the last one, the cursor
+     *                         pointing at the next page.
      *
      * @throws ErrorException INVALID_PARAMS if the cursor is malformed (the container is
      *                        then not called). Otherwise if the container fails; only the
@@ -124,7 +125,42 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $context
         );
 
-        return new ListToolsResult('complete', $tools, $nextCursor);
+        return new ListToolsResult('complete', $tools, $this->hasNextPage($tools, $nextCursor) ? $nextCursor : null);
+    }
+
+    /**
+     * Tells whether the page after $tools holds further tools. Clients follow
+     * `nextCursor` until it is absent, so returning one after the last page would keep
+     * them paging forever.
+     *
+     * The container returns a plain array, which cannot say whether more follows, so it
+     * is asked for the next page. The number of tools is deliberately not compared with
+     * the page size: a container may use a page size of its own or filter a page after
+     * slicing it, and its remaining tools would then be silently hidden.
+     *
+     * @param array $tools The page just listed.
+     * @param string $nextCursor The cursor of the page after it.
+     *
+     * @return bool False if the next page is empty or repeats this one, as with a
+     *              container that ignores the cursor.
+     */
+    private function hasNextPage(array $tools, string $nextCursor): bool
+    {
+        if ($tools === []) {
+            return false;
+        }
+
+        try {
+            $nextTools = $this->toolsContainer->list($nextCursor);
+
+            // Compared as the client would see them: descriptors may hold objects, which
+            // a container can build anew on each call.
+            return $nextTools !== [] && json_encode($nextTools) !== json_encode($tools);
+        } catch (\Throwable) {
+            // This page is fine, so it is still returned. The failure is reported and
+            // logged if the client asks for the next page.
+            return true;
+        }
     }
 
     /**
