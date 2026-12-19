@@ -87,11 +87,11 @@ flowchart TD
     CT -- yes --> AC{"Accept allows<br/>application/json?"}
     AC -- no --> E406[406 · -32600]
     AC -- yes --> J{Valid JSON,<br/>single message?}
-    J -- bad JSON --> E700[-32700 Parse error]
+    J -- bad JSON --> E700[400 · -32700 Parse error]
     J -- not a request --> E400c[400 · -32600]
     J -- batch --> E400b[400 · batch rejected]
     J -- yes --> META{"_meta has protocolVersion<br/>and clientCapabilities?"}
-    META -- no --> E602[-32602]
+    META -- no --> E602[400 · -32602]
     META -- yes --> H{"MCP-Protocol-Version, Mcp-Method<br/>(and Mcp-Name) match the body?"}
     H -- no --> E020[400 · -32020 Header mismatch]
     H -- yes --> V{Protocol version supported?}
@@ -161,9 +161,12 @@ final class BearerTokenValidator implements RequestValidatorInterface
 | A notification (the message had no `id`) | `202`, empty body |
 | A notification that was rejected, e.g. malformed or with headers that do not match | The status of the failure, normally `400`, empty body |
 | A validation failure (`ProcedureException`) | The exception's status: `400`, `403`, `405`, `406` or `415` |
+| The body is not valid JSON (`-32700`) | `400` |
+| `_meta`, or the protocol version or client capabilities in it, is missing (`-32602`) | `400` |
+| `_meta` is not an object, or the protocol version is not a string (`-32602`) | `400` |
 | `Method not found` (`-32601`), including an unknown tool name | `404` |
 | `Unsupported protocol version` (`-32022`), for any method | `400` |
-| Any other JSON-RPC error | `200`, with the error in the body |
+| Any other JSON-RPC error, raised while running the method (e.g. `-32602` for invalid tool arguments) | `200`, with the error in the body |
 
 ### Example exchange
 
