@@ -21,6 +21,15 @@ use Psr\Container\ContainerInterface;
 interface ToolsContainer extends ContainerInterface
 {
     /**
+     * Returns one page of tools. "tools/list" calls this twice per request: for the
+     * requested page, and for the one after it to learn whether there is one. An empty
+     * page, or the same page again, means there is not, so an implementation that does
+     * not page can ignore the cursor and always return all of its tools.
+     *
+     * An empty page always ends the list, even if later pages hold tools. An
+     * implementation that filters its tools (e.g. by permission) must therefore filter
+     * them before slicing a page, or a page filtered to empty hides the ones after it.
+     *
      * @param string $cursor An opaque cursor identifying the page of tools to return.
      *
      * @return array Tool descriptions
