@@ -61,6 +61,7 @@ MCP distinguishes two kinds of failure in `tools/call`:
 | A PHP `Error` from a tool body | `-32603` | ❌ |
 | An `Error` from binding the arguments to the tool's parameters | `-32602` *"The arguments do not match the tool's parameters"* | library text |
 | `ValidationException` (containers, hooks, providers) | `-32602` | ❌ |
+| `ValidationException` from `ProvideCacheHints::getCacheHints()` | `-32603`, because the hints are the server's own decision | ❌ |
 | `MissingPromptArgumentException` for a declared, missing argument | `-32602` *"Argument "x" is required."* | library text |
 | `JsonRpc\Exception\ErrorException` with a standard code | That code, with its standard message | ❌ |
 | `ErrorException` with a code in the server range (`-32000`…`-32099`) | That code. `RATE_LIMITED` keeps its integer `limit`, `retryAfterSeconds` and `resetAt` | ❌ (generic or known message) |
@@ -69,13 +70,17 @@ MCP distinguishes two kinds of failure in `tools/call`:
 | Your result fails its own output schema, or a container returns invalid contents | `-32603` | ❌ |
 
 The `data` of a translated error contains only identifiers composed by the library, such
-as `{"tool": "name"}`, `{"prompt": "name"}` or `{"uri": "…"}`.
+as `{"tool": "name"}`, `{"prompt": "name"}`, `{"uri": "…"}` or `{"cursor": "…"}`.
 
 The same translation applies to the `list()` (and `listTemplates()`) methods of the tools,
 prompts and resources containers. There the data is the cursor the client sent,
 `{"cursor": "…"}`. A `ValidationException` there usually means a cursor the container cannot
 decode, so it is logged at `info`. `tools/list` rejects a malformed cursor itself, with the
 same `-32602` error, without calling the container or logging.
+
+`tools/list` also calls `list()` for the next page, to learn whether there is one. What that
+second call throws is neither sent nor logged. The client gets the current page with a
+`nextCursor`, and the error is handled as above if the client asks for the next page.
 
 > To send a specific JSON-RPC code, throw an `ErrorException` with that code, for example
 > `new ErrorException('…', ErrorCodes::INVALID_PARAMS->value)`. Do not count on the
@@ -94,14 +99,14 @@ $transport = new HttpTransport($request, $response, $logger);
 ```
 
 Each entry has a short message that the client cannot influence, identifying context
-(`tool`, `prompt` or `uri`), and the original exception under `exception`. Log levels:
+(`tool`, `prompt`, `uri` or `cursor`), and the original exception under `exception`. Log levels:
 
 | Level | Events |
 |-------|--------|
 | `debug` | Rate-limit denials, including a `RATE_LIMITED` raised by your own code |
 | `info` | Unknown tool, arguments that do not bind, resource not found, `ValidationException` from called code |
 | `warning` | An exception from a tool body, a hook failure, an `ErrorException` from called code |
-| `error` | A PHP `Error` in a tool, a failed output schema, a registered tool that cannot be built, a store or key-resolver failure |
+| `error` | A PHP `Error` in a tool, a failed output schema, a registered tool that cannot be built, invalid caching hints from `getCacheHints()`, a store or key-resolver failure |
 
 **Without a logger** almost nothing is recorded, on purpose. A client could trigger
 those failures as often as it likes, so they must not end up in a shared log

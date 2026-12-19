@@ -52,7 +52,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 
 | Interface | Methods |
 |-----------|---------|
-| `ToolsContainer` extends PSR-11 | `list(string $cursor): array` (tool descriptor arrays); `get()` / `has()` |
+| `ToolsContainer` extends PSR-11 | `list(string $cursor): array` (tool descriptor arrays, empty past the last page; called twice per `tools/list`); `get()` / `has()` |
 | `PromptsContainer` extends PSR-11 | `list(string $cursor = ''): Prompt[]`; `get(): Prompt` / `has()` |
 | `ResourcesContainer` | `list(string $cursor = ''): Resource[]`, `read(string $uri): ResourceContents[]\|Result`, `listTemplates(string $cursor = ''): ResourceTemplate[]` |
 | `CompletionProvider` | `complete(PromptReference\|ResourceTemplateReference $ref, string $argumentName, string $argumentValue, array $contextArguments = []): array{values, total?, hasMore?}` |
@@ -63,7 +63,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | Class | Constructor | JSON-RPC methods |
 |-------|-------------|------------------|
 | `ServerProcedure` | `()` | `server/discover` → `discover(array $_meta)` |
-| `ToolsProcedure` (final) | `(ToolsContainer, ?RateLimitGuard = null, ?LoggerInterface = null)` | `tools/list` → `list($_meta, $cursor = '')`; `tools/call` → `call($name, $arguments = [], $requestState = '', $inputResponses = [], $_meta = [])` |
+| `ToolsProcedure` (final) | `(ToolsContainer, ?RateLimitGuard = null, ?LoggerInterface = null)` | `tools/list` → `list($_meta, $cursor = '')`; `tools/call` → `call($name, $arguments = [], $requestState = '', $inputResponses = [], $_meta = [])`. Also `nextCursor(string $prevCursor): string`, which throws `-32602` for a malformed cursor |
 | `PromptsProcedure` | `(PromptsContainer, ?LoggerInterface = null)` | `prompts/list`, `prompts/get` → `get($name, $arguments = [], $requestState = '', $inputResponses = [], $_meta = [])` |
 | `ResourcesProcedure` | `(ResourcesContainer, ?LoggerInterface = null)` | `resources/list`, `resources/read` → `read($uri, $requestState = '', $inputResponses = [], $_meta = [])`, `resources/templates/list` → `listTemplates()` |
 | `CompletionProcedure` (final) | `(CompletionProvider, ?LoggerInterface = null)` | `completion/complete` → `complete(array $ref, array $argument, array $context = [], array $_meta = [])` |

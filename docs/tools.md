@@ -28,7 +28,7 @@ namespace Alcedo\Rml\McpServer\Repository;
 
 interface ToolsContainer extends \Psr\Container\ContainerInterface
 {
-    /** @return array Tool descriptors for the requested page */
+    /** @return array Tool descriptors for the requested page; empty past the end */
     public function list(string $cursor): array;
 
     // inherited from PSR-11:
@@ -302,6 +302,10 @@ The library validates the cursor before it calls `list()`: it must decode to
 `<page size>|<page>`, two non-negative integers whose product fits in a PHP integer. Any
 other cursor gives `-32602 Invalid params` with the data `{"cursor": "…"}`. The client can
 still change both numbers, so limit the page size if a large page is expensive for you.
+
+When `list()` throws, the client gets the same `{"cursor": …}` data, never your message. An
+`ErrorException` keeps only its code, and a `ValidationException` gives `-32602`. See
+[Error handling](error-handling.md).
 
 > To learn whether there is a next page, the library calls `list()` a second time, with the
 > next cursor. `nextCursor` is left out when that page is empty or the same as the current

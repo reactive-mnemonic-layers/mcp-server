@@ -177,6 +177,14 @@ classDiagram
 A tool or a resources container can return any `Result`, including your own subclass. It
 is sent exactly as built.
 
+> Pass everything after the first two constructor arguments of a result **by name**. The
+> optional parameters differ between the result classes (some have caching hints before
+> `meta`, some do not), and new ones may be added before `meta`:
+>
+> ```php
+> new ReadResourceResult('complete', $contents, ttlMs: 60_000, cacheScope: 'private', meta: $meta);
+> ```
+
 ## `_meta` and the reserved namespace
 
 `_meta` is MCP's extension point. Keys use a reverse-DNS prefix:

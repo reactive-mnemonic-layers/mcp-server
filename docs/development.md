@@ -6,6 +6,7 @@
 .
 ├── composer.json
 ├── phpunit.xml.dist
+├── CHANGELOG.md          # notable changes and upgrade steps
 ├── examples/
 │   ├── server.php        # a complete server configurations: tools, prompts, resources, completions, subscriptions
 │   ├── stdio.php         # stdio bootstrap: serve() until EOF
@@ -79,7 +80,7 @@ printf '%s\n' \
    parameters are bound **by name** from `params`, so include `array $_meta`.
 3. Add a nullable constructor parameter to `McpProtocol` (at the end, to stay backwards
    compatible) and call `loadProcedureMap()` for it in `init()`.
-4. Add tests under `tests/Procedures/` and document the group in `docs/`.
+4. Add tests under `tests/Procedures/`, document the group in `docs/` and add it to `CHANGELOG.md`.
 
 ## Known limitations
 

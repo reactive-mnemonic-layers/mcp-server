@@ -19,7 +19,7 @@ documents explain how the library works inside.
 7. [Multi-round-trip requests](multi-round-trip.md): ask the client for input in the middle of a request.
 8. [Rate limiting](rate-limiting.md): throttle `tools/call`.
 9. [Transports](transports.md): stdio, Streamable HTTP, and writing your own.
-10. [Content & models](content-and-models.md): content blocks, annotations, icons, `_meta`.
+10. [Content & models](content-and-models.md): content blocks, annotations, icons, `_meta`, caching hints.
 11. [Error handling & logging](error-handling.md): what clients see when something fails.
 
 ## Technical documentation
@@ -28,6 +28,7 @@ documents explain how the library works inside.
 - [`tools/call` internals](tools-call-internals.md): the full call pipeline and error classification.
 - [API reference](api-reference.md): every public type, grouped by namespace.
 - [Development](development.md): project layout, tests, conventions, known limitations.
+- [Changelog](../CHANGELOG.md): notable changes and upgrade steps.
 
 ## Conventions used in these docs
 

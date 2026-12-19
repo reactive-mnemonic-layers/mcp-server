@@ -74,7 +74,7 @@ final class Tools implements ToolsContainer
     public function __construct()
     {
         $this->tools = [
-            'add' => fn (int $a, int $b): int => $a + $b;   // a Closure is run with the arguments
+            'add' => fn (int $a, int $b): int => $a + $b,   // a Closure is run with the arguments
         ];
     }
     
@@ -150,13 +150,13 @@ The full documentation is in [`docs/`](docs/README.md).
 | [Getting started](docs/getting-started.md) | Installation, wiring a server, running it over stdio and HTTP, connecting a client |
 | [Tools](docs/tools.md) | Tool descriptors, the callable shapes that run, schemas, return values, errors, `_meta` |
 | [Prompts](docs/prompts.md) | Prompt definitions, arguments, message templates, content types, custom prompts |
-| [Resources](docs/resources.md) | Resources, templates, reading contents, not-found handling |
+| [Resources](docs/resources.md) | Resources, templates, reading contents, not-found handling, caching hints |
 | [Completions](docs/completions.md) | Argument autocompletion for prompts and resource templates |
 | [Subscriptions & notifications](docs/subscriptions.md) | `subscriptions/listen`, notification emitters, polling model |
 | [Multi-round-trip requests](docs/multi-round-trip.md) | Pausing a request to ask the client for input (elicitation) |
 | [Rate limiting](docs/rate-limiting.md) | Attribute, dynamic and self-managed limits, stores, key resolvers |
 | [Transports](docs/transports.md) | stdio and Streamable HTTP, header validation, HTTP status codes, custom transports |
-| [Content & models](docs/content-and-models.md) | Content blocks, annotations, icons, `_meta`, the reserved namespace |
+| [Content & models](docs/content-and-models.md) | Content blocks, annotations, icons, `_meta`, the reserved namespace, caching hints |
 | [Error handling & logging](docs/error-handling.md) | Error codes, what clients see, logging, dev mode |
 
 **Technical documentation**
@@ -167,6 +167,7 @@ The full documentation is in [`docs/`](docs/README.md).
 | [`tools/call` internals](docs/tools-call-internals.md) | Step-by-step flow and the error classification of a tool call |
 | [API reference](docs/api-reference.md) | Every public class and interface, grouped by namespace |
 | [Development](docs/development.md) | Project layout, running tests, conventions, known limitations |
+| [Changelog](CHANGELOG.md) | Notable changes and upgrade steps |
 
 ## Development
 

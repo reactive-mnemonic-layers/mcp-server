@@ -1,0 +1,65 @@
+# Changelog
+
+Notable changes to `alcedo-rml/mcp-server`. Nothing has been released yet: the entries
+below describe changes on the `develop` branch, for projects that already use it, and
+will become part of the notes of the first tagged release.
+
+## Unreleased
+
+### Upgrade steps
+
+- **`ReadResourceResult` has new constructor parameters before `$meta`.** `$ttlMs` and
+  `$cacheScope` are now the 3rd and 4th parameters, in the same order as in the list
+  results. Code that passes `$meta` as the 3rd argument gets a `TypeError`. This affects
+  a resources container that returns its own `ReadResourceResult`. Pass `meta` and
+  `additionalProperties` as named arguments
+  ([#28](https://github.com/reactive-mnemonic-layers/mcp-server/pull/28)):
+
+  ```php
+  // before
+  new ReadResourceResult('complete', $contents, $meta, $additionalProperties);
+  // after
+  new ReadResourceResult('complete', $contents, meta: $meta, additionalProperties: $additionalProperties);
+  ```
+
+- **Invalid caching hints throw a `ValidationException`.** `ttlMs` must be zero or
+  positive, and `cacheScope` must be `"public"` or `"private"`. This applies to
+  `Model\Server` and to every cacheable result. Such values were sent to the client before
+  ([#32](https://github.com/reactive-mnemonic-layers/mcp-server/pull/32)).
+- **`tools/list` accepts only cursors in the library's own format**, the base64 encoding
+  of `<page size>|<page>`. A `ToolsContainer` no longer receives any other cursor
+  ([#37](https://github.com/reactive-mnemonic-layers/mcp-server/pull/37)).
+- **`ToolsContainer::list()` is called twice per `tools/list` request**, and an empty page
+  ends the list. If you filter the tools, filter them before you slice the page
+  ([#39](https://github.com/reactive-mnemonic-layers/mcp-server/pull/39)).
+- **stdio servers should send PHP's own diagnostics to stderr**, with
+  `ini_set('display_errors', 'stderr')` at the top of the script. See
+  [Transports](docs/transports.md#stdio)
+  ([#37](https://github.com/reactive-mnemonic-layers/mcp-server/pull/37)).
+
+### Added
+
+- `Contract\ProvideCacheHints`: a resources container can set `ttlMs` and `cacheScope` of
+  the `resources/read`, `resources/list` and `resources/templates/list` results
+  ([#33](https://github.com/reactive-mnemonic-layers/mcp-server/pull/33)).
+- `Utility\Cache::SCOPES`, the allowed cache scopes
+  ([#32](https://github.com/reactive-mnemonic-layers/mcp-server/pull/32)).
+
+### Fixed
+
+- `resources/read` results carry the required `ttlMs` and `cacheScope`. Clients that
+  validate responses rejected them before
+  ([#28](https://github.com/reactive-mnemonic-layers/mcp-server/pull/28)).
+- `tools/list` leaves out `nextCursor` on the last page. Clients that follow it, such as
+  MCP Inspector, never finished before
+  ([#39](https://github.com/reactive-mnemonic-layers/mcp-server/pull/39)).
+- A malformed `tools/list` cursor gives `-32602 Invalid params`, instead of PHP warnings
+  and wrong next cursors
+  ([#37](https://github.com/reactive-mnemonic-layers/mcp-server/pull/37)).
+
+### Security
+
+- The message and data of an `ErrorException` thrown by a container's `list()` or
+  `listTemplates()` no longer reach the client, and the exception is logged. A
+  `ValidationException` there gives `-32602` instead of `-32603`
+  ([#35](https://github.com/reactive-mnemonic-layers/mcp-server/pull/35)).
