@@ -85,7 +85,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `HttpTransport` | `(RequestInterface $input, ResponseInterface $output, ?LoggerInterface = null, ?RequestValidatorInterface[] $validators = null, int $keepAliveMs = 15000)` | `getOutput(): ResponseInterface` |
 | `EventStream` (final) | – | The body of a `subscriptions/listen` response: reading it waits for events |
 | `Validation\RequestValidatorInterface` | `validate(RequestInterface): void` | |
-| `Validation\OriginHeaderValidator` | `(array $allowedOrigins = [])` | Empty list: same origin only |
+| `Validation\OriginHeaderValidator` | `(array $allowedOrigins = [])` | Empty list: only loopback origins that match `Host` |
 | `Validation\HttpMethodValidator` | `(array $allowedMethods = ['POST'])` | |
 | `Validation\ContentTypeValidator` | `(array $supportedContentTypes = ['application/json'])` | |
 | `Validation\AcceptHeaderValidator` | `(array $supportedMediaTypes = ['application/json'])` | |

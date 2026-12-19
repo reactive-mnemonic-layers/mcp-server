@@ -106,7 +106,7 @@ The four input validators (`Transport\Validation\*`) run in this order by defaul
 
 | Validator | Rule | Failure |
 |-----------|------|---------|
-| `OriginHeaderValidator(array $allowedOrigins = [])` | No `Origin` header: allowed. If the allow-list is empty, only a **same-origin** request (host and port equal to `Host`) is allowed. Otherwise the origin must be on the list exactly. | `403` |
+| `OriginHeaderValidator(array $allowedOrigins = [])` | No `Origin` header: allowed. If the allow-list is empty, only `localhost`, `127.0.0.1` and `[::1]` are allowed, with the host and port of `Host`. Otherwise the origin must be on the list exactly. See [Browser origins](#browser-origins). | `403` |
 | `HttpMethodValidator(array $allowedMethods = ['POST'])` | The request method must be allowed | `405` |
 | `ContentTypeValidator(array $supported = ['application/json'])` | `Content-Type` must be present and its media type supported (parameters such as `charset` are ignored) | `400` when missing, `415` when unsupported |
 | `AcceptHeaderValidator(array $supported = ['application/json'])` | An empty `Accept`, `*/*`, or a header that contains a supported type passes | `406` |
@@ -129,8 +129,33 @@ or not encoded correctly, gives `-32020`:
 Mcp-Name: =?base64?0YLRitGA0YHQuA==?=
 ```
 
+#### Browser origins
+
+Browsers send an `Origin` header, most other MCP clients do not. By default, the only pages that
+can use the server are those it serves itself on the same machine, such as
+`http://localhost:8080`. Every other origin gets `403`, **also the server's own public domain**.
+
+The reason is DNS rebinding: a malicious website makes its domain point to `127.0.0.1`, and the
+visitor's browser then sends its requests to a server on the visitor's machine. `Origin` and
+`Host` both have the attacker's domain, so that they are equal proves nothing.
+
+If browsers use your server, list the origins of those pages exactly as the browser sends them:
+scheme, host, and the port unless it is the default one, without a slash at the end. A list
+replaces the default, so add the `localhost` origins you still need.
+
+For a page on another origin than the server, that is not enough. The browser first asks for
+permission with an `OPTIONS` request (CORS), which the library does not answer. Your application
+or web server has to answer it, and has to send the `Access-Control-Allow-*` headers.
+
+The check relies on the browser to send `Origin`, as current browsers do with every `POST`. A
+request without it is accepted, because most MCP clients send none. So it does not replace
+authentication, and a server for local use should only listen on `127.0.0.1`.
+
+#### Custom validators
+
 Pass your own validator list to allow browser origins or more methods. **Passing a list
-replaces the default list**, so include every validator you want:
+replaces the default list**, so include every validator you want. Without an
+`OriginHeaderValidator`, nothing stops DNS rebinding:
 
 ```php
 use Alcedo\Rml\McpServer\Transport\Validation\{AcceptHeaderValidator, ContentTypeValidator, HttpMethodValidator, OriginHeaderValidator};
