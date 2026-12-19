@@ -13,6 +13,7 @@ use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\MissingHeaderException;
 use Alcedo\Rml\McpServer\Exception\NotAcceptableException;
+use Alcedo\Rml\McpServer\Exception\OriginNotAllowedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedContentTypeException;
@@ -439,6 +440,20 @@ class HttpTransportTest extends TestCase
 
         $this->expectException(UnsupportedHttpMethodException::class);
         $this->expectExceptionMessageIs($message);
+        $this->transport()->validateInput();
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidateInputRejectsDnsRebindingByDefault(): void
+    {
+        $this->request = new HttpRequest('POST', '/mcp', [
+            'Host' => 'evil.example',
+            'Origin' => 'http://evil.example',
+            'Content-Type' => 'application/json',
+            'Accept' => 'application/json',
+        ]);
+
+        $this->expectException(OriginNotAllowedException::class);
         $this->transport()->validateInput();
     }
 
