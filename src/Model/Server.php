@@ -151,13 +151,21 @@ class Server implements Model, JsonSerializable
     }
 
     /**
+     * The server's fields as sent to the client. The capabilities, and each of them, must
+     * be JSON objects even when empty, where a PHP array would be encoded as `[]`.
+     *
      * @return array
      */
     public function properties(): array
     {
+        $capabilities = array_map(
+            static fn (mixed $flags): mixed => $flags === [] ? new \stdClass() : $flags,
+            $this->capabilities()
+        );
+
         return [
             'supportedVersions' => $this->supportedVersions(),
-            'capabilities' => $this->capabilities(),
+            'capabilities' => (object) $capabilities,
             'instructions' => $this->instructions(),
             'ttlMs' => $this->ttlMs(),
             'cacheScope' => $this->cacheScope(),

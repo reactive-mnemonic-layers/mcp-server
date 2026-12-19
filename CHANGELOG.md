@@ -69,6 +69,9 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
+- `server/discover` sends `"capabilities": {}` instead of `[]` for a server without tools,
+  prompts, resources or completions. Clients that validate responses rejected it before
+  ([#50](https://github.com/reactive-mnemonic-layers/mcp-server/issues/50)).
 - Over HTTP, a request without `_meta`, or without the protocol version or client
   capabilities in it, and a body that is not valid JSON give status `400` instead of `200`.
   The error in the body is the same

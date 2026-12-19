@@ -22,7 +22,7 @@ class ServerResultTest extends TestCase
 
         $result = new ServerResult('complete', $server);
 
-        self::assertSame([
+        self::assertEquals([
             'resultType' => 'complete',
             '_meta' => [
                 'io.modelcontextprotocol/serverInfo' => [
@@ -31,11 +31,18 @@ class ServerResultTest extends TestCase
                 ],
             ],
             'supportedVersions' => ['2026-07-28'],
-            'capabilities' => ['tools' => ['listChanged' => true]],
+            'capabilities' => (object) ['tools' => ['listChanged' => true]],
             'instructions' => 'Usage instructions',
             'ttlMs' => 60000,
             'cacheScope' => 'private',
         ], $result->jsonSerialize());
+    }
+
+    public function testAServerWithoutCapabilitiesIsEncodedWithAnEmptyObject(): void
+    {
+        $result = new ServerResult('complete', new Server('test-server', '1.0.0'));
+
+        self::assertStringContainsString('"capabilities":{}', json_encode($result));
     }
 
     public function testPropertiesReturnsTheWrappedServerProperties(): void
@@ -44,7 +51,7 @@ class ServerResultTest extends TestCase
 
         $result = new ServerResult('complete', $server);
 
-        self::assertSame($server->properties(), $result->properties());
+        self::assertEquals($server->properties(), $result->properties());
     }
 
     public function testMetaReflectsTheWrappedServerInfo(): void
