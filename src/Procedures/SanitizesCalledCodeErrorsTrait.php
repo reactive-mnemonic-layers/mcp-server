@@ -23,8 +23,8 @@ trait SanitizesCalledCodeErrorsTrait
      * with this package's own message and only $data. A code that must not be sent is
      * replaced first (see {@see McpErrorCodes::toAllowedCode()}), and one that is neither
      * a standard JSON-RPC code, a server-error code (-32000 to -32099) nor RATE_LIMITED
-     * becomes INTERNAL_ERROR. A RATE_LIMITED one also keeps its integer retry hints. The
-     * original stays as the previous exception, server-side.
+     * becomes INTERNAL_ERROR. A RATE_LIMITED one also keeps its integer retry hints, and a
+     * MISSING_REQUIRED_CLIENT_CAPABILITY one the names of the capabilities. The original stays as the previous exception, server-side.
      *
      * @param ErrorException $exception The error raised by called code.
      * @param array $data The client-visible data, composed by the procedure.
@@ -37,13 +37,21 @@ trait SanitizesCalledCodeErrorsTrait
         array $data,
         string $rateLimitMessage = 'Rate limit exceeded'
     ): DeliberateErrorException {
+        if ($exception->getCode() === McpErrorCodes::MISSING_REQUIRED_CLIENT_CAPABILITY->value) {
+            $original = $this->originalData($exception);
+            $missing = $this->capabilityNames(is_array($original) ? $original['requiredCapabilities'] ?? null : null);
+
+            // MCP requires the capabilities in this error. Without them it would not tell the
+            // client anything.
+            return $missing === []
+                ? DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, $data)
+                : $this->missingCapabilityError($missing, $exception);
+        }
+
         if ($exception->getCode() === McpErrorCodes::RATE_LIMITED->value) {
             // The same retry hints this package's own denial carries, and only as
-            // integers, so nothing else can ride along. Read directly: toError() can
-            // throw, and a subclass that skipped the parent constructor never set the
-            // property.
-            $property = new \ReflectionProperty(ErrorException::class, 'data');
-            $original = $property->isInitialized($exception) ? $property->getValue($exception) : [];
+            // integers, so nothing else can ride along.
+            $original = $this->originalData($exception);
             foreach (['limit', 'retryAfterSeconds', 'resetAt'] as $field) {
                 if (is_array($original) && is_int($original[$field] ?? null)) {
                     $data[$field] = $original[$field];
@@ -69,6 +77,77 @@ trait SanitizesCalledCodeErrorsTrait
         }
 
         return DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, $data);
+    }
+
+    /**
+     * Reads the data of an ErrorException directly: toError() can throw, and a subclass that
+     * skipped the parent constructor never set the property.
+     *
+     * @param ErrorException $exception The error raised by called code.
+     *
+     * @return mixed The data, which must not reach the client unchecked.
+     */
+    private function originalData(ErrorException $exception): mixed
+    {
+        $property = new \ReflectionProperty(ErrorException::class, 'data');
+
+        return $property->isInitialized($exception) ? $property->getValue($exception) : [];
+    }
+
+    /**
+     * Takes the capabilities MCP defines, and the names of extensions, out of what called code
+     * gave as `requiredCapabilities`. Any settings in them are dropped.
+     *
+     * @param mixed $capabilities The capabilities, in the shape of MCP's `ClientCapabilities`.
+     *
+     * @return array<string, object> The capabilities, with the features of each.
+     */
+    private function capabilityNames(mixed $capabilities): array
+    {
+        $names = [];
+        $known = [
+            'elicitation' => '/^(form|url)$/D',
+            'sampling' => '/^(tools|context)$/D',
+            'roots' => '/(*FAIL)/',
+            'extensions' => '#^[a-z0-9.-]+/[a-z0-9._-]+$#Di',
+        ];
+        $capabilities = is_object($capabilities) ? get_object_vars($capabilities) : $capabilities;
+        foreach (is_array($capabilities) ? $capabilities : [] as $capability => $features) {
+            if (!isset($known[$capability]) || (!is_array($features) && !is_object($features))) {
+                continue;
+            }
+
+            $features = array_keys(is_object($features) ? get_object_vars($features) : $features);
+            $features = preg_grep($known[$capability], array_map(strval(...), $features));
+            if ($features !== [] || $capability !== 'extensions') {
+                $names[$capability] = (object) array_map(static fn (): object => (object) [], array_flip($features));
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * @param array<string, object> $missing The capabilities the client did not declare, with
+     *                                       the features of each.
+     * @param \Throwable|null $previous The underlying failure, kept server-side only.
+     *
+     * @return DeliberateErrorException
+     */
+    private function missingCapabilityError(array $missing, ?\Throwable $previous = null): DeliberateErrorException
+    {
+        $names = [];
+        foreach ($missing as $capability => $features) {
+            $features = array_keys(get_object_vars($features));
+            $names[] = $capability . ($features === [] ? '' : ' (' . implode(', ', $features) . ')');
+        }
+
+        return DeliberateErrorException::of(
+            McpErrorCodes::MISSING_REQUIRED_CLIENT_CAPABILITY,
+            $previous,
+            ['requiredCapabilities' => $missing],
+            'Server requires client capabilities that were not declared: ' . implode(', ', $names)
+        );
     }
 
     /**

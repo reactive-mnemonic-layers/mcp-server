@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Result;
 
+use Alcedo\Rml\McpServer\Exception\InvalidInputRequestsException;
 use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use PHPUnit\Framework\TestCase;
 
@@ -41,10 +42,10 @@ class InputRequestsResultTest extends TestCase
         self::assertSame(['inputRequests' => $inputRequests], $result->properties());
     }
 
-    public function testPropertiesAreEmptyWhenNeitherInputRequestsNorRequestStateAreGiven(): void
+    public function testEitherInputRequestsOrARequestStateIsRequired(): void
     {
-        $result = new InputRequestsResult([], '');
+        $this->expectException(InvalidInputRequestsException::class);
 
-        self::assertSame([], $result->properties());
+        new InputRequestsResult([], '');
     }
 }

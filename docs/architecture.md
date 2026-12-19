@@ -237,6 +237,7 @@ Procedures share behaviour through traits:
 |-------|---------|---------|
 | `Model\ServerAwareTrait` | Server, Tools, Prompts, Resources, `McpProtocol` | Holds the `Server`; `assertServerIsSame()` |
 | `Procedures\SanitizesCalledCodeErrorsTrait` | Tools, Prompts, Resources, Completion | Translates and logs errors from called code |
+| `Procedures\ChecksInputRequestsTrait` | Tools, Resources | Checks input requests against the client's capabilities |
 | `Model\MultiRoundTripWiringTrait` | Tools, Resources | Passes `requestState`, `inputResponses` and `_meta` to a primitive |
 | `Model\ReservedMetaTrait` | Tools, Prompts, Resources, `Prompt` | Merges contributed `_meta`, removing `com.alcedo-rml/` keys |
 | `Model\ResolvesPrimitiveObjectTrait` | Tools | Decides whether a tool value can be run and finds its object or class |

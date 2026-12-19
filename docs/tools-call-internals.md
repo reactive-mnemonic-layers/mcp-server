@@ -32,7 +32,9 @@ flowchart TD
     RUN -- other Error --> E603b["-32603 (error)"]
     RUN --> RES{"content instanceof Result?"}
     STATIC --> RES
-    RES -- yes --> RAW([Return content as is])
+    RES -- yes --> CAP{"asks for input the client<br/>cannot give?"}
+    CAP -- yes --> E021["-32021 + requiredCapabilities (info)"]
+    CAP -- no --> RAW([Return content as is])
     RES -- no --> PREP["prepareContent: ContentBlock / text / JSON text"]
     PREP --> POST["postToolExecution:<br/>SchemaAwareClass? validate against getOutputSchema()<br/>ProvideMeta? merge getMeta() without reserved keys"]
     POST -- output invalid --> E603c["-32603 (error)"]
@@ -68,7 +70,8 @@ flowchart TD
    wrong argument type on entry to the tool's own function. An `Error` from deeper in
    the tool is an internal error.
 8. **Result shaping.**
-   - A `Result` is returned **as is**. It gets no `_meta` merge and no output validation.
+   - A `Result` is returned **as is**. It gets no `_meta` merge and no output validation. Only
+     its input requests are checked against the client's capabilities.
    - A `ContentBlock` is used as the content.
    - An array, or an object that is not a block, becomes `TextContent(json_encode(value))`
      plus `structuredContent`.

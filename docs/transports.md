@@ -180,6 +180,7 @@ final class BearerTokenValidator implements RequestValidatorInterface
 | `Method not found` (`-32601`), including an unknown tool name | `404` |
 | `Unsupported protocol version` (`-32022`), for any method | `400` |
 | `Header mismatch` (`-32020`) | `400` |
+| A client capability is missing (`-32021`) | `400` |
 | Any other JSON-RPC error, raised while running the method (e.g. `-32602` for invalid tool arguments) | `200`, with the error in the body |
 
 ### Example exchange
