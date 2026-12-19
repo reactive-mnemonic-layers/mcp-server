@@ -62,10 +62,16 @@ final class CompletionProcedure implements McpProcedure, McpPrimitive
      */
     public function complete(array $ref, array $argument, array $context = [], array $_meta = []): CompleteResult
     {
-        // This package's own validation of the CLIENT's `ref`, outside the provider's
+        // This package's own validation of the CLIENT's parameters, outside the provider's
         // try below: its message describes that input, so it is shown.
         try {
             $reference = $this->resolveReference($ref);
+            if (!is_string($argument['name'] ?? null) || !is_string($argument['value'] ?? null)) {
+                throw new ValidationException('The argument must have a "name" and a "value", both strings');
+            }
+            if (!is_array($context['arguments'] ?? [])) {
+                throw new ValidationException('The context arguments must be an object');
+            }
         } catch (ValidationException $exception) {
             throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, [
                 'ref' => $ref,
@@ -77,8 +83,8 @@ final class CompletionProcedure implements McpProcedure, McpPrimitive
         try {
             $completion = $this->completionProvider->complete(
                 $reference,
-                (string) ($argument['name'] ?? ''),
-                (string) ($argument['value'] ?? ''),
+                $argument['name'],
+                $argument['value'],
                 $context['arguments'] ?? []
             );
 
@@ -125,7 +131,7 @@ final class CompletionProcedure implements McpProcedure, McpPrimitive
             'ref/resource' => ResourceTemplateReference::fromArray($ref),
             default => throw new ValidationException(sprintf(
                 'Unrecognized completion reference type "%s"',
-                (string) ($ref['type'] ?? '')
+                is_string($ref['type'] ?? '') ? $ref['type'] ?? '' : get_debug_type($ref['type'])
             )),
         };
     }

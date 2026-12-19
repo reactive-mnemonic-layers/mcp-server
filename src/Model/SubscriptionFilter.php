@@ -2,6 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Model;
 
+use Alcedo\Rml\McpServer\Exception\ValidationException;
+
 /**
  * The set of change notifications a client opts in to on a
  * "subscriptions/listen" stream, as defined by the MCP specification.
@@ -35,14 +37,21 @@ final readonly class SubscriptionFilter implements \JsonSerializable
      * @param array $data The decoded `notifications` parameter.
      *
      * @return self
+     *
+     * @throws ValidationException If `resourceSubscriptions` is not an array of strings.
      */
     public static function fromArray(array $data): self
     {
+        $uris = $data['resourceSubscriptions'] ?? [];
+        if (!is_array($uris) || !array_all($uris, static fn (mixed $uri): bool => is_string($uri))) {
+            throw new ValidationException('resourceSubscriptions must be an array of strings');
+        }
+
         return new self(
             ($data['toolsListChanged'] ?? false) === true,
             ($data['promptsListChanged'] ?? false) === true,
             ($data['resourcesListChanged'] ?? false) === true,
-            $data['resourceSubscriptions'] ?? []
+            $uris
         );
     }
 

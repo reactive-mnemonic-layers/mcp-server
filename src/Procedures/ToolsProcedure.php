@@ -895,11 +895,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             return false;
         }
 
-        $function = (isset($frame['class']) ? $frame['class'] . '::' : '') . ($frame['function'] ?? '') . '()';
+        // The name of an anonymous class has a NUL byte, where PHP cuts the name off in its
+        // messages; in some of them, that includes the method.
+        $function = explode("\0", (isset($frame['class']) ? $frame['class'] . '::' : '') . ($frame['function'] ?? ''))[0];
 
         return $error instanceof \ArgumentCountError
             ? str_starts_with($error->getMessage(), 'Too few arguments to function ' . $function)
-            : $error instanceof \TypeError && str_starts_with($error->getMessage(), $function . ': Argument #');
+            : $error instanceof \TypeError && str_starts_with($error->getMessage(), $function . '(): Argument #');
     }
 
     /**

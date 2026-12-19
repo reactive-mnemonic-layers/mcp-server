@@ -35,11 +35,15 @@ final readonly class ResourceTemplateReference implements \JsonSerializable
      *
      * @return self
      *
-     * @throws ValidationException If the uri is empty.
+     * @throws ValidationException If the uri is empty or not a string.
      */
     public static function fromArray(array $data): self
     {
-        return new self((string) ($data['uri'] ?? ''));
+        if (!is_string($data['uri'] ?? '')) {
+            throw new ValidationException('Resource template reference uri must be a string');
+        }
+
+        return new self($data['uri'] ?? '');
     }
 
     /**

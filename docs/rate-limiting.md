@@ -52,7 +52,7 @@ flowchart TD
     SC --> ST{status.allowed?}
     C --> ST
     ST -- yes --> M["add com.alcedo-rml/rateLimit to the result _meta"] --> RUN
-    ST -- no --> DENY["-32029 Rate limit exceeded"]
+    ST -- no --> DENY["-31029 Rate limit exceeded"]
 ```
 
 ## Declaring limits
@@ -300,10 +300,10 @@ An allowed call gets the remaining allowance in the result's `_meta`:
 }
 ```
 
-A denied call returns `-32029` (`McpErrorCodes::RATE_LIMITED`):
+A denied call returns `-31029` (`McpErrorCodes::RATE_LIMITED`):
 
 ```json
-{"code":-32029,"message":"Rate limit exceeded for tool \"add\"",
+{"code":-31029,"message":"Rate limit exceeded for tool \"add\"",
  "data":{"tool":"add","limit":2,"retryAfterSeconds":2,"resetAt":1795952220}}
 ```
 

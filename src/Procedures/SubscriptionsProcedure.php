@@ -2,8 +2,12 @@
 
 namespace Alcedo\Rml\McpServer\Procedures;
 
+use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
+use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\McpServer\Contract\NotificationEmitter;
+use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
+use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Notification;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\SubscriptionFilter;
@@ -48,10 +52,18 @@ final class SubscriptionsProcedure implements McpProcedure
      * @param array $notifications The requested {@see SubscriptionFilter}, as a wire array.
      *
      * @return Result
+     *
+     * @throws ErrorException If the filter is invalid.
      */
     public function listen(array $_meta, array $notifications = []): Result
     {
-        $filter = SubscriptionFilter::fromArray($notifications);
+        try {
+            $filter = SubscriptionFilter::fromArray($notifications);
+        } catch (ValidationException $exception) {
+            throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, [
+                'validation_message' => $exception->getMessage(),
+            ]);
+        }
         $pending = [
             Notification::subscriptionsAcknowledged($filter),
             ...$this->emitter->drain($filter),

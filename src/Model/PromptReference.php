@@ -32,10 +32,14 @@ final readonly class PromptReference implements \JsonSerializable
      *
      * @return self
      *
-     * @throws ValidationException If the name is invalid.
+     * @throws ValidationException If the name is invalid, or a member has the wrong type.
      */
     public static function fromArray(array $data): self
     {
+        if (!is_string($data['name'] ?? '') || !is_string($data['title'] ?? '')) {
+            throw new ValidationException('Prompt reference name and title must be strings');
+        }
+
         return new self($data['name'] ?? '', $data['title'] ?? null);
     }
 

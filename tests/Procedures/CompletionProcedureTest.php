@@ -169,7 +169,7 @@ class CompletionProcedureTest extends TestCase
     {
         $this->completionProvider->expects(self::once())
             ->method('complete')
-            ->willThrowException(new ErrorException('quota http://quota.internal', -32029, null, ['retryAfterSeconds' => 5, 'url' => 'x']));
+            ->willThrowException(new ErrorException('quota http://quota.internal', -31029, null, ['retryAfterSeconds' => 5, 'url' => 'x']));
 
         try {
             $this->procedure->complete(
@@ -178,7 +178,7 @@ class CompletionProcedureTest extends TestCase
             );
             self::fail('Expected an ErrorException to be thrown.');
         } catch (ErrorException $exception) {
-            self::assertSame(-32029, $exception->getCode());
+            self::assertSame(-31029, $exception->getCode());
             self::assertSame('Rate limit exceeded', $exception->getMessage());
             self::assertSame(
                 ['ref' => ['type' => 'ref/prompt', 'name' => 'summarize'], 'retryAfterSeconds' => 5],

@@ -905,6 +905,22 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsBadArgumentsOfAnAnonymousClassToolAsInvalidParams(): void
+    {
+        $this->repository->method('get')->willReturn(new class {
+            public function __invoke(int $a): int
+            {
+                return $a;
+            }
+        });
+
+        $this->expectException(ErrorException::class);
+        $this->expectExceptionCode(ErrorCodes::INVALID_PARAMS->value);
+
+        $this->procedure->call('search', ['a' => ['x']]);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     #[\PHPUnit\Framework\Attributes\DataProvider('argumentBindingProvider')]
     public function testCallReportsArgumentsThatDoNotBindAsInvalidParamsWithoutPhpDetails(mixed $tool, array $arguments): void
     {
@@ -1670,7 +1686,7 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testCallKeepsTheGenericServerErrorMessageForAToolsResourceNotFoundCode(): void
+    public function testCallReplacesTheResourceNotFoundCodeOfEarlierMcpVersions(): void
     {
         $this->repository->method('get')->willThrowException(new ErrorException('x', -32002));
 
@@ -1678,8 +1694,8 @@ class ToolsTest extends TestCase
             $this->procedure->call('search');
             self::fail('Expected ErrorException was not thrown.');
         } catch (ErrorException $exception) {
-            self::assertSame(-32002, $exception->getCode());
-            self::assertSame('Server error', $exception->getMessage());
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Invalid params', $exception->getMessage());
         }
     }
 
@@ -1831,7 +1847,9 @@ class ToolsTest extends TestCase
     {
         return [
             'standard JSON-RPC code' => [ErrorCodes::METHOD_NOT_FOUND->value, ErrorCodes::METHOD_NOT_FOUND->value, 'Method not found'],
-            'implementation-defined server code' => [-32050, -32050, 'Server error'],
+            'legacy server code' => [-32000, -32000, 'Server error'],
+            'undefined reserved code' => [-32050, ErrorCodes::INTERNAL_ERROR->value, 'Internal error'],
+            'resource not found in earlier MCP versions' => [-32002, ErrorCodes::INVALID_PARAMS->value, 'Invalid params'],
             'MCP code' => [McpErrorCodes::RATE_LIMITED->value, McpErrorCodes::RATE_LIMITED->value, 'Rate limit exceeded for tool "search"'],
             'arbitrary code' => [500, ErrorCodes::INTERNAL_ERROR->value, 'Internal error'],
         ];

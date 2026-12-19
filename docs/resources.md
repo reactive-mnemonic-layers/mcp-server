@@ -35,8 +35,7 @@ Unlike the tools and prompts containers, this interface does **not** extend PSR-
 ## Example
 
 ```php
-use Alcedo\Rml\JsonRpc\Exception\ErrorException;
-use Alcedo\Rml\McpServer\McpErrorCodes;
+use Alcedo\Rml\McpServer\Exception\ResourceNotFoundException;
 use Alcedo\Rml\McpServer\Model\Resource\BlobResourceContents;
 use Alcedo\Rml\McpServer\Model\Resource\TextResourceContents;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
@@ -66,7 +65,7 @@ final class DocsResources implements ResourcesContainer
     {
         $path = $this->root . '/' . basename(parse_url($uri, PHP_URL_PATH) ?? '');
         if (!is_file($path)) {
-            throw new ErrorException('Not found', McpErrorCodes::RESOURCE_NOT_FOUND->value, data: ['uri' => $uri]);
+            throw new ResourceNotFoundException($uri);
         }
 
         return str_ends_with($path, '.png')
@@ -102,13 +101,13 @@ access to the parts of the URI.
 
 | `read()` throws | The client receives |
 |-----------------|---------------------|
-| `ErrorException` with `McpErrorCodes::RESOURCE_NOT_FOUND` (`-32002`) | `-32002 "Resource not found"`, data `{"uri": …}`. Logged at `info`. |
-| `ErrorException` with another code | The **code** is kept and the message is replaced. Logged at `warning`. |
+| `ResourceNotFoundException` | `-32602 "Resource not found"`, data `{"uri": …}`. Logged at `info`. |
+| Any other `ErrorException` | The **code** is kept, unless it is [reserved](error-handling.md#reserved-codes), and the message is replaced. Logged at `warning`. |
 | `ValidationException` | `-32602 Invalid params`, data `{"uri": …}`, without the message |
 | Returns entries that are not `ResourceContents` | `-32603 Internal error`. Logged at `error`. |
 
 ```json
-{"jsonrpc":"2.0","id":6,"error":{"code":-32002,"message":"Resource not found","data":{"uri":"file:///nope.txt"}}}
+{"jsonrpc":"2.0","id":6,"error":{"code":-32602,"message":"Resource not found","data":{"uri":"file:///nope.txt"}}}
 ```
 
 What `list()` and `listTemplates()` throw is translated the same way, with

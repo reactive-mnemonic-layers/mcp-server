@@ -17,7 +17,7 @@ flowchart TD
     GET -- throws --> RF[[Resolution failure<br/>see below]]
     GET -- ok --> WIRE["wireMultiRoundTripRequest(toolObject)<br/>MultiRoundTripRequest: setInputResponses, setRequestState<br/>RequireMeta: setMeta"]
     WIRE --> RL["enforceRateLimit(tool, toolExists = true)"]
-    RL -- denied --> E029["-32029 RATE_LIMITED"]
+    RL -- denied --> E029["-31029 RATE_LIMITED"]
     RL -- limiter failure --> E603a["-32603 (logged)"]
     RL -- allowed --> PRE["preToolExecution:<br/>SchemaAwareClass? validate arguments against getInputSchema()"]
     PRE -- invalid --> E602["-32602 + validation_message"]
@@ -82,7 +82,7 @@ authoritative answer to "is this name registered?". It is asked through
 flowchart TD
     F["get(name) threw $exception"] --> G{"RateLimitGuard configured?"}
     G -- yes --> H["toolExists = has(name)<br/>enforceRateLimit(null, toolExists)"]
-    H -- RATE_LIMITED --> DENY["-32029 (denial wins: anti-probing)"]
+    H -- RATE_LIMITED --> DENY["-31029 (denial wins: anti-probing)"]
     H -- limiter failure --> IGN["ignored: report the real resolution error"]
     H -- allowed --> CLS
     IGN --> CLS
@@ -142,10 +142,11 @@ rate-limit hooks of the tool, reaches these handlers in order:
 
 ```mermaid
 flowchart LR
-    E[ErrorException from called code] --> S{"Code in the server range<br/>-32000…-32099?"}
-    S -- yes --> R{RATE_LIMITED?}
+    E[ErrorException from called code] --> R{RATE_LIMITED?}
     R -- yes --> RL["Message: 'Rate limit exceeded for tool …'<br/>data: tool + integer limit / retryAfterSeconds / resetAt"]
-    R -- no --> SC["Known message (e.g. 'Resource not found') or<br/>the generic server-error message; data: tool"]
+    R -- no --> A["Replace a reserved code that must not be sent<br/>(McpErrorCodes::toAllowedCode())"]
+    A --> S{"Code in the server range<br/>-32000…-32099?"}
+    S -- yes --> SC["That code + the generic server-error message; data: tool"]
     S -- no --> STD{"A standard JSON-RPC code?"}
     STD -- yes --> KEEP["That code + its standard message"]
     STD -- no --> INT["-32603 Internal error"]

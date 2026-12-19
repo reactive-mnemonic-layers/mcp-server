@@ -10,6 +10,7 @@ use Alcedo\Rml\McpServer\Contract\ProvideCacheHints;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
+use Alcedo\Rml\McpServer\Exception\ResourceNotFoundException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripWiringTrait;
@@ -160,18 +161,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
         } catch (ErrorException $exception) {
             // Raised by the container (or one of its hooks), not composed here: only its
             // code reaches the client.
-            // A not-found read is client-triggerable at will: info, not warning.
-            $this->logCalledCodeProtocolError(
-                $exception->getCode() === McpErrorCodes::RESOURCE_NOT_FOUND->value ? 'info' : 'warning',
-                'Resource container raised a protocol error',
-                ['uri' => $uri],
-                $exception
-            );
-            throw $this->sanitizeCalledCodeError(
-                $exception,
-                ['uri' => $uri],
-                serverCodeMessages: [McpErrorCodes::RESOURCE_NOT_FOUND->value => 'Resource not found']
-            );
+            throw $this->translateContainerError($exception, ['uri' => $uri]);
         } catch (ValidationException $exception) {
             // This package validates no client input here: the container rejected the
             // request (e.g. an unknown URI) or failed validating its own data (e.g. a
@@ -197,6 +187,32 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             ),
             ['uri' => $uri]
         );
+    }
+
+    /**
+     * Logs and sanitizes an ErrorException the container raised. A missing resource keeps
+     * the message the MCP specification defines for it.
+     *
+     * @param ErrorException $exception The error raised by the container.
+     * @param array $params The request parameters, also the client-visible error data.
+     *
+     * @return ErrorException The error for the client.
+     */
+    private function translateContainerError(ErrorException $exception, array $params): ErrorException
+    {
+        $isNotFound = $exception instanceof ResourceNotFoundException
+            || $exception->getCode() === McpErrorCodes::LEGACY_RESOURCE_NOT_FOUND;
+        // A not-found read is client-triggerable at will: info, not warning.
+        $this->logCalledCodeProtocolError(
+            $isNotFound ? 'info' : 'warning',
+            'Resource container raised a protocol error',
+            $params,
+            $exception
+        );
+
+        return $isNotFound
+            ? DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $exception, $params, 'Resource not found')
+            : $this->sanitizeCalledCodeError($exception, $params);
     }
 
     /**
@@ -226,12 +242,7 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->logCalledCodeFailure('error', 'Resource container returned invalid cache hints', $params, $exception);
             throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, $params);
         } catch (ErrorException $exception) {
-            $this->logCalledCodeProtocolError('warning', 'Resource container raised a protocol error', $params, $exception);
-            throw $this->sanitizeCalledCodeError(
-                $exception,
-                $params,
-                serverCodeMessages: [McpErrorCodes::RESOURCE_NOT_FOUND->value => 'Resource not found']
-            );
+            throw $this->translateContainerError($exception, $params);
         }
     }
 

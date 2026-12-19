@@ -22,7 +22,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 |------|---------------------|-------|
 | `McpServer` | `__construct(McpProtocol $protocol, JsonRpc\Factory\RequestFactory $factory)`<br>`withTransport(Transport): self`<br>`inDevMode(): self`<br>`handle(Model\Server): Response\|BatchResponse`<br>`serve(Model\Server): void` | `handle()` throws `RuntimeException` when no transport is set. `serve()` returns on `EndOfInputException`. |
 | `McpProtocol` (final) | `__construct(?ServerProcedure, ?ToolsProcedure, ?PromptsProcedure, ?ResourcesProcedure, ContainerInterface $provider, ?SubscriptionsProcedure = null, ?CompletionProcedure = null)`<br>`init(Model\Server): void`<br>`const MCP_VERSION = '2026-07-28'` | Extends `JsonRpc\ProceduresCollection`, implements `ServerAware` |
-| `McpErrorCodes` (enum: int) | `HEADER_MISMATCH = -32020`, `MISSING_REQUIRED_CLIENT_CAPABILITY = -32021`, `UNSUPPORTED_PROTOCOL = -32022`, `RATE_LIMITED = -32029`, `RESOURCE_NOT_FOUND = -32002` | |
+| `McpErrorCodes` (enum: int) | `HEADER_MISMATCH = -32020`, `MISSING_REQUIRED_CLIENT_CAPABILITY = -32021`, `UNSUPPORTED_PROTOCOL = -32022`, `RATE_LIMITED = -31029` | `toAllowedCode(int): int` replaces a reserved code that must not be sent |
 | `Role` (enum: string) | `User = 'user'`, `Assistant = 'assistant'` | |
 
 ## Contract
@@ -179,6 +179,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | ↳ `UnsupportedProtocolVersionError` | | Describes a version mismatch (`-32022`, `400`). `McpServer` raises it for every method, before the procedure runs. `ServerProcedure::discover()`, when called directly, throws a `DeliberateErrorException` that has this exception as `previous`. |
 | `ValidationException` | `Exception` | A model or schema is invalid |
 | ↳ `MissingPromptArgumentException` (final) | | `->argumentName` |
+| `ResourceNotFoundException` | `JsonRpc\Exception\ErrorException` | Thrown by a resources container for a missing resource (`-32602`) |
 | `ToolExecutionException` | `RuntimeException` | A tool error that the client should see (`isError: true`) |
 | `InputReadFailedException` | `RuntimeException` | The input could not be read or parsed (`-32700`) |
 | `OutputWriteFailedException` | `RuntimeException` | The output could not be written |

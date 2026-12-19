@@ -9,6 +9,7 @@ use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
+use Alcedo\Rml\McpServer\Exception\ResourceNotFoundException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
@@ -208,7 +209,7 @@ class ResourcesProcedureTest extends TestCase
             ->method('list')
             ->willThrowException(new ErrorException(
                 'Upstream quota of tenant 42 exhausted',
-                -32029,
+                -31029,
                 data: ['limit' => 10, 'retryAfterSeconds' => 30, 'resetAt' => 1_800_000_000, 'tenant' => 42]
             ));
         $logger = new RecordingLogger();
@@ -218,7 +219,7 @@ class ResourcesProcedureTest extends TestCase
             $procedure->list([], 'cursor-1');
             self::fail('Expected an error');
         } catch (ErrorException $exception) {
-            self::assertSame(-32029, $exception->getCode());
+            self::assertSame(-31029, $exception->getCode());
             self::assertSame('Rate limit exceeded', $exception->getMessage());
             self::assertSame(
                 ['cursor' => 'cursor-1', 'limit' => 10, 'retryAfterSeconds' => 30, 'resetAt' => 1_800_000_000],
@@ -316,24 +317,24 @@ class ResourcesProcedureTest extends TestCase
         $procedure->setServer(new Server('test-server', '1.0.0'));
         $this->resourcesContainer->method('read')->willReturnOnConsecutiveCalls(
             self::throwException(new ErrorException('no such row in db-primary', -32002)),
-            self::throwException(new ErrorException('over quota', -32029))
+            self::throwException(new ErrorException('over quota', -31029))
         );
 
         try {
             $procedure->read('file:///missing');
             self::fail('Expected an ErrorException to be thrown.');
         } catch (ErrorException $exception) {
-            self::assertSame(-32002, $exception->getCode());
+            self::assertSame(-32602, $exception->getCode());
             self::assertSame('Resource not found', $exception->getMessage());
         }
         try {
             $procedure->read('file:///report');
             self::fail('Expected an ErrorException to be thrown.');
         } catch (ErrorException $exception) {
-            self::assertSame(-32029, $exception->getCode());
+            self::assertSame(-31029, $exception->getCode());
         }
 
-        // The -32002 is logged at info (a client can trigger it at will); the
+        // The missing resource is logged at info (a client can trigger it at will); the
         // RATE_LIMITED denial is expected traffic, logged at debug only.
         self::assertCount(2, $logger->records);
         self::assertSame('info', $logger->records[0][0]);
@@ -522,6 +523,41 @@ class ResourcesProcedureTest extends TestCase
         self::assertSame([], $container->hintRequests);
     }
 
+    public function testReadReportsAResourceNotFoundExceptionWithTheRequestedUri(): void
+    {
+        $logger = new RecordingLogger();
+        $procedure = new ResourcesProcedure($this->resourcesContainer, $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $this->resourcesContainer->expects(self::once())
+            ->method('read')
+            ->willThrowException(new ResourceNotFoundException('/srv/internal/missing'));
+
+        try {
+            $procedure->read('file:///missing');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Resource not found', $exception->getMessage());
+            self::assertSame(['uri' => 'file:///missing'], $exception->toError()->data());
+        }
+        self::assertSame('info', $logger->records[0][0]);
+    }
+
+    public function testReadKeepsTheStandardMessageForOtherInvalidParams(): void
+    {
+        $this->resourcesContainer->expects(self::once())
+            ->method('read')
+            ->willThrowException(new ErrorException('bad request state', -32602));
+        $procedure = new ResourcesProcedure($this->resourcesContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        $this->expectException(ErrorException::class);
+        $this->expectExceptionCode(-32602);
+        $this->expectExceptionMessageIs('Invalid params');
+
+        $procedure->read('file:///x');
+    }
+
     #[AllowMockObjectsWithoutExpectations]
     public function testReadDoesNotAskForCacheHintsWhenTheReadFails(): void
     {
@@ -535,7 +571,7 @@ class ResourcesProcedureTest extends TestCase
             $procedure->read('file:///missing.txt');
             self::fail('Expected an error');
         } catch (ErrorException $exception) {
-            self::assertSame(-32002, $exception->getCode());
+            self::assertSame(-32602, $exception->getCode());
         }
         self::assertSame([], $container->hintRequests);
     }
@@ -597,7 +633,7 @@ class ResourcesProcedureTest extends TestCase
             $procedure->read('file:///notes.txt');
             self::fail('Expected an error');
         } catch (ErrorException $exception) {
-            self::assertSame(-32002, $exception->getCode());
+            self::assertSame(-32602, $exception->getCode());
             self::assertSame('Resource not found', $exception->getMessage());
             self::assertSame(['uri' => 'file:///notes.txt'], $exception->toError()->data());
         }

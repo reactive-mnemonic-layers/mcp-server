@@ -509,6 +509,7 @@ Where each failure is handled:
 | After `validatePreExecution()` | `UnsupportedProtocolVersionError` | `McpServer` | `-32022` with the supported versions |
 | `read()` | `EndOfInputException` | propagates to `serve()` | – (the loop ends) |
 | Inside a procedure | `ErrorException` (usually a `DeliberateErrorException`) | `JsonRpc\Server` | Error with that code, message and data |
+| Calling a procedure | A parameter is missing, unknown or has the wrong type | `McpServer` | `-32602` with a `reason` |
 | Inside a procedure | Any other `Throwable` | `JsonRpc\Server` | `-32603` with `{method, params}` |
 | `write()` | `OutputWriteFailedException` | propagates to the caller | – |
 
