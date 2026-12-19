@@ -1,5 +1,10 @@
 <?php
 
+// The output is the JSON-RPC response: PHP's own warnings and errors would make it invalid, and
+// could reach the client. They go to the error log of PHP instead.
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\McpServer\McpServer;

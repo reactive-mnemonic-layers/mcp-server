@@ -241,6 +241,8 @@ implementation. With `nyholm/psr7` and plain PHP (PHP-FPM, `php -S`, Apache):
 use Alcedo\Rml\McpServer\Transport\HttpTransport;
 use Nyholm\Psr7\Factory\Psr17Factory;
 
+ini_set('display_errors', '0');                         // PHP warnings would make the JSON invalid
+
 $psr17 = new Psr17Factory();
 $request = $psr17->createServerRequest($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'])
     ->withBody($psr17->createStreamFromResource(fopen('php://input', 'r')));
