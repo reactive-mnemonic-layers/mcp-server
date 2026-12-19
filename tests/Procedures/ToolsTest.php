@@ -1872,6 +1872,60 @@ class ToolsTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAnUnsupportedInputSchemaAsTheServersFault(): void
+    {
+        $this->assertSchemaIsReported(['$schema' => 'http://json-schema.org/draft-04/schema#'], []);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsAnUnsupportedOutputSchemaAsTheServersFault(): void
+    {
+        $this->assertSchemaIsReported([], ['$schema' => 'http://json-schema.org/draft-04/schema#']);
+    }
+
+    private function assertSchemaIsReported(array $inputSchema, array $outputSchema): void
+    {
+        $tool = new class implements SchemaAwareClass {
+            public static array $inputSchema = [];
+            public static array $outputSchema = [];
+
+            public function __invoke(): array
+            {
+                return ['a' => 1];
+            }
+
+            public static function getInputSchema(): array
+            {
+                return self::$inputSchema;
+            }
+
+            public static function getOutputSchema(): array
+            {
+                return self::$outputSchema;
+            }
+        };
+        $tool::$inputSchema = $inputSchema;
+        $tool::$outputSchema = $outputSchema;
+        $this->repository->method('get')->willReturn($tool);
+        $logger = new RecordingLoggerFixture();
+        $procedure = new ToolsProcedure($this->repository, logger: $logger);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->call('search');
+            self::fail('Expected ErrorException was not thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
+            self::assertSame([
+                'tool' => 'search',
+                'validation_message' => 'Unsupported JSON Schema dialect "http://json-schema.org/draft-04/schema#". '
+                    . 'Supported: 2020-12 and draft-07',
+            ], $exception->toError()->data());
+            self::assertCount(1, $logger->records);
+        }
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
     public function testCallValidatesArgumentsAgainstTheToolsInputSchema(): void
     {
         $this->repository->method('get')->willReturn(new SchemaAwareToolFixture());

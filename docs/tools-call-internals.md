@@ -56,8 +56,8 @@ flowchart TD
    `getInputSchema()` for a tool that is not listed. A mismatch gives `-32020`, and the call has
    counted against the rate limit.
 5. **Validate the input.** This happens only when the object is a `SchemaAwareClass`. The
-   static `getInputSchema()` is called. An exception from the getter itself is a server
-   fault (`-32603`, `error_log` fallback). Arguments that fail validation are the client's
+   static `getInputSchema()` is called. An exception from the getter itself, or a schema that
+   cannot be used, is a server fault (`-32603`, `error_log` fallback). Arguments that fail validation are the client's
    fault (`-32602`, with the message).
 6. **Invoke.** A value that can be run is called with **named** arguments. Anything else is
    static content. See [Tools](tools.md#what-get-may-return).
