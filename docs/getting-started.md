@@ -294,7 +294,7 @@ printf '%s\n' \
     "resultType": "complete",
     "_meta": { "io.modelcontextprotocol/serverInfo": { "name": "weather", "version": "1.0.0" } },
     "supportedVersions": ["2026-07-28"],
-    "capabilities": { "tools": [] },
+    "capabilities": { "tools": {} },
     "instructions": "Use get_forecast to look up the weather for a city.",
     "ttlMs": 3600000,
     "cacheScope": "public"

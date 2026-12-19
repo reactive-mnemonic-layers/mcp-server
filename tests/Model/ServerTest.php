@@ -13,7 +13,7 @@ class ServerTest extends TestCase
     {
         $server = new Server('test-server', '1.0.0');
 
-        self::assertSame([
+        self::assertEquals([
             '_meta' => [
                 'io.modelcontextprotocol/serverInfo' => [
                     'name' => 'test-server',
@@ -21,7 +21,7 @@ class ServerTest extends TestCase
                 ],
             ],
             'supportedVersions' => [],
-            'capabilities' => [],
+            'capabilities' => new \stdClass(),
             'instructions' => '',
             'ttlMs' => 0,
             'cacheScope' => 'public',
@@ -53,6 +53,20 @@ class ServerTest extends TestCase
             'ttlMs' => 60000,
             'cacheScope' => 'private',
         ]), json_encode($server));
+    }
+
+    public function testCapabilitiesAreEncodedAsObjectsWhenEmpty(): void
+    {
+        $encode = static fn (array $capabilities): string => json_encode(
+            (new Server('test-server', '1.0.0', capabilities: $capabilities))->properties()['capabilities']
+        );
+
+        self::assertSame('{}', $encode([]));
+        self::assertSame('{"tools":{}}', $encode(['tools' => new \stdClass()]));
+        self::assertSame('{"tools":{},"prompts":{"listChanged":true}}', $encode([
+            'tools' => [],
+            'prompts' => ['listChanged' => true],
+        ]));
     }
 
     public function testRejectsAnEmptyCacheScope(): void
