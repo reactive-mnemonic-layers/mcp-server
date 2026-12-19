@@ -1085,6 +1085,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     'validation_message' => $exception->getMessage(),
                 ]);
             }
+            try {
+                // Not only when there is a result to check: the tool would have run by then.
+                $this->schemaValidator->assertUsable($this->toolSchema($theTool, 'getOutputSchema', $name));
+            } catch (InvalidSchemaException $exception) {
+                throw $this->invalidSchema($exception, $name, 'output');
+            }
         }
 
         return [
