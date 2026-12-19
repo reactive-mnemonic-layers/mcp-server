@@ -1883,8 +1883,22 @@ class ToolsTest extends TestCase
         $this->assertSchemaIsReported([], ['$schema' => 'http://json-schema.org/draft-04/schema#']);
     }
 
-    private function assertSchemaIsReported(array $inputSchema, array $outputSchema): void
+    #[AllowMockObjectsWithoutExpectations]
+    public function testCallReportsABrokenPartOfTheInputSchemaThatTheCallDoesNotTouchAsTheServersFault(): void
     {
+        $this->assertSchemaIsReported(
+            ['type' => 'object', 'properties' => ['a' => ['$ref' => '#/missing']]],
+            [],
+            'The schema is not valid: Unresolved reference: #/missing'
+        );
+    }
+
+    private function assertSchemaIsReported(
+        array $inputSchema,
+        array $outputSchema,
+        string $message = 'Unsupported JSON Schema dialect "http://json-schema.org/draft-04/schema#". '
+            . 'Supported: 2020-12 and draft-07'
+    ): void {
         $tool = new class implements SchemaAwareClass {
             public static array $inputSchema = [];
             public static array $outputSchema = [];
@@ -1921,8 +1935,7 @@ class ToolsTest extends TestCase
             self::assertSame(ErrorCodes::INTERNAL_ERROR->value, $exception->getCode());
             self::assertSame([
                 'tool' => 'search',
-                'validation_message' => 'Unsupported JSON Schema dialect "http://json-schema.org/draft-04/schema#". '
-                    . 'Supported: 2020-12 and draft-07',
+                'validation_message' => $message,
             ], $exception->toError()->data());
             self::assertFalse($tool->hasRun);
             self::assertCount(1, $logger->records);

@@ -49,6 +49,12 @@ final class SchemaPreparer
     private const array UNSUPPORTED_KEYWORDS = ['$dynamicRef', '$recursiveRef'];
 
     /**
+     * Keywords with plain values that have no say in the validation. The library would look
+     * for an "$id" in them.
+     */
+    private const array ANNOTATIONS = ['default', 'examples'];
+
+    /**
      * The deepest nesting of subschemas.
      */
     private const int MAX_DEPTH = 128;
@@ -126,6 +132,22 @@ final class SchemaPreparer
             }
         }
 
+        foreach ((array) ($schema->type ?? []) as $type) {
+            if (!is_string($type)) {
+                throw new InvalidSchemaException('"type" must be a string or a list of strings');
+            }
+        }
+        foreach (self::ANNOTATIONS as $keyword) {
+            unset($schema->{$keyword});
+        }
+        // Replaced by their keys, so that the library does not look for an "$id" in them either.
+        if (property_exists($schema, 'const')) {
+            $schema->const = JsonValue::key($schema->const);
+        }
+        if (is_array($schema->enum ?? null)) {
+            $schema->enum = array_map(JsonValue::key(...), $schema->enum);
+        }
+
         foreach (get_object_vars($schema) as $keyword => $value) {
             $keyword = (string) $keyword;
             if (in_array($keyword, self::SCHEMA_LIST_KEYWORDS, true)
@@ -139,6 +161,17 @@ final class SchemaPreparer
                     fn (mixed $item): object|bool => $this->prepareSchema($item, $dialect, $depth + 1),
                     $value
                 );
+                if ($keyword === 'allOf' || $keyword === 'oneOf') {
+                    // The library refuses some combinations of booleans and empty schemas in these.
+                    $schema->{$keyword} = array_map(
+                        static fn (object|bool $item): object => match (true) {
+                            $item === false => (object) ['not' => true],
+                            $item === true, get_object_vars($item) === [] => (object) ['not' => false],
+                            default => $item,
+                        },
+                        $schema->{$keyword}
+                    );
+                }
             } elseif (in_array($keyword, self::SCHEMA_KEYWORDS, true)) {
                 $schema->{$keyword} = $this->prepareSchema($value, $dialect, $depth + 1);
             } elseif (in_array($keyword, self::SCHEMA_MAP_KEYWORDS, true)) {

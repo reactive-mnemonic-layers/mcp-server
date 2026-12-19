@@ -13,7 +13,11 @@ use Opis\JsonSchema\Parsers\Keywords\ContentEncodingKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\ContentMediaTypeKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\ContentSchemaKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\EnumKeywordParser;
+use Opis\JsonSchema\Parsers\Keywords\ExclusiveMaximumKeywordParser;
+use Opis\JsonSchema\Parsers\Keywords\ExclusiveMinimumKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\FormatKeywordParser;
+use Opis\JsonSchema\Parsers\Keywords\MaximumKeywordParser;
+use Opis\JsonSchema\Parsers\Keywords\MinimumKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\MultipleOfKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\UnevaluatedItemsKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\UnevaluatedPropertiesKeywordParser;
@@ -112,6 +116,10 @@ final class LimitedSchemaParser extends SchemaParser
                 $parser instanceof UniqueItemsKeywordParser => new UniqueItemsKeyword('uniqueItems'),
                 $parser instanceof EnumKeywordParser => new AllowedValuesKeyword('enum'),
                 $parser instanceof ConstKeywordParser => new AllowedValuesKeyword('const'),
+                $parser instanceof MinimumKeywordParser => new LimitKeyword('minimum'),
+                $parser instanceof MaximumKeywordParser => new LimitKeyword('maximum'),
+                $parser instanceof ExclusiveMinimumKeywordParser => new LimitKeyword('exclusiveMinimum'),
+                $parser instanceof ExclusiveMaximumKeywordParser => new LimitKeyword('exclusiveMaximum'),
                 $parser instanceof MultipleOfKeywordParser => new MultipleOfKeyword('multipleOf'),
                 $parser instanceof UnevaluatedPropertiesKeywordParser => new UnevaluatedKeyword('unevaluatedProperties', $this->limits),
                 $parser instanceof UnevaluatedItemsKeywordParser => new UnevaluatedKeyword('unevaluatedItems', $this->limits),

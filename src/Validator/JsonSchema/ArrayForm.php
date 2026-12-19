@@ -17,9 +17,9 @@ final class ArrayForm
 {
     /**
      * Keywords whose schemas apply to the same value as the keyword. Without "not", which says
-     * what the value must not be.
+     * what the value must not be, and "if" with its branches, which says what it might be.
      */
-    private const array IN_PLACE_KEYWORDS = ['allOf', 'anyOf', 'oneOf', 'if', 'then', 'else'];
+    private const array IN_PLACE_KEYWORDS = ['allOf', 'anyOf', 'oneOf'];
 
     /**
      * Keywords that only say something about an object.
@@ -115,7 +115,7 @@ final class ArrayForm
             $queue[] = Subschemas::referenced($context->loader(), $next);
             foreach (self::IN_PLACE_KEYWORDS as $keyword) {
                 $value = $data->{$keyword} ?? null;
-                foreach (is_array($value) ? $value : [$value] as $part) {
+                foreach ($value ?? [] as $part) {
                     $queue[] = Subschemas::load($context->loader(), $part);
                 }
             }

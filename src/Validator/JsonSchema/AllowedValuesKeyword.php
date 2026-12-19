@@ -13,7 +13,7 @@ use Opis\JsonSchema\ValidationContext;
 
 /**
  * Checks "enum" and "const". The library tells `{}` from `[]` in them, which a schema written
- * as PHP arrays cannot.
+ * as PHP arrays cannot. Works on the keys that {@see SchemaPreparer} replaces the values by.
  *
  * @internal
  */
@@ -51,9 +51,7 @@ final class AllowedValuesKeyword extends KeywordParser implements Keyword
         }
 
         $keyword = new self($this->keyword);
-        foreach ($values as $value) {
-            $keyword->allowed[JsonValue::key($value)] = true;
-        }
+        $keyword->allowed = array_fill_keys($values, true);
 
         return $keyword;
     }
