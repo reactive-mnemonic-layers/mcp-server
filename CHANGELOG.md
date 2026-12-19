@@ -12,8 +12,9 @@ will become part of the notes of the first tagged release.
   ([#63](https://github.com/reactive-mnemonic-layers/mcp-server/issues/63)).
   If web pages call your server, also those on its own domain, pass
   `new OriginHeaderValidator(['https://app.example.com'])` in the `$validators` of
-  `HttpTransport`. Otherwise they get `403`. Clients that send no `Origin` are not affected. See
-  [Browser origins](docs/transports.md#browser-origins).
+  `HttpTransport`. Otherwise they get `403`. The list replaces all default validators, so also
+  pass `HttpMethodValidator`, `ContentTypeValidator` and `AcceptHeaderValidator`. Clients
+  that send no `Origin` are not affected. See [Browser origins](docs/transports.md#browser-origins).
 - **Input is only requested from clients that can give it**
   ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)):
   - If a tool or resources container asks for input the client did not declare support for, the

@@ -143,8 +143,19 @@ If browsers use your server, list the origins of those pages exactly as the brow
 scheme, host, and the port unless it is the default one, without a slash at the end. A list
 replaces the default, so add the `localhost` origins you still need.
 
+For a page on another origin than the server, that is not enough. The browser first asks for
+permission with an `OPTIONS` request (CORS), which the library does not answer. Your application
+or web server has to answer it, and has to send the `Access-Control-Allow-*` headers.
+
+The check relies on the browser to send `Origin`, as current browsers do with every `POST`. A
+request without it is accepted, because most MCP clients send none. So it does not replace
+authentication, and a server for local use should only listen on `127.0.0.1`.
+
+#### Custom validators
+
 Pass your own validator list to allow browser origins or more methods. **Passing a list
-replaces the default list**, so include every validator you want:
+replaces the default list**, so include every validator you want. Without an
+`OriginHeaderValidator`, nothing stops DNS rebinding:
 
 ```php
 use Alcedo\Rml\McpServer\Transport\Validation\{AcceptHeaderValidator, ContentTypeValidator, HttpMethodValidator, OriginHeaderValidator};

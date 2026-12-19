@@ -20,6 +20,9 @@ use Psr\Http\Message\RequestInterface;
  * That the origin matches `Host` is not enough for any other name. In a DNS
  * rebinding attack, the attacker's own domain is made to point to the server,
  * so both headers have that domain.
+ *
+ * The check relies on the browser to send `Origin`, as current browsers do
+ * with every POST request.
  */
 final class OriginHeaderValidator implements RequestValidatorInterface
 {

@@ -63,7 +63,10 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
      * @param LoggerInterface|null $logger Optional logger used to record transport activity.
      * @param RequestValidatorInterface[]|null $validators Preconditions a request must satisfy before
      *                                                      JSON-RPC processing. Defaults to the standard
-     *                                                      HTTP method, Content-Type and Accept checks.
+     *                                                      Origin, HTTP method, Content-Type and Accept
+     *                                                      checks. A list replaces all of them: without an
+     *                                                      OriginHeaderValidator in it, nothing stops DNS
+     *                                                      rebinding.
      * @param int $keepAliveMs After how long without an event a comment is sent on an event
      *                         stream, so that nothing on the way closes it as idle.
      *
