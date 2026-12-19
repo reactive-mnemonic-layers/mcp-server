@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4749a4cfb26a0586d455069af3d7c098",
+    "content-hash": "37d063dce3caa35bbbfc16e8d302e50f",
     "packages": [
         {
             "name": "alcedo-rml/json-rpc-server",

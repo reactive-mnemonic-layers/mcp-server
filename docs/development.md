@@ -41,6 +41,15 @@ XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-text
 The suite uses PHPUnit 13 and `nyholm/psr7` for the HTTP transport tests. It has no
 external services. `src/Exception` is excluded from coverage.
 
+The suite must also pass with the oldest dependencies that `composer.json` allows. Run this after
+you change a constraint, or use something new from a dependency. Do it in a copy of the
+repository, because it changes `composer.lock`:
+
+```bash
+composer update --prefer-lowest --prefer-stable
+vendor/bin/phpunit
+```
+
 ## Trying the examples
 
 ```bash
