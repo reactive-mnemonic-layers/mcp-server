@@ -7,10 +7,10 @@ use Alcedo\Rml\JsonRpc\DTO\BatchResponse;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
-use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
+use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
@@ -109,6 +109,7 @@ class HttpTransport extends BaseTransport
      * @throws InputReadFailedException When the request body is not valid JSON.
      * @throws BatchRequestNotSupportedException When the request body is a JSON-RPC batch;
      *                                           the Streamable HTTP transport removed batching.
+     * @throws InvalidRequestException When the body is JSON but not a valid JSON-RPC request.
      */
     public function read(): Request
     {
@@ -120,22 +121,7 @@ class HttpTransport extends BaseTransport
             throw new InputReadFailedException($message);
         }
 
-        $factory = new RequestFactory();
-        $request = $factory->fromArray($body);
-
-        if ($request instanceof BatchRequest) {
-            $message = 'Batch request rejected: batching is not supported on Streamable HTTP';
-            $this->log($message, LogLevel::ERROR);
-
-            throw BatchRequestNotSupportedException::create();
-        }
-
-        if ($request instanceof Response && $request->isError()) {
-            $message = 'Error occurred when reading the request: ' . $request->error()->message();
-            $this->log($message, LogLevel::ERROR);
-
-            throw new InputReadFailedException($message, previous: $request->error()->originalException());
-        }
+        $request = $this->createRequest($body, 'HTTP POST');
         $this->log('Input read successfully', context: $request->jsonSerialize());
 
         return $request;
@@ -248,7 +234,8 @@ class HttpTransport extends BaseTransport
      *
      * @return int Bytes, written to output
      *
-     * @throws OutputWriteFailedException When the response body is not writable, is not empty, or the write fails.
+     * @throws OutputWriteFailedException When the response body is not writable, is not empty, the response
+     *                                    cannot be encoded, or the write fails.
      */
     public function write(Response|BatchResponse $response): int
     {
@@ -268,7 +255,7 @@ class HttpTransport extends BaseTransport
         if ($body->isSeekable() && $body->tell()) {
             $body->rewind();
         }
-        $bytes = $body->write(json_encode($response));
+        $bytes = $body->write($this->encodeResponse($response));
         $this->log(sprintf('Successfully write %d bytes', $bytes));
 
         return $bytes;

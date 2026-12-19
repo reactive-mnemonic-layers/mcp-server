@@ -8,6 +8,7 @@ use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\EndOfInputException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
+use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Transport\StdioTransport;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
@@ -192,7 +193,7 @@ class StdioTransportTest extends TestCase
 
         $this->logger->expects($this->once())
             ->method('log')
-            ->with(LogLevel::ERROR, 'Batch request rejected: the stdio transport carries one message per line');
+            ->with(LogLevel::ERROR, 'Batch request rejected: every message must be its own line');
 
         try {
             $this->transport->read();
@@ -202,18 +203,18 @@ class StdioTransportTest extends TestCase
         }
     }
 
-    public function testReadWithUpstreamErrorResponse(): void
+    public function testReadRejectsAnInvalidRequest(): void
     {
         fwrite($this->input, json_encode(['id' => 'test-id']) . "\n");
         rewind($this->input);
 
-        $message = 'Error occurred when reading the request: Invalid Request';
+        $message = 'Invalid request: The "jsonrpc" member must be "2.0"';
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::ERROR, $message);
 
-        $this->expectException(InputReadFailedException::class);
-        $this->expectExceptionMessageIs($message);
+        $this->expectException(InvalidRequestException::class);
+        $this->expectExceptionMessageIs('Invalid Request');
         $this->transport->read();
     }
 
@@ -240,6 +241,19 @@ class StdioTransportTest extends TestCase
         $this->expectException(OutputWriteFailedException::class);
         $this->expectExceptionMessageIs('Cannot serialize output to JSON: Inf and NaN cannot be JSON encoded');
         $this->transport->write($response);
+    }
+
+    public function testWriteReplacesAResponseThatCannotBeEncodedByAnInternalError(): void
+    {
+        $this->logger->expects($this->exactly(2))->method('log');
+
+        $this->transport->write(new Response(result: ['value' => INF], id: 'a'));
+
+        rewind($this->output);
+        self::assertSame(
+            '{"jsonrpc":"2.0","id":"a","error":{"code":-32603,"message":"Internal error"}}' . "\n",
+            stream_get_contents($this->output)
+        );
     }
 
     public function testWriteErrorToStream(): void

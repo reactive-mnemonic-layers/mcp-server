@@ -169,6 +169,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 |-----------|---------|----------|
 | `ProcedureException` | `Exception` | Transport-level failure with `getData()` and `getHttpCode()` |
 | ↳ `BatchRequestNotSupportedException` | | Batch rejected (`400`) |
+| ↳ `InvalidRequestException` | | The message is not a valid JSON-RPC request (`-32600`, `400`). `requestId()` is its id, if usable |
 | ↳ `HeaderMismatchException` | | `-32020`, `400` |
 | ↳ `MissingHeaderException` | | A required header is missing (`400`) |
 | ↳ `UnsupportedContentTypeException` | | `415` |

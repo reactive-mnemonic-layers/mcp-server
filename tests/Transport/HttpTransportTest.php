@@ -10,6 +10,7 @@ use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
 use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
+use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\MissingHeaderException;
 use Alcedo\Rml\McpServer\Exception\NotAcceptableException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
@@ -95,7 +96,7 @@ class HttpTransportTest extends TestCase
     }
 
     #[AllowMockObjectsWithoutExpectations]
-    public function testReadWithUpstreamErrorResponse(): void
+    public function testReadRejectsAnInvalidRequest(): void
     {
         $this->inputStream->expects($this->once())
             ->method('getContents')
@@ -105,13 +106,13 @@ class HttpTransportTest extends TestCase
             ->method('getBody')
             ->willReturn($this->inputStream);
 
-        $message = 'Error occurred when reading the request: Invalid Request';
+        $message = 'Invalid request: The "jsonrpc" member must be "2.0"';
         $this->logger->expects($this->once())
             ->method('log')
             ->with(LogLevel::ERROR, $message);
 
-        $this->expectException(InputReadFailedException::class);
-        $this->expectExceptionMessageIs($message);
+        $this->expectException(InvalidRequestException::class);
+        $this->expectExceptionMessageIs('Invalid Request');
         $this->transport()->read();
     }
 
@@ -132,7 +133,7 @@ class HttpTransportTest extends TestCase
 
         $this->logger->expects($this->once())
             ->method('log')
-            ->with(LogLevel::ERROR, 'Batch request rejected: batching is not supported on Streamable HTTP');
+            ->with(LogLevel::ERROR, 'Batch request rejected: every message must be its own HTTP POST');
 
         try {
             $this->transport()->read();
