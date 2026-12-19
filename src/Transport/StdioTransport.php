@@ -127,7 +127,16 @@ class StdioTransport extends BaseTransport implements StreamingTransport
     private function readNonBlankLine(): string
     {
         while (true) {
-            $this->sendNotificationsUntilInput();
+            try {
+                $this->sendNotificationsUntilInput();
+            } catch (OutputWriteFailedException $exception) {
+                // A client that is gone has closed the input too, which is the normal end.
+                if ($this->hasInput(0) && fgets($this->input) === false) {
+                    break;
+                }
+
+                throw $exception;
+            }
             $line = fgets($this->input);
             if ($line === false) {
                 break;
@@ -331,6 +340,11 @@ class StdioTransport extends BaseTransport implements StreamingTransport
         if ($bytes === false) {
             $error = 'Cannot write to output stream';
             $this->log($error, LogLevel::ERROR, []);
+            // Nothing can be sent for them any more.
+            foreach ($this->subscriptions as $subscription) {
+                $subscription->cancel();
+            }
+            $this->subscriptions = [];
 
             throw new OutputWriteFailedException($error);
         }

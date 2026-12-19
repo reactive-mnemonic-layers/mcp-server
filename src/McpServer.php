@@ -266,7 +266,8 @@ class McpServer
         }
 
         if (!$this->transport instanceof StreamingTransport) {
-            // Only if the protocol was initialized with another transport before.
+            // Only for an application's own procedure that returns a subscription:
+            // "subscriptions/listen" does not exist for such a transport.
             $subscription->cancel();
 
             return $this->writeErrorResponse(ErrorException::fromErrorCode(ErrorCodes::METHOD_NOT_FOUND), $rpcRequest);

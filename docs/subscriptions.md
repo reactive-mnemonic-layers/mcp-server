@@ -159,12 +159,27 @@ while (!$body->eof()) {
 ```
 
 Code that reads the whole body first, such as `echo $body`, never sends anything. In a
-framework, use its streamed response. For example, pass `true` as the second argument of
-`createResponse()` in Symfony's `HttpFoundationFactory`.
+framework, run the same loop in its streamed response. In Symfony and Laravel:
+
+```php
+use Symfony\Component\HttpFoundation\StreamedResponse;
+
+$response = $transport->getOutput();
+
+return new StreamedResponse(function () use ($response): void {
+    $body = $response->getBody();
+    // the loop from above
+}, $response->getStatusCode(), $response->getHeaders());
+```
+
+Do not rely on a PSR-7 bridge for this: Symfony's `HttpFoundationFactory` does not flush
+after each piece, so small events would be held back.
 
 In quiet periods the stream carries a comment every 15 seconds, the `$keepAliveMs` argument
 of `HttpTransport`. It keeps proxies from closing the connection, and it is how PHP notices
-that the client is gone.
+that the client is gone. The transport calls `ignore_user_abort(true)` for a subscription, so
+that your script is not stopped at that point: the loop above ends normally, and the emitter's
+queue is closed.
 
 **Every open subscription occupies a PHP worker.** With PHP-FPM, make sure that
 `pm.max_children` leaves enough workers for other requests, and that

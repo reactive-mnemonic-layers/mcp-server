@@ -32,6 +32,11 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
     public const string MCP_VERSION = '2026-07-28';
 
     /**
+     * @var bool Whether the current transport can carry subscriptions.
+     */
+    private bool $streaming = true;
+
+    /**
      * Constructor method.
      *
      * @param ServerProcedure|null $serverProcedure The server discovery procedure group, if any.
@@ -56,11 +61,12 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
 
     /**
      * Loads the procedure maps of every configured procedure group for the
-     * given server. A no-op when already initialized for the same server.
+     * given server. A no-op when already initialized for the same server and the
+     * same kind of transport.
      *
      * @param Server $server The server the procedures are being registered for.
      * @param bool $streaming Whether the transport can carry subscriptions. If not,
-     *                        "subscriptions/listen" is not registered and no change
+     *                        "subscriptions/listen" does not exist and no change
      *                        notifications are advertised.
      *
      * @return void
@@ -73,16 +79,35 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
 
         try {
             $this->assertServerIsSame($server);
+            if ($streaming === $this->streaming) {
+                return;
+            }
         } catch (\InvalidArgumentException) {
-            $this->setServer($server);
-            $subscriptions = $streaming ? $this->subscriptionsProcedure : null;
-            $this->loadProcedureMap($this->serverProcedure);
-            $this->loadProcedureMap($this->toolsProcedure, $subscriptions);
-            $this->loadProcedureMap($this->promptsProcedure, $subscriptions);
-            $this->loadProcedureMap($this->resourceProcedure, $subscriptions);
-            $this->loadProcedureMap($subscriptions);
-            $this->loadProcedureMap($this->completionProcedure);
+            // Another server: load everything for it.
         }
+
+        $this->setServer($server);
+        $this->streaming = $streaming;
+        $subscriptions = $streaming ? $this->subscriptionsProcedure : null;
+        $this->loadProcedureMap($this->serverProcedure);
+        $this->loadProcedureMap($this->toolsProcedure, $subscriptions);
+        $this->loadProcedureMap($this->promptsProcedure, $subscriptions);
+        $this->loadProcedureMap($this->resourceProcedure, $subscriptions);
+        $this->loadProcedureMap($subscriptions);
+        $this->loadProcedureMap($this->completionProcedure);
+    }
+
+    /**
+     * Tells whether a method exists. "subscriptions/listen" does not for a transport that
+     * cannot carry subscriptions, even if it was registered for another one before.
+     *
+     * @param string $id The JSON-RPC method.
+     *
+     * @return bool
+     */
+    public function has(string $id): bool
+    {
+        return parent::has($id) && ($this->streaming || $id !== 'subscriptions/listen');
     }
 
     /**

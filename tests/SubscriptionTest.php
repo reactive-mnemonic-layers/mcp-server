@@ -5,12 +5,18 @@ namespace Alcedo\Rml\McpServer\Tests;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\McpServer\Contract\NotificationEmitter;
 use Alcedo\Rml\McpServer\Contract\NotificationQueue;
+use Alcedo\Rml\McpServer\Contract\StreamingTransport;
 use Alcedo\Rml\McpServer\Contract\Transport;
+use Alcedo\Rml\McpServer\Exception\EndOfInputException;
+use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Model\Notification;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Model\SubscriptionFilter;
 use Alcedo\Rml\McpServer\Notification\InMemoryNotificationEmitter;
+use Alcedo\Rml\McpServer\Subscription\Subscription;
 use Alcedo\Rml\McpServer\Tests\Fixtures\SubscriptionServer;
 use Alcedo\Rml\McpServer\Transport\HttpTransport;
+use Alcedo\Rml\McpServer\Transport\StdioTransport;
 use Nyholm\Psr7\Request as HttpRequest;
 use Nyholm\Psr7\Response as HttpResponse;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -225,6 +231,82 @@ class SubscriptionTest extends TestCase
 
         self::assertStringContainsString('"capabilities":{"tools":{}}', json_encode($answers[0]));
         self::assertSame(-32601, $answers[1]->error()->code());
+    }
+
+    public function testAReusedServerFollowsTheTransportOfEachRequest(): void
+    {
+        $server = SubscriptionServer::create(new InMemoryNotificationEmitter());
+        $plain = fn (): Transport => $this->createStub(Transport::class);
+        $streaming = fn (): Transport => $this->createStub(StreamingTransport::class);
+
+        $capabilities = [];
+        foreach ([$plain, $streaming, $plain] as $create) {
+            $transport = $create();
+            $transport->method('read')->willReturnOnConsecutiveCalls(
+                new Request('server/discover', ['_meta' => self::META], 1),
+                new Request('subscriptions/listen', ['_meta' => self::META, 'notifications' => []], 2)
+            );
+            $server->withTransport($transport);
+            $discovery = json_decode(json_encode($server->handle(new Server('test', '1.0.0'))), true);
+            $capabilities[] = $discovery['result']['capabilities']['tools'];
+            $capabilities[] = $server->handle(new Server('test', '1.0.0'))->error()?->code();
+        }
+
+        self::assertSame([[], -32601, ['listChanged' => true], null, [], -32601], $capabilities);
+    }
+
+    public function testADroppedSubscriptionClosesItsQueue(): void
+    {
+        $subscription = new Subscription(new SubscriptionFilter(), $this->queueThatMustBeClosed());
+
+        unset($subscription);
+    }
+
+    public function testStdioStopsNormallyWhenTheClientIsGone(): void
+    {
+        [$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $transport = new StdioTransport($server, $server);
+        $subscription = new Subscription(
+            new SubscriptionFilter(toolsListChanged: true),
+            $this->queueThatMustBeClosed([Notification::toolsListChanged()])
+        );
+        $subscription->open(1);
+        $transport->stream($subscription);
+        fclose($client);
+
+        $this->expectException(EndOfInputException::class);
+        @$transport->read();
+    }
+
+    public function testStdioReportsAnOutputThatFailsWhileTheInputIsOpen(): void
+    {
+        [$client, $server] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        [$reader, $output] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+        $transport = new StdioTransport($server, $output);
+        $subscription = new Subscription(
+            new SubscriptionFilter(toolsListChanged: true),
+            $this->queueThatMustBeClosed([Notification::toolsListChanged()])
+        );
+        $subscription->open(1);
+        $transport->stream($subscription);
+        fclose($reader);
+
+        try {
+            @$transport->read();
+            self::fail('No exception');
+        } catch (OutputWriteFailedException) {
+            self::assertTrue($subscription->hasEnded());
+        }
+        fclose($client);
+    }
+
+    private function queueThatMustBeClosed(array $notifications = []): NotificationQueue
+    {
+        $queue = $this->createMock(NotificationQueue::class);
+        $queue->method('drain')->willReturn($notifications);
+        $queue->expects(self::once())->method('close');
+
+        return $queue;
     }
 
     public function testStdioSendsNotificationsWithoutWaitingForInput(): void

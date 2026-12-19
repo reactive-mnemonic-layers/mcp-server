@@ -63,6 +63,14 @@ final class Subscription
     }
 
     /**
+     * Releases the queue of a subscription that was dropped without being ended.
+     */
+    public function __destruct()
+    {
+        $this->cancel();
+    }
+
+    /**
      * Opens the subscription under the id of its request, which every message carries.
      *
      * @param int|string $id The JSON-RPC id of the "subscriptions/listen" request.

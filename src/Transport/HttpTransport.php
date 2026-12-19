@@ -299,6 +299,10 @@ class HttpTransport extends BaseTransport implements StreamingTransport
     {
         new AcceptHeaderValidator(['text/event-stream'])->validate($this->input);
 
+        // By default PHP stops the script when it finds the client gone, without the
+        // subscription releasing what it holds. The stream notices and ends instead.
+        ignore_user_abort(true);
+
         $this->output = $this->output
             ->withStatus(200)
             ->withoutHeader('Content-Length')
