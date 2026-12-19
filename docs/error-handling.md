@@ -23,7 +23,7 @@ Standard JSON-RPC 2.0 codes (`JsonRpc\DTO\ErrorCodes`):
 | `-32600` | Invalid request | A message that is JSON but not a valid request (data: `{"reason": …}`), a batch, or an HTTP validation failure (Origin, method, content type) |
 | `-32601` | Method not found | An unknown JSON-RPC method, or an unknown tool name |
 | `-32602` | Invalid params | `_meta` is missing or not an object, a parameter is missing, unknown or has the wrong type, arguments fail the schema, a missing resource, an unknown prompt, a missing prompt argument, a `ValidationException` |
-| `-32603` | Internal error | A server-side fault, or a result that cannot be encoded as JSON. The details are only in the log |
+| `-32603` | Internal error | A server-side fault, a tool schema that is invalid or in an unsupported dialect (data: `validation_message`), or a result that cannot be encoded as JSON. The details are only in the log |
 
 MCP-specific codes (`McpErrorCodes`):
 

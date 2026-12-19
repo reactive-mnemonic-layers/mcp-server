@@ -14,6 +14,7 @@ use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
 use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
+use Alcedo\Rml\McpServer\Exception\InvalidSchemaException;
 use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
@@ -1070,6 +1071,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $inputSchema = $this->toolSchema($theTool, 'getInputSchema', $name);
             try {
                 $this->schemaValidator->validateSchema($arguments, $inputSchema);
+            } catch (InvalidSchemaException $exception) {
+                throw $this->invalidSchema($exception, $name, 'input');
             } catch (ValidationException $exception) {
                 // This package's own check of the CLIENT's arguments: its message
                 // describes their mismatch with the declared schema, so it is shown.
@@ -1088,6 +1091,27 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             'isMetaProvider' => $isMetaProvider,
             'isSchemaAware' => $isSchemaAware,
         ];
+    }
+
+    /**
+     * Reports a tool's schema that cannot be used: the server's fault, whatever the client
+     * sent. The client is told why, as the specification requires for an unsupported
+     * dialect. The reason only describes the schema, which is public in the tool list.
+     *
+     * @param InvalidSchemaException $exception The reason.
+     * @param string $name The tool name.
+     * @param string $kind "input" or "output".
+     *
+     * @return DeliberateErrorException
+     */
+    private function invalidSchema(InvalidSchemaException $exception, string $name, string $kind): DeliberateErrorException
+    {
+        $this->logInternalError(sprintf('Tool %s schema cannot be used', $kind), $name, $exception);
+
+        return DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, [
+            'tool' => $name,
+            'validation_message' => $exception->getMessage(),
+        ]);
     }
 
     /**
@@ -1117,6 +1141,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $outputSchema = $this->toolSchema($theTool, 'getOutputSchema', $name);
             try {
                 $this->schemaValidator->validateSchema($content, $outputSchema);
+            } catch (InvalidSchemaException $exception) {
+                throw $this->invalidSchema($exception, $name, 'output');
             } catch (ValidationException $exception) {
                 // The TOOL's result breaking its own declared contract is a server-side
                 // fault, not the client's: INTERNAL_ERROR, with the details (which

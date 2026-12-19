@@ -164,7 +164,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 
 | Class | Purpose |
 |-------|---------|
-| `SchemaValidator` | `validate($schema, $label)` checks that a value is a JSON Schema object. `validateSchema(ContentBlock\|array $value, array $schema)` validates a value against a subset of JSON Schema. |
+| `SchemaValidator` | `validate($schema, $label)` checks that a value is a JSON Schema object. `validateSchema(ContentBlock\|array $value, array $schema)` validates a value against a JSON Schema in the 2020-12 or draft-07 dialect. See [Tools](tools.md#supported-json-schema). |
 | `NameValidator` | `validate($name, $label = 'name')`: `^[A-Za-z0-9_-]+$` |
 | `IconsValidator` | Every entry must be an `Icon` |
 
@@ -189,6 +189,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | ↳ `OriginNotAllowedException` | | `403` |
 | ↳ `UnsupportedProtocolVersionError` | | Describes a version mismatch (`-32022`, `400`). `McpServer` raises it for every method, before the procedure runs. `ServerProcedure::discover()`, when called directly, throws a `DeliberateErrorException` that has this exception as `previous`. |
 | `ValidationException` | `Exception` | A model or schema is invalid |
+| `InvalidSchemaException` | `ValidationException` | A tool's JSON Schema is malformed, or uses an unsupported dialect or keyword |
 | ↳ `MissingPromptArgumentException` (final) | | `->argumentName` |
 | `ResourceNotFoundException` | `JsonRpc\Exception\ErrorException` | Thrown by a resources container for a missing resource (`-32602`) |
 | `ToolExecutionException` | `RuntimeException` | A tool error that the client should see (`isError: true`) |

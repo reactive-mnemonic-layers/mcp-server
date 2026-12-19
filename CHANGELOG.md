@@ -8,6 +8,13 @@ will become part of the notes of the first tagged release.
 
 ### Upgrade steps
 
+- **Schemas of `SchemaAwareClass` tools are enforced completely**
+  ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)):
+  - Keywords that were ignored now count, such as `$ref`, `anyOf`, `const` and `uniqueItems`.
+    Calls that passed before can fail. Check your tools, their output schemas too.
+  - A schema that is invalid, or whose `$schema` is not 2020-12 or draft-07, makes every call to
+    the tool fail with `-32603`. See [Supported JSON Schema](docs/tools.md#supported-json-schema).
+  - `opis/json-schema` is a new dependency.
 - **Every `tools/call` over HTTP reads `ToolsContainer::list()`**: the library needs the listed
   input schema to check the `Mcp-Param-*` headers. If your list is slow to build, cache it. See
   [Repeating arguments in HTTP headers](docs/tools.md#repeating-arguments-in-http-headers). If it
@@ -81,6 +88,9 @@ will become part of the notes of the first tagged release.
 
 ### Added
 
+- JSON Schema 2020-12 and draft-07 for the input and output of tools, and
+  `InvalidSchemaException` for schemas that cannot be used
+  ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)).
 - `x-mcp-header` in a tool's input schema: over HTTP, the `Mcp-Param-*` headers are checked
   against the arguments before the tool runs. A mismatch gives `400` and `-32020`
   ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
@@ -98,6 +108,9 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
+- Schema validation accepts `1.0` as an `integer`, and counts characters instead of bytes for
+  `minLength` and `maxLength`
+  ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)).
 - An `Mcp-Name` header encoded as `=?base64?…?=` is decoded before it is compared. Tools, prompts
   and resources whose name is not plain ASCII could not be used over HTTP
   ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).

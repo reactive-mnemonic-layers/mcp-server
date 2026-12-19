@@ -212,6 +212,7 @@ classDiagram
     ToolsProcedure --> ToolsContainer
     ToolsProcedure --> RateLimitGuard : optional
     ToolsProcedure --> SchemaValidator
+    SchemaValidator --> OpisJsonSchema : opis/json-schema
     PromptsProcedure --> PromptsContainer
     ResourcesProcedure --> ResourcesContainer
     CompletionProcedure --> CompletionProvider

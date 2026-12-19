@@ -193,10 +193,34 @@ array. For any other return value it is checked against the content block's para
 (for text: `{"text": "..."}`). If a tool returns plain text, make `getOutputSchema()`
 return `[]`, which turns the check off.
 
-**Supported JSON Schema keywords:** `type` (including a list of types), `enum`,
-`properties`, `required`, `additionalProperties: false`, `items`, `minItems`, `maxItems`,
-`minLength`, `maxLength`, `pattern`, `minimum` and `maximum`. Other keywords are
-ignored. An empty schema (`[]`) accepts anything.
+### Supported JSON Schema
+
+Schemas are validated with [`opis/json-schema`](https://opis.io/json-schema) in these dialects:
+
+| `$schema` | Dialect |
+|-----------|---------|
+| none, or `https://json-schema.org/draft/2020-12/schema` | 2020-12 |
+| `http://json-schema.org/draft-07/schema#` | draft-07 |
+
+Any other `$schema`, or a schema that is not valid, is a mistake on the server. Every call to the
+tool then gives `-32603` with the reason in `validation_message`, and the reason is logged. An empty
+schema (`[]`) accepts anything.
+
+What to know when you write a schema:
+
+- **`$ref` only works inside the schema**, such as `#/$defs/address`. Other addresses are never
+  fetched and give an error.
+- **`$dynamicRef`** and `$recursiveRef` are not supported and give an error.
+- **`unevaluatedItems` and `unevaluatedProperties`** can accept a value they should reject when they
+  are combined with `contains`, or when the same schema is applied at several depths of the value.
+- **`format`** and `contentEncoding`, `contentMediaType` and `contentSchema` only describe the value.
+  They are not checked. Use `pattern`, or check the value in the tool.
+- **`pattern`** is a PHP (PCRE) expression. Write `\p{L}`, not `\p{Letter}`.
+- **`{}` and `[]` are the same empty array in PHP**, and `{"0": "a"}` is the same as `["a"]`. The
+  schema decides which one it is, so always give a `type`. If both are allowed, either is accepted.
+  If neither is named, it is a list. The tool gets the same PHP array in every case.
+- **The work is limited**: a schema can nest 128 levels deep, and one validation can go through 256
+  nested and 500,000 subschemas in total. Beyond that, the value is rejected.
 
 ### Repeating arguments in HTTP headers
 
