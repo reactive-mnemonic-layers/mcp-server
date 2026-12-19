@@ -39,6 +39,18 @@ $mcp->withTransport(new StdioTransport(STDIN, STDOUT, $logger))->serve($server);
 
 > Never write logs or debug output to stdout. Use stderr or a file.
 
+PHP itself prints warnings and errors to stdout when `display_errors` is on. They corrupt
+the protocol stream and show file paths to the client, so send them to stderr at the top
+of your script:
+
+```php
+ini_set('display_errors', 'stderr');
+```
+
+Errors raised before that line runs, such as a syntax error in the script itself, still
+follow `php.ini`. To cover them too, start the server with
+`php -d display_errors=stderr server.php`.
+
 ## Streamable HTTP
 
 ```php

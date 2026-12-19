@@ -105,22 +105,24 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *
      * @return ListToolsResult The page of tools and the cursor pointing at the next page.
      *
-     * @throws ErrorException If the container fails; only the error code of what it
-     *                        raised reaches the client.
+     * @throws ErrorException INVALID_PARAMS if the cursor is malformed (the container is
+     *                        then not called). Otherwise if the container fails; only the
+     *                        error code of what it raised reaches the client.
      */
     public function list(array $_meta, string $cursor = ''): ListToolsResult
     {
         // The client's own cursor is the error data, not the default page derived below.
         $context = ['cursor' => $cursor];
-        if (!$cursor) {
+        if ($cursor === '') {
             $cursor = base64_encode('10|1');
         }
+        // Computed before the container runs, so that it never sees a malformed cursor.
+        $nextCursor = $this->nextCursor($cursor);
         $tools = $this->listFromCalledCode(
             fn (): array => $this->toolsContainer->list($cursor),
             'Tools container',
             $context
         );
-        $nextCursor = $this->nextCursor($cursor);
 
         return new ListToolsResult('complete', $tools, $nextCursor);
     }
@@ -511,17 +513,30 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     /**
      * Computes and returns the next cursor based on the provided previous cursor.
      *
+     * The cursor is opaque to clients but still untrusted input, so it is validated
+     * here: it must be the base64 encoding of "<page size>|<page>", both non-negative
+     * decimal integers, whose product (the offset a container derives from them) fits
+     * in an integer.
+     *
      * @param string $prevCursor The cursor value to determine the next position.
      *
      * @return string The calculated next cursor.
+     *
+     * @throws ErrorException INVALID_PARAMS if the cursor is malformed.
      */
     public function nextCursor(string $prevCursor): string
     {
-        $decoded = base64_decode($prevCursor);
-        $parts = explode('|', $decoded);
-        $parts[1]++;
+        $decoded = base64_decode($prevCursor, true);
+        if ($decoded !== false && preg_match('/^([0-9]+)\|([0-9]+)$/D', $decoded, $parts) === 1) {
+            // An out-of-range number is cast to PHP_INT_MAX, which the checks reject.
+            $size = (int) $parts[1];
+            $page = (int) $parts[2];
+            if ($size < PHP_INT_MAX && $page < intdiv(PHP_INT_MAX, max(1, $size))) {
+                return base64_encode($parts[1] . '|' . ($page + 1));
+            }
+        }
 
-        return base64_encode(implode('|', $parts));
+        throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, data: ['cursor' => $prevCursor]);
     }
 
     /**

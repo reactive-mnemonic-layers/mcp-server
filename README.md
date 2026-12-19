@@ -52,6 +52,8 @@ A minimal stdio server with a single `add` tool:
 
 ```php
 <?php
+ini_set('display_errors', 'stderr');   // stdout carries the protocol
+
 require __DIR__ . '/vendor/autoload.php';
 
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
