@@ -296,6 +296,11 @@ public function list(string $cursor): array
 }
 ```
 
+The library validates the cursor before it calls `list()`: it must decode to
+`<page size>|<page>`, two non-negative integers whose product fits in a PHP integer. Any
+other cursor gives `-32602 Invalid params` with the data `{"cursor": "…"}`. The client can
+still change both numbers, so limit the page size if a large page is expensive for you.
+
 > `nextCursor` is always returned, even on the last page. When a page comes back empty,
 > the client has reached the end.
 

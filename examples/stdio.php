@@ -1,5 +1,9 @@
 <?php
 
+// stdout carries the JSON-RPC protocol: send PHP's own warnings and errors to
+// stderr, so that they can neither corrupt the stream nor reach the client.
+ini_set('display_errors', 'stderr');
+
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\McpServer\McpServer;

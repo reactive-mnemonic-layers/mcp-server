@@ -224,10 +224,13 @@ stdio is the usual transport for servers that a desktop client starts as a subpr
 ```php
 use Alcedo\Rml\McpServer\Transport\StdioTransport;
 
+ini_set('display_errors', 'stderr');   // at the top of the script, before anything can fail
+
 $mcp->withTransport(new StdioTransport(STDIN, STDOUT))->serve($server);
 ```
 
-> Write logs to **stderr** or to a file, never to stdout. stdout carries the protocol.
+> Write logs to **stderr** or to a file, never to stdout. stdout carries the protocol. The
+> `ini_set()` call does the same for PHP's own warnings and errors.
 
 ## Step 6b: run over HTTP
 

@@ -32,6 +32,7 @@ use Alcedo\Rml\McpServer\Result\Tool\Tool;
 use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Closure;
 use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerExceptionInterface;
@@ -101,6 +102,64 @@ class ToolsTest extends TestCase
         self::assertSame(base64_encode('10|4'), $result->jsonSerialize()['nextCursor']);
     }
 
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function malformedCursors(): array
+    {
+        return [
+            'not base64' => ['not-base64!'],
+            'falsy string' => ['0'],
+            'no separator' => [base64_encode('abc')],
+            'non-numeric page' => [base64_encode('10|x')],
+            'punctuation page' => [base64_encode('10|!')],
+            'non-numeric size' => [base64_encode('x|1')],
+            'empty page' => [base64_encode('10|')],
+            'empty size' => [base64_encode('|1')],
+            'three parts' => [base64_encode('10|1|1')],
+            'negative page' => [base64_encode('10|-1')],
+            'fractional page' => [base64_encode('10|1.5')],
+            'trailing newline' => [base64_encode("10|1\n")],
+            'largest integer page' => [base64_encode('10|9223372036854775807')],
+            'page beyond the integer range' => [base64_encode('10|99999999999999999999')],
+            'size beyond the integer range' => [base64_encode('99999999999999999999|0')],
+            'page beyond the float range' => [base64_encode('10|' . str_repeat('9', 400))],
+            'size beyond the float range' => [base64_encode(str_repeat('9', 400) . '|1')],
+            'offset beyond the integer range' => [base64_encode('10|' . intdiv(PHP_INT_MAX, 10))],
+        ];
+    }
+
+    #[DataProvider('malformedCursors')]
+    public function testListRejectsAMalformedCursorWithoutCallingTheContainer(string $cursor): void
+    {
+        $this->repository->expects(self::never())->method('list');
+        // Any PHP diagnostic would corrupt the stdio stream, so it fails the test.
+        set_error_handler(static function (int $level, string $message): never {
+            throw new \ErrorException($message, 0, $level);
+        });
+
+        try {
+            $this->procedure->list([], $cursor);
+            self::fail('Expected an error');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32602, $exception->getCode());
+            self::assertSame('Invalid params', $exception->getMessage());
+            self::assertSame(['cursor' => $cursor], $exception->toError()->data());
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    public function testListAcceptsTheLastPageWhoseOffsetFitsInAnInteger(): void
+    {
+        $last = intdiv(PHP_INT_MAX, 10) - 1;
+        $this->repository->expects(self::once())->method('list')->willReturn([]);
+
+        $result = $this->procedure->list([], base64_encode('10|' . $last));
+
+        self::assertSame(base64_encode('10|' . ($last + 1)), $result->jsonSerialize()['nextCursor']);
+    }
+
     public function testListSanitizesAContainerErrorExceptionToItsCode(): void
     {
         $this->repository->expects(self::once())
@@ -110,12 +169,12 @@ class ToolsTest extends TestCase
         $procedure = new ToolsProcedure($this->repository, logger: $logger);
 
         try {
-            $procedure->list([], 'cursor-1');
+            $procedure->list([], base64_encode('10|2'));
             self::fail('Expected an error');
         } catch (ErrorException $exception) {
             self::assertSame(-32000, $exception->getCode());
             self::assertSame('Server error', $exception->getMessage());
-            self::assertSame(['cursor' => 'cursor-1'], $exception->toError()->data());
+            self::assertSame(['cursor' => base64_encode('10|2')], $exception->toError()->data());
         }
         self::assertCount(1, $logger->records);
         self::assertSame('warning', $logger->records[0][0]);
@@ -132,12 +191,12 @@ class ToolsTest extends TestCase
         $procedure = new ToolsProcedure($this->repository, logger: $logger);
 
         try {
-            $procedure->list([], 'not-a-cursor');
+            $procedure->list([], base64_encode('10|7'));
             self::fail('Expected an error');
         } catch (ErrorException $exception) {
             self::assertSame(-32602, $exception->getCode());
             self::assertSame('Invalid params', $exception->getMessage());
-            self::assertSame(['cursor' => 'not-a-cursor'], $exception->toError()->data());
+            self::assertSame(['cursor' => base64_encode('10|7')], $exception->toError()->data());
         }
         self::assertCount(1, $logger->records);
         self::assertSame('info', $logger->records[0][0]);

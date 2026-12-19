@@ -74,7 +74,8 @@ as `{"tool": "name"}`, `{"prompt": "name"}` or `{"uri": "…"}`.
 The same translation applies to the `list()` (and `listTemplates()`) methods of the tools,
 prompts and resources containers. There the data is the cursor the client sent,
 `{"cursor": "…"}`. A `ValidationException` there usually means a cursor the container cannot
-decode, so it is logged at `info`.
+decode, so it is logged at `info`. `tools/list` rejects a malformed cursor itself, with the
+same `-32602` error, without calling the container or logging.
 
 > To send a specific JSON-RPC code, throw an `ErrorException` with that code, for example
 > `new ErrorException('…', ErrorCodes::INVALID_PARAMS->value)`. Do not count on the
