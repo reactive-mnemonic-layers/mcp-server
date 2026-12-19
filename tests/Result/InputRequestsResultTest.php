@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Result;
 
-use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Exception\InvalidInputRequestsException;
 use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use PHPUnit\Framework\TestCase;
 
@@ -44,7 +44,7 @@ class InputRequestsResultTest extends TestCase
 
     public function testEitherInputRequestsOrARequestStateIsRequired(): void
     {
-        $this->expectException(ValidationException::class);
+        $this->expectException(InvalidInputRequestsException::class);
 
         new InputRequestsResult([], '');
     }

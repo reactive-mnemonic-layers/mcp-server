@@ -4,7 +4,6 @@ namespace Alcedo\Rml\McpServer\Procedures;
 
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
-use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\ClientCapabilities;
 use Alcedo\Rml\McpServer\Result\Result;
 
@@ -33,11 +32,17 @@ trait ChecksInputRequestsTrait
         try {
             // Not only InputRequestsResult: a result class of the application can ask for input too.
             $properties = $result->jsonSerialize();
-            $inputRequests = $properties['inputRequests'] ?? null;
-            if (($properties['resultType'] ?? null) !== 'input_required' || $inputRequests === null) {
-                return;
-            }
+        } catch (\Throwable $exception) {
+            $this->logCalledCodeFailure('error', 'The returned result cannot be serialized', $context, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, $context);
+        }
 
+        $inputRequests = $properties['inputRequests'] ?? null;
+        if (($properties['resultType'] ?? null) !== 'input_required' || $inputRequests === null) {
+            return;
+        }
+
+        try {
             if (!is_array($inputRequests)) {
                 // An object may hold them in another form than the one it is serialized to.
                 $inputRequests = (array) json_decode(json_encode($inputRequests, JSON_THROW_ON_ERROR), true);
@@ -53,16 +58,7 @@ trait ChecksInputRequestsTrait
             return;
         }
 
-        $names = [];
-        foreach ($missing as $capability => $features) {
-            $features = array_keys(get_object_vars($features));
-            $names[] = $capability . ($features === [] ? '' : ' (' . implode(', ', $features) . ')');
-        }
-        $exception = DeliberateErrorException::of(
-            McpErrorCodes::MISSING_REQUIRED_CLIENT_CAPABILITY,
-            data: ['requiredCapabilities' => $missing],
-            message: 'Server requires client capabilities that were not declared: ' . implode(', ', $names)
-        );
+        $exception = $this->missingCapabilityError($missing);
         // Depends on the client only, hence not a warning.
         $this->logCalledCodeFailure('info', 'The client cannot give the requested input', $context, $exception);
 

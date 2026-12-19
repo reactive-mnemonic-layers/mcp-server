@@ -10,6 +10,7 @@ use Alcedo\Rml\McpServer\Contract\ProvideCacheHints;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
+use Alcedo\Rml\McpServer\Exception\InvalidInputRequestsException;
 use Alcedo\Rml\McpServer\Exception\ResourceNotFoundException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
@@ -159,6 +160,9 @@ class ResourcesProcedure implements McpProcedure, ServerAware, McpPrimitive
             // Raised by the container (or one of its hooks), not composed here: only its
             // code reaches the client.
             throw $this->translateContainerError($exception, ['uri' => $uri]);
+        } catch (InvalidInputRequestsException $exception) {
+            $this->logCalledCodeFailure('error', 'Called code returned invalid input requests', ['uri' => $uri], $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['uri' => $uri]);
         } catch (ValidationException $exception) {
             // This package validates no client input here: the container rejected the
             // request (e.g. an unknown URI) or failed validating its own data (e.g. a

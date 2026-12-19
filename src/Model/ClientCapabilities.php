@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Model;
 
-use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Exception\InvalidInputRequestsException;
 
 /**
  * The capabilities a client declared in the `_meta` of a request. They apply to that
@@ -72,7 +72,7 @@ final readonly class ClientCapabilities
      * @return array<string, object> The missing ones, in the shape of the specification's
      *                               `ClientCapabilities`. Empty if none is missing.
      *
-     * @throws ValidationException If one of them is not an input request MCP defines.
+     * @throws InvalidInputRequestsException If one of them is not an input request MCP defines.
      */
     public function missingFor(array $inputRequests): array
     {
@@ -99,7 +99,7 @@ final readonly class ClientCapabilities
      *
      * @return array{string, string|null} The capability it needs, and the part of it.
      *
-     * @throws ValidationException If it is not an input request MCP defines.
+     * @throws InvalidInputRequestsException If it is not an input request MCP defines.
      */
     private function requirementOf(string $key, mixed $inputRequest): array
     {
@@ -107,13 +107,18 @@ final readonly class ClientCapabilities
             // Looked at as the client would see it.
             $inputRequest = json_decode(json_encode($inputRequest, JSON_THROW_ON_ERROR), true);
         } catch (\JsonException $exception) {
-            throw new ValidationException(
+            throw new InvalidInputRequestsException(
                 sprintf('Input request "%s" cannot be encoded as JSON: %s', $key, $exception->getMessage())
             );
         }
 
         $method = is_array($inputRequest) ? $inputRequest['method'] ?? null : null;
         $params = is_array($inputRequest) ? $inputRequest['params'] ?? null : null;
+        if (!is_array($params) && $method !== 'roots/list') {
+            throw new InvalidInputRequestsException(
+                sprintf('Input request "%s" has no "params" object, or a method that MCP does not define', $key)
+            );
+        }
         $mode = $params['mode'] ?? 'form';
 
         return match (true) {
@@ -123,7 +128,7 @@ final readonly class ClientCapabilities
                 isset($params['tools']) || isset($params['toolChoice']) ? 'tools' : null,
             ],
             $method === 'roots/list' => ['roots', null],
-            default => throw new ValidationException(
+            default => throw new InvalidInputRequestsException(
                 sprintf('Input request "%s" has a method or an elicitation mode that MCP does not define', $key)
             ),
         };

@@ -43,6 +43,11 @@ final readonly class ElicitRequest implements \JsonSerializable
     {
         (new SchemaValidator())->validate($requestedSchema, 'Elicitation requested schema');
 
+        if (($requestedSchema['properties'] ?? null) === []) {
+            // For a plain confirmation. Would be sent as a JSON array otherwise.
+            $requestedSchema['properties'] = (object) [];
+        }
+
         return new self([
             'mode' => 'form',
             'message' => $message,

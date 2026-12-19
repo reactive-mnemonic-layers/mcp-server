@@ -15,7 +15,9 @@ will become part of the notes of the first tagged release.
     `Model\ClientCapabilities` first. See
     [What the client can do](docs/multi-round-trip.md#what-the-client-can-do).
   - An input request MCP does not define gives `-32603`.
-  - `new InputRequestsResult([], '')` throws a `ValidationException`.
+  - `new InputRequestsResult([], '')` throws an `InvalidInputRequestsException`.
+  - An `ErrorException` with `-32021` from your code is sent as `-32603` unless its data has the
+    `requiredCapabilities` MCP requires.
 - **Schemas of `SchemaAwareClass` tools are enforced completely**
   ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)):
   - Keywords that were ignored now count, such as `$ref`, `anyOf`, `const` and `uniqueItems`.
@@ -120,7 +122,8 @@ will become part of the notes of the first tagged release.
 
 - `tools/call` and `resources/read` check input requests against the client's capabilities,
   including the elicitation mode. A missing one gives `-32021` with `requiredCapabilities`, and
-  status `400` over HTTP
+  status `400` over HTTP. Input requests given as a list, and the `properties` of a form without
+  fields, are sent as JSON objects
   ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)).
 - Schema validation accepts `1.0` as an `integer`, and counts characters instead of bytes for
   `minLength` and `maxLength`

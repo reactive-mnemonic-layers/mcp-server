@@ -82,6 +82,7 @@ MCP distinguishes two kinds of failure in `tools/call`:
 | `JsonRpc\Exception\ErrorException` with a standard code | That code, with its standard message | ❌ |
 | `ResourceNotFoundException` from `ResourcesContainer::read()` | `-32602` *"Resource not found"*, data `{"uri": …}` | library text |
 | `ErrorException` with a code from `-32000` to `-32099` | That code, or its replacement if it is [reserved](#reserved-codes) | ❌ (generic message) |
+| `ErrorException` with `MISSING_REQUIRED_CLIENT_CAPABILITY` | That code, with the names in the `requiredCapabilities` of its data. Without any, `-32603` | library text |
 | `ErrorException` with `RATE_LIMITED` | That code. It keeps its integer `limit`, `retryAfterSeconds` and `resetAt` | library text |
 | `ErrorException` with any other code | `-32603` | ❌ |
 | PSR-11 `NotFoundExceptionInterface` from `ToolsContainer::get()` | `-32601` | ❌ |

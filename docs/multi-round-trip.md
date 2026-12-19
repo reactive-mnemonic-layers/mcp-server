@@ -115,7 +115,7 @@ You can also write an input request as an array, for the other two methods MCP d
 answers with the same keys in `inputResponses`.
 
 `InputRequestsResult` needs input requests, a `requestState`, or both. With neither it throws
-a `ValidationException`.
+an `InvalidInputRequestsException`.
 
 ## What the client can do
 
@@ -141,7 +141,7 @@ If one is missing, the client gets this error, over HTTP with status `400`:
  "data":{"requiredCapabilities":{"elicitation":{"url":{}}}}}
 ```
 
-Any other method or mode is a mistake in your code. The client gets `-32603`, and the log says
+Any other method or mode, or missing `params`, is a mistake in your code. The client gets `-32603`, and the log says
 which request it was.
 
 The check runs **after** your code. If your tool changes something before it asks for input, or

@@ -2,7 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Result;
 
-use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Exception\InvalidInputRequestsException;
 
 /**
  * The result returned when a tool pauses execution to ask the client for
@@ -19,14 +19,14 @@ readonly class InputRequestsResult extends Result
      * @param string $requestState The opaque state token to be returned with the client's
      *                             response. Empty for none.
      *
-     * @throws ValidationException If both are empty: MCP requires at least one of them.
+     * @throws InvalidInputRequestsException If both are empty: MCP requires at least one of them.
      */
     public function __construct(
         private array $inputRequests,
         private string $requestState
     ) {
         if ($this->inputRequests === [] && $this->requestState === '') {
-            throw new ValidationException('An input_required result needs input requests or a request state');
+            throw new InvalidInputRequestsException('An input_required result needs input requests or a request state');
         }
 
         parent::__construct('input_required', []);
@@ -39,7 +39,11 @@ readonly class InputRequestsResult extends Result
     {
         $properties = [];
         if ($this->inputRequests) {
-            $properties['inputRequests'] = $this->inputRequests;
+            // A list would be sent as a JSON array, but MCP has an object here. The client then
+            // answers under the keys "0", "1" and so on.
+            $properties['inputRequests'] = array_is_list($this->inputRequests)
+                ? (object) $this->inputRequests
+                : $this->inputRequests;
         }
         if ($this->requestState !== '') {
             $properties['requestState'] = $this->requestState;

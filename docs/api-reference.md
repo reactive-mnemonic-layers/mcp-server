@@ -190,6 +190,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | ↳ `OriginNotAllowedException` | | `403` |
 | ↳ `UnsupportedProtocolVersionError` | | Describes a version mismatch (`-32022`, `400`). `McpServer` raises it for every method, before the procedure runs. `ServerProcedure::discover()`, when called directly, throws a `DeliberateErrorException` that has this exception as `previous`. |
 | `ValidationException` | `Exception` | A model or schema is invalid |
+| `InvalidInputRequestsException` | `ValidationException` | A tool or resources container asks for input in a way MCP does not allow |
 | `InvalidSchemaException` | `ValidationException` | A tool's JSON Schema is malformed, or uses an unsupported dialect or keyword |
 | ↳ `MissingPromptArgumentException` (final) | | `->argumentName` |
 | `ResourceNotFoundException` | `JsonRpc\Exception\ErrorException` | Thrown by a resources container for a missing resource (`-32602`) |

@@ -153,6 +153,9 @@ class InputRequestCapabilitiesTest extends TestCase
             'unknown method' => ['method' => 'tools/call'],
             'no method' => ['params' => []],
             'unknown mode' => ['method' => 'elicitation/create', 'params' => ['mode' => 'voice']],
+            'elicitation without params' => ['method' => 'elicitation/create'],
+            'elicitation with other params' => ['method' => 'elicitation/create', 'params' => 'x'],
+            'sampling without params' => ['method' => 'sampling/createMessage'],
             'text' => 'elicitation/create',
             'not encodable' => ['method' => 'roots/list', 'params' => ['x' => "\xff"]],
             'raises an error' => new class implements \JsonSerializable {
@@ -228,13 +231,101 @@ class InputRequestCapabilitiesTest extends TestCase
         self::assertSame(200, $this->send('tools/call', '{"roots":{}}', $result)['status']);
     }
 
-    private function server(Result $result, ?RecordingLogger $logger = null): McpServer
+    public function testAListOfInputRequestsIsSentAsAnObject(): void
+    {
+        $result = new InputRequestsResult([ElicitRequest::url('Log in', 'https://example.com')], '');
+
+        $response = $this->send('tools/call', '{"elicitation":{"url":{}}}', $result);
+
+        self::assertStringContainsString('"inputRequests":{"0":{"method":"elicitation', $response['json']);
+        self::assertSame(400, $this->send('tools/call', '{"elicitation":{}}', $result)['status']);
+    }
+
+    public function testAnEmptyResultOfAContainerIsTheFaultOfTheServer(): void
+    {
+        $logger = new RecordingLogger();
+
+        $response = $this->send(
+            'resources/read',
+            '{}',
+            static fn (): Result => new InputRequestsResult([], ''),
+            $logger
+        );
+
+        self::assertSame(-32603, json_decode($response['json'])->error->code);
+        self::assertSame('error', $logger->records[0][0]);
+    }
+
+    #[TestWith(['tools/call'])]
+    #[TestWith(['resources/read'])]
+    public function testAResultThatFailsIsNotBlamedOnInputRequests(string $method): void
+    {
+        $logger = new RecordingLogger();
+        $result = new readonly class ('complete', []) extends Result {
+            public function properties(): never
+            {
+                throw new \RuntimeException('db at 10.0.3.7 down');
+            }
+        };
+
+        $response = $this->send($method, '{}', $result, $logger);
+
+        self::assertSame(-32603, json_decode($response['json'])->error->code);
+        self::assertStringNotContainsString('10.0.3.7', $response['json']);
+        self::assertSame('The returned result cannot be serialized', $logger->records[0][1]);
+    }
+
+    /**
+     * @return array<string, array{mixed, string|null}> The data of an error, and the capabilities
+     *                                                  the client is told, if any.
+     */
+    public static function requiredCapabilities(): array
+    {
+        return [
+            'arrays' => [['requiredCapabilities' => ['roots' => []]], '{"roots":{}}'],
+            'objects' => [
+                ['requiredCapabilities' => (object) ['elicitation' => (object) ['url' => (object) []]]],
+                '{"elicitation":{"url":{}}}',
+            ],
+            'extension' => [
+                ['requiredCapabilities' => ['extensions' => ['com.example/maps' => ['secret' => '10.0.3.7']]]],
+                '{"extensions":{"com.example/maps":{}}}',
+            ],
+            'only what MCP defines' => [
+                ['requiredCapabilities' => ['sampling' => ['tools' => [], '10.0.3.7' => []], '10.0.3.7' => []], 'dsn' => '10.0.3.7'],
+                '{"sampling":{"tools":{}}}',
+            ],
+            'unknown' => [['requiredCapabilities' => ['10.0.3.7' => []]], null],
+            'extensions without a name' => [['requiredCapabilities' => ['extensions' => []]], null],
+            'none' => [[], null],
+        ];
+    }
+
+    #[DataProvider('requiredCapabilities')]
+    public function testAContainerCanReportAMissingCapabilityItself(array $data, ?string $expected): void
+    {
+        $response = $this->send(
+            'resources/read',
+            '{}',
+            static fn () => throw new ErrorException('db at 10.0.3.7', -32021, data: $data)
+        );
+
+        $error = json_decode($response['json'])->error;
+        self::assertSame($expected === null ? -32603 : -32021, $error->code);
+        self::assertSame($expected === null ? 200 : 400, $response['status']);
+        $capabilities = $error->data->requiredCapabilities ?? null;
+        self::assertSame($expected, $capabilities ? json_encode($capabilities, JSON_UNESCAPED_SLASHES) : null);
+        self::assertStringNotContainsString('10.0.3.7', $response['json']);
+    }
+
+    private function server(Result|\Closure $result, ?RecordingLogger $logger = null): McpServer
     {
         $tools = $this->createStub(ToolsContainer::class);
-        $tools->method('get')->willReturn(static fn (): Result => $result);
+        $run = $result instanceof \Closure ? $result : static fn (): Result => $result;
+        $tools->method('get')->willReturn($run);
         $tools->method('list')->willReturn([]);
         $resources = $this->createStub(ResourcesContainer::class);
-        $resources->method('read')->willReturn($result);
+        $resources->method('read')->willReturnCallback($run);
 
         $procedures = [
             ToolsProcedure::class => new ToolsProcedure($tools, logger: $logger),
@@ -274,7 +365,7 @@ class InputRequestCapabilitiesTest extends TestCase
     private function send(
         string $method,
         string $capabilities,
-        Result $result,
+        Result|\Closure $result,
         ?RecordingLogger $logger = null,
         bool $isDevMode = false
     ): array {
