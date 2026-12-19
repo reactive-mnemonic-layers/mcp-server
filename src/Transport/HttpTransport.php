@@ -247,8 +247,18 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
         }
 
         $params = $request->params();
-        $bodyValue = $params[$request->method() === 'resources/read' ? 'uri' : 'name'] ?? '';
-        $this->assertHeaderMatches($header, $headerValue, $bodyValue);
+        $bodyValue = $params[$request->method() === 'resources/read' ? 'uri' : 'name'] ?? null;
+        $headerValue = MirroredHeader::decode($header, $headerValue);
+        // Only a string can match. Anything else could still reach the procedure as a name
+        // that differs from the header: PHP turns true into "1", and a parameter sent under
+        // the key "0" is bound by its position.
+        if ($headerValue !== $bodyValue) {
+            throw HeaderMismatchException::forMismatch(
+                $header,
+                $headerValue,
+                is_string($bodyValue) ? $bodyValue : (string) json_encode($bodyValue)
+            );
+        }
     }
 
     /**
@@ -267,7 +277,13 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
      */
     public function validateToolCall(array $arguments, array $inputSchema): void
     {
-        foreach (MirroredHeader::annotatedParameters($inputSchema) as [$header, $path]) {
+        $parameters = MirroredHeader::annotatedParameters($inputSchema);
+        if ($parameters !== [] && array_any(array_keys($arguments), static fn (int|string $key): bool => is_int($key))) {
+            // PHP binds these by position, so they could set a parameter without its header.
+            throw HeaderMismatchException::forUnnamedArguments();
+        }
+
+        foreach ($parameters as [$header, $path]) {
             $value = $arguments;
             foreach ($path as $name) {
                 $value = is_array($value) ? ($value[$name] ?? null) : null;
@@ -283,28 +299,14 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
             if (!$hasHeader) {
                 throw HeaderMismatchException::forMissingHeader($header);
             }
-            $this->assertHeaderMatches($header, $this->input->getHeaderLine($header), $value);
-        }
-    }
-
-    /**
-     * @param string $header The name of the header.
-     * @param string $headerValue The header value as received.
-     * @param mixed $bodyValue The value in the request body it must match.
-     *
-     * @return void
-     *
-     * @throws HeaderMismatchException If the header value is malformed or does not match.
-     */
-    private function assertHeaderMatches(string $header, string $headerValue, mixed $bodyValue): void
-    {
-        $headerValue = MirroredHeader::decode($header, $headerValue);
-        if (!MirroredHeader::matches($headerValue, $bodyValue)) {
-            throw HeaderMismatchException::forMismatch(
-                $header,
-                $headerValue,
-                is_string($bodyValue) ? $bodyValue : (string) json_encode($bodyValue)
-            );
+            $headerValue = MirroredHeader::decode($header, $this->input->getHeaderLine($header));
+            if (!MirroredHeader::matches($headerValue, $value)) {
+                throw HeaderMismatchException::forMismatch(
+                    $header,
+                    $headerValue,
+                    is_string($value) ? $value : (string) json_encode($value)
+                );
+            }
         }
     }
 

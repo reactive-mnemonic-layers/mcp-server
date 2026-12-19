@@ -81,6 +81,22 @@ class HeaderMismatchException extends ProcedureException
     }
 
     /**
+     * Creates the exception for arguments without names, which cannot be compared with the
+     * headers that repeat named ones.
+     *
+     * @return self
+     */
+    public static function forUnnamedArguments(): self
+    {
+        return new self(
+            'Header mismatch: the arguments must be passed by name to be compared with the headers.',
+            McpErrorCodes::HEADER_MISMATCH->value,
+            [],
+            400
+        );
+    }
+
+    /**
      * Creates the exception for a header that repeats a parameter the request body does
      * not have.
      *

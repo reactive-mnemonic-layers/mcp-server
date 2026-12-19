@@ -74,7 +74,7 @@ final class MirroredHeader
     }
 
     /**
-     * Compares a decoded header value with the value in the body. Numbers are compared as
+     * Compares a decoded `Mcp-Param-*` value with the argument in the body. Numbers are compared as
      * numbers, so that `42.0` equals `42`.
      *
      * @param string $headerValue The decoded header value.

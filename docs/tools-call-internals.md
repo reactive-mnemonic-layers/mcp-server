@@ -52,9 +52,9 @@ flowchart TD
    class for a static callable. If the call is allowed, `com.alcedo-rml/rateLimit` is
    written into `meta`. See [Rate limiting](rate-limiting.md).
 4. **Headers.** Over HTTP, the transport compares the `Mcp-Param-*` headers with the arguments
-   whose schema has `x-mcp-header`. The schema comes from `getInputSchema()`, or else from
-   `ToolsContainer::list()`. A mismatch gives `-32020`, and the call has counted against the
-   rate limit.
+   whose schema has `x-mcp-header`. The schema comes from `ToolsContainer::list()`, or from
+   `getInputSchema()` for a tool that is not listed. A mismatch gives `-32020`, and the call has
+   counted against the rate limit.
 5. **Validate the input.** This happens only when the object is a `SchemaAwareClass`. The
    static `getInputSchema()` is called. An exception from the getter itself is a server
    fault (`-32603`, `error_log` fallback). Arguments that fail validation are the client's

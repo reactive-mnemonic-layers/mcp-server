@@ -15,6 +15,7 @@ use Alcedo\Rml\McpServer\Transport\StdioTransport;
 use Nyholm\Psr7\Request as HttpRequest;
 use Nyholm\Psr7\Response as HttpResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 
@@ -118,9 +119,81 @@ class MirroredHeadersTest extends TestCase
         self::assertSame(1, $response['body']['id']);
     }
 
-    public function testTheSchemaOfASchemaAwareToolIsUsedWithoutListingTheTools(): void
+    public function testTheListedSchemaCountsForASchemaAwareTool(): void
+    {
+        $tools = $this->createStub(ToolsContainer::class);
+        $tools->method('get')->willReturn($this->schemaAwareTool('Own'));
+        $tools->method('list')->willReturn([['name' => 'tool', 'inputSchema' => self::SCHEMA]]);
+
+        self::assertSame(400, $this->call(['region' => 'us'], ['Mcp-Param-Region' => 'eu'], $tools)['status']);
+        self::assertSame(200, $this->call(['region' => 'us'], ['Mcp-Param-Region' => 'us'], $tools)['status']);
+    }
+
+    public function testTheOwnSchemaCountsForAToolThatIsNotListed(): void
+    {
+        $tools = $this->createStub(ToolsContainer::class);
+        $tools->method('get')->willReturn($this->schemaAwareTool('Own'));
+        $tools->method('list')->willReturn([]);
+
+        self::assertSame(400, $this->call(['region' => 'us'], [], $tools)['status']);
+        self::assertSame(200, $this->call(['region' => 'us'], ['Mcp-Param-Own' => 'us'], $tools)['status']);
+    }
+
+    #[TestWith([['us']])]
+    #[TestWith([['0' => 'us', 'plain' => 'x']])]
+    public function testArgumentsCannotAvoidTheCheckByTheirPosition(array $arguments): void
+    {
+        $response = $this->call($arguments, []);
+
+        self::assertSame(400, $response['status']);
+        self::assertSame(-32020, $response['body']['error']['code']);
+    }
+
+    public function testADescriptorThatCannotBeEncodedIsNotSkipped(): void
+    {
+        $tools = $this->createStub(ToolsContainer::class);
+        $tools->method('get')->willReturn(static fn (string $region): string => 'ran');
+        $tools->method('list')->willReturn([
+            (object) ['name' => 'tool', 'description' => "\xff", 'inputSchema' => self::SCHEMA],
+        ]);
+
+        $response = $this->call(['region' => 'us'], [], $tools, logger: new RecordingLogger());
+
+        self::assertSame(-32603, $response['body']['error']['code']);
+    }
+
+    /**
+     * @return array<string, array{array, string}> The name in the body, and a header that must not
+     *                                             match it.
+     */
+    public static function namesThatAreNotStrings(): array
+    {
+        return [
+            'by position' => [['0' => 'tool'], '=?base64??='],
+            'number' => [['name' => 42], '042'],
+            'same number' => [['name' => 42], '42'],
+            'boolean' => [['name' => true], 'true'],
+        ];
+    }
+
+    #[DataProvider('namesThatAreNotStrings')]
+    public function testANameThatIsNotAStringMatchesNoHeader(array $name, string $header): void
+    {
+        $message = json_decode($this->message([], 'tool'), true);
+        unset($message['params']['name']);
+        $message['params'] = $name + $message['params'];
+
+        $response = $this->call([], ['Mcp-Name' => $header], message: json_encode($message));
+
+        self::assertSame(400, $response['status']);
+        self::assertSame(-32020, $response['body']['error']['code']);
+    }
+
+    private function schemaAwareTool(string $header): SchemaAwareClass
     {
         $tool = new class implements SchemaAwareClass {
+            public static string $header = '';
+
             public function __invoke(string $region): string
             {
                 return 'ran';
@@ -129,7 +202,7 @@ class MirroredHeadersTest extends TestCase
             public static function getInputSchema(): array
             {
                 return ['type' => 'object', 'properties' => [
-                    'region' => ['type' => 'string', 'x-mcp-header' => 'Region'],
+                    'region' => ['type' => 'string', 'x-mcp-header' => self::$header],
                 ]];
             }
 
@@ -138,12 +211,9 @@ class MirroredHeadersTest extends TestCase
                 return [];
             }
         };
-        $tools = $this->createMock(ToolsContainer::class);
-        $tools->method('get')->willReturn($tool);
-        $tools->expects(self::never())->method('list');
+        $tool::$header = $header;
 
-        self::assertSame(400, $this->call(['region' => 'us'], [], $tools)['status']);
-        self::assertSame(200, $this->call(['region' => 'us'], ['Mcp-Param-Region' => 'us'], $tools)['status']);
+        return $tool;
     }
 
     public function testTheSchemaIsFoundOnALaterPage(): void
@@ -278,14 +348,15 @@ class MirroredHeadersTest extends TestCase
         ?ToolsContainer $tools = null,
         string $name = 'tool',
         ?RecordingLogger $logger = null,
-        ?McpServer $server = null
+        ?McpServer $server = null,
+        ?string $message = null
     ): array {
         $transport = new HttpTransport(new HttpRequest('POST', 'http://localhost/mcp', $headers + [
             'Content-Type' => 'application/json',
             'MCP-Protocol-Version' => '2026-07-28',
             'Mcp-Method' => 'tools/call',
             'Mcp-Name' => $name,
-        ], $this->message($arguments, $name)), new HttpResponse());
+        ], $message ?? $this->message($arguments, $name)), new HttpResponse());
         $server ??= $this->server($tools ?? $this->tools(), $logger);
         $server->withTransport($transport)->handle(new Server('test', '1.0.0'));
 

@@ -8,14 +8,13 @@ will become part of the notes of the first tagged release.
 
 ### Upgrade steps
 
-- **Every `tools/call` over HTTP reads `ToolsContainer::list()`**, unless the tool implements
-  `SchemaAwareClass`: the library needs the input schema to check the `Mcp-Param-*` headers. If
-  your list is slow to build, see
+- **Every `tools/call` over HTTP reads `ToolsContainer::list()`**: the library needs the listed
+  input schema to check the `Mcp-Param-*` headers. If your list is slow to build, cache it. See
   [Repeating arguments in HTTP headers](docs/tools.md#repeating-arguments-in-http-headers). If it
   fails, so does the call
   ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
 - **`Mcp-Name` must be encoded if it is not plain ASCII**, as `=?base64?…?=`. The raw UTF-8 text
-  was accepted before
+  was accepted before. The `name` or `uri` in the body must be a string
   ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
 - **`subscriptions/listen` opens a stream**, as the specification requires, instead of
   returning the pending notifications in its result

@@ -800,10 +800,15 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             return;
         }
 
-        $toolObject = $this->resolvePrimitiveObject($tool);
-        $schema = $toolObject instanceof SchemaAwareClass
-            ? $this->toolSchema($toolObject, 'getInputSchema', $name)
-            : $this->listedInputSchema($name);
+        // The listed schema is the one clients build their requests from. A schema-aware tool
+        // declares its own separately, which only counts here if the tool is not listed.
+        $schema = $this->listedInputSchema($name);
+        if ($schema === null) {
+            $toolObject = $this->resolvePrimitiveObject($tool);
+            $schema = $toolObject instanceof SchemaAwareClass
+                ? $this->toolSchema($toolObject, 'getInputSchema', $name)
+                : [];
+        }
 
         try {
             // Through JSON, as the client sees it: a schema may hold objects.
@@ -826,12 +831,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * Looks a tool's input schema up in the tool list. A tool that is not schema-aware, such
-     * as a closure, has no other, and it is the one the client builds its request from.
+     * Looks a tool's input schema up in the tool list.
      *
      * @param string $name The tool name.
      *
-     * @return mixed The schema, or an empty array for a tool that is not listed.
+     * @return mixed The schema, an empty array for a tool without one, or null for a tool that
+     *               is not listed.
      *
      * @throws DeliberateErrorException INTERNAL_ERROR if the tools cannot be listed: the call
      *                                  must not go on without the check.
@@ -844,15 +849,17 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             for ($page = 0; $page < self::MAX_SEARCHED_PAGES; $page++) {
                 $tools = $this->toolsContainer->list($cursor);
                 foreach ($tools as $tool) {
-                    $tool = is_array($tool) ? $tool : json_decode(json_encode($tool), true);
+                    if (!is_array($tool)) {
+                        $tool = json_decode(json_encode($tool, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+                    }
                     if (($tool['name'] ?? null) === $name) {
                         return $tool['inputSchema'] ?? [];
                     }
                 }
                 // Ends like the list the client sees (see hasNextPage()).
-                $encoded = json_encode($tools);
+                $encoded = json_encode($tools, JSON_THROW_ON_ERROR);
                 if ($tools === [] || $encoded === $previous) {
-                    return [];
+                    return null;
                 }
                 $previous = $encoded;
                 $cursor = $this->nextCursor($cursor);

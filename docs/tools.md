@@ -233,11 +233,10 @@ and the library does not check them for you:
 > Do not mark passwords, tokens or personal data. Every proxy on the way can read and log
 > headers.
 
-The library takes the schema from `getInputSchema()` if the tool object implements
-`SchemaAwareClass`. For any other tool, such as a closure, it searches the descriptors of
-`ToolsContainer::list()` on every `tools/call` over HTTP. If your list is slow to build,
-implement `SchemaAwareClass`, or cache the list. If the list fails, so does the call, with
-`-32603`.
+The library takes the annotations from the tool's descriptor in `ToolsContainer::list()`, which
+is what clients see, and uses `getInputSchema()` only for a tool that is not listed. So the list
+is searched, page by page until the tool is found, on **every `tools/call` over HTTP**. If yours is
+slow to build, cache it. If it fails, so does the call, with `-32603`.
 
 ## Reporting errors from a tool
 
