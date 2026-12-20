@@ -222,12 +222,17 @@ What to know when you write a schema:
   a `propertyNames` with one to an object with `patternProperties`. They are checked first, but only
   if they are in the same schema object, not behind a `$ref` or in another part of an `allOf`.
 
-  Without one, a long text can be slow or be rejected although it is valid. All matches together may
+  All matches together may
   take about 3 seconds, which is checked after each match. For a single one, the library lowers
   PHP's `pcre.backtrack_limit` to 10,000 during the validation, unless yours is lower. This stops
   most slow matches, but not every one: with `[a-z]{3,}\d`, a text of 1 MB made for it can still
   block the process for half a minute. Keep `pcre.jit` on, which is the default, because many
   patterns are slower without it.
+
+  The lower limit also rejects **long valid texts if the pattern repeats a group**, because every
+  repetition counts: `^(?:[A-Za-z0-9+/]{4})*$` fails from about 40,000 characters. Repeat a single
+  character class instead, such as `^[A-Za-z0-9+/]*$`, which works for texts of any length, or
+  check such a value in the tool.
 - **`{}` and `[]` are the same empty array in PHP**, and `{"0": "a"}` is the same as `["a"]`. The
   schema decides which one it is, so always give a `type`. If both are allowed, or neither is named,
   the value is accepted if one of them matches. The tool gets the same PHP array in every case.

@@ -66,6 +66,11 @@ final class ValidationLimits
     public function __construct(?Closure $waitingTime = null)
     {
         $this->waitingTime = $waitingTime ?? static function (): float {
+            // Some hosts disable it. Waiting then counts as work.
+            if (!function_exists('getrusage')) {
+                return 0.0;
+            }
+
             $usage = getrusage();
             $cpuTime = ($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) * 1e9
                 + ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) * 1e3;

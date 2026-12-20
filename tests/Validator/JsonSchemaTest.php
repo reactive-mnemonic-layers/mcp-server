@@ -9,6 +9,7 @@ use Alcedo\Rml\McpServer\Validator\JsonSchema\PatternMatcher;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\ValidationLimits;
 use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -555,20 +556,25 @@ class JsonSchemaTest extends TestCase
         $limits->spendTime(2.9e9);
     }
 
-    public function testASingleLongTextIsGivenUpEarly(): void
+    #[TestWith(['1000000'])]
+    #[TestWith(['1M'])]
+    #[TestWith(['-1'])]
+    public function testASingleLongTextIsGivenUpEarly(string $limit): void
     {
-        $limit = ini_get('pcre.backtrack_limit');
+        $configured = ini_set('pcre.backtrack_limit', $limit);
         $start = hrtime(true);
         try {
             $this->validate(['type' => 'string', 'pattern' => '[a-z]{3,}\d'], str_repeat('a', 100_000) . '@');
             self::fail('The validation was not stopped.');
         } catch (ValidationException $exception) {
             self::assertSame('The value takes too much work to validate', $exception->getMessage());
+            self::assertSame($limit, ini_get('pcre.backtrack_limit'));
+        } finally {
+            ini_set('pcre.backtrack_limit', $configured);
         }
 
         // About 20 seconds with the default limit of PHP.
         self::assertLessThan(5, (hrtime(true) - $start) / 1e9);
-        self::assertSame($limit, ini_get('pcre.backtrack_limit'));
     }
 
     public function testALowerBacktrackLimitIsKept(): void

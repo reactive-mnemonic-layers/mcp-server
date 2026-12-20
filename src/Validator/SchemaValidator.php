@@ -24,8 +24,9 @@ use Opis\JsonSchema\SchemaLoader;
 class SchemaValidator implements Validator
 {
     /**
-     * The highest "pcre.backtrack_limit" during a validation. High enough for ordinary patterns on
-     * long texts.
+     * The highest "pcre.backtrack_limit" during a validation. A compromise: a higher one leaves
+     * more time to patterns that backtrack, while every repetition of a group counts towards it,
+     * so that "(?:[a-z]{4})*" already fails on a valid text of about 40,000 characters.
      */
     private const int BACKTRACK_LIMIT = 10_000;
 
@@ -164,7 +165,8 @@ class SchemaValidator implements Validator
      */
     private function lowerBacktrackLimit(): ?string
     {
-        $limit = (int) ini_get('pcre.backtrack_limit');
+        // Not a cast, which takes "1M" for 1.
+        $limit = @ini_parse_quantity((string) ini_get('pcre.backtrack_limit'));
         // A negative one means none. Some hosts disable ini_set().
         if (($limit >= 0 && $limit <= self::BACKTRACK_LIMIT) || !function_exists('ini_set')) {
             return null;
