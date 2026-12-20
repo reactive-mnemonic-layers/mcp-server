@@ -3,7 +3,6 @@
 namespace Alcedo\Rml\McpServer\Validator\JsonSchema;
 
 use Opis\JsonSchema\Errors\ValidationError;
-use Opis\JsonSchema\Helper;
 use Opis\JsonSchema\Info\SchemaInfo;
 use Opis\JsonSchema\Keyword;
 use Opis\JsonSchema\Keywords\ErrorTrait;
@@ -137,12 +136,12 @@ final class UnevaluatedKeyword extends KeywordParser implements Keyword
             return $members;
         }
 
+        $matcher = new PatternMatcher($this->limits);
         $found = array_intersect_key($members, (array) ($data->properties ?? []));
         foreach (array_keys((array) ($data->patternProperties ?? [])) as $pattern) {
-            $regex = Helper::patternToRegex((string) $pattern);
             $found += array_filter(
                 $members,
-                static fn (int|string $name): bool => @preg_match($regex, (string) $name) === 1,
+                static fn (int|string $name): bool => $matcher->matches((string) $pattern, (string) $name),
                 ARRAY_FILTER_USE_KEY
             );
         }

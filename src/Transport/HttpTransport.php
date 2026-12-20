@@ -244,7 +244,7 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
         }
 
         $header = self::HEADER_NAME;
-        $headerValue = $this->input->getHeaderLine($header);
+        $headerValue = $this->singleHeaderValue($header);
         if ($headerValue === '') {
             throw HeaderMismatchException::forMissingHeader($header);
         }
@@ -302,7 +302,7 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
             if (!$hasHeader) {
                 throw HeaderMismatchException::forMissingHeader($header);
             }
-            $headerValue = MirroredHeader::decode($header, $this->input->getHeaderLine($header));
+            $headerValue = MirroredHeader::decode($header, $this->singleHeaderValue($header));
             if (!MirroredHeader::matches($headerValue, $value)) {
                 throw HeaderMismatchException::forMismatch(
                     $header,
@@ -311,6 +311,28 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
                 );
             }
         }
+    }
+
+    /**
+     * Reads a header that repeats a value of the body. If it is sent twice, whatever routed the
+     * request may have read only one of them, while PSR-7 joins them to a value that the body can
+     * repeat. This only helps if the request still has them apart: getallheaders(), for example,
+     * has joined them already, and a comma alone is valid in a value.
+     *
+     * @param string $header The name of the header.
+     *
+     * @return string Its value, or an empty string without one.
+     *
+     * @throws HeaderMismatchException If it is sent more than once.
+     */
+    private function singleHeaderValue(string $header): string
+    {
+        $values = $this->input->getHeader($header);
+        if (count($values) > 1) {
+            throw HeaderMismatchException::forMalformedValue($header);
+        }
+
+        return $values[0] ?? '';
     }
 
     /**

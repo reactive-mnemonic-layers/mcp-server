@@ -129,6 +129,14 @@ or not encoded correctly, gives `-32020`:
 Mcp-Name: =?base64?0YLRitGA0YHQuA==?=
 ```
 
+#### Repeated headers
+
+If a client sends `Mcp-Name` or an `Mcp-Param-*` header twice, a gateway may read only one of the
+values. The transport answers `-32020` if the PSR-7 request has both values apart. Many setups join
+them to `a, b` before that, such as `getallheaders()`, web servers and PHP itself. The transport
+cannot tell that from one value with a comma. If a gateway of yours routes or authorizes by these
+headers, let it reject requests that repeat them.
+
 #### Browser origins
 
 Browsers send an `Origin` header, most other MCP clients do not. By default, the only pages that

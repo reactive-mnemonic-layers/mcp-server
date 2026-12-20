@@ -214,13 +214,41 @@ What to know when you write a schema:
 - **`$dynamicRef`** and `$recursiveRef` are not supported and give an error.
 - **`format`** and `contentEncoding`, `contentMediaType` and `contentSchema` only describe the value.
   They are not checked. Use `pattern`, or check the value in the tool.
-- **`pattern`** is a PHP (PCRE) expression. Write `\p{L}`, not `\p{Letter}`.
+- **`pattern`** is a PHP (PCRE) expression. Write `\p{L}`, not `\p{Letter}`. If PHP gives up on a
+  long text, because the pattern needs too much backtracking, the value is rejected. Avoid patterns
+  such as `(a|b)*`, write `[ab]*`.
+
+  **Always give a `maxLength` to a text with a `pattern` that comes from an untrusted client**, and
+  a `propertyNames` with one to an object with `patternProperties`. They are checked first, but only
+  if they are in the same schema object, not behind a `$ref` or in another part of an `allOf`.
+
+  All matches together may take about 3 seconds, which is checked after each match. For a single
+  one, the library lowers PHP's `pcre.backtrack_limit` to 10,000 during the validation, unless yours
+  is lower. This stops most slow matches, but not every one: with `[a-z]{3,}\d`, a text of 1 MB made for it can still
+  block the process for half a minute. Keep `pcre.jit` on, which is the default, because many
+  patterns are slower without it.
+
+  The lower limit also rejects **some long valid texts**, typically from about 10,000 characters or
+  repetitions, with patterns such as:
+
+  - A repeated group: `^(?:[A-Za-z0-9+/]{4})*$` fails from about 40,000 characters. Repeat a single
+    character class instead, such as `^[A-Za-z0-9+/]*$`.
+  - A lazy quantifier: `^.*?foo$`. Use `foo$`.
+  - A `.*` in the middle or in a lookahead: `foo.*bar` or `^(?!.*foo)`.
+
+  Where exactly depends on the text, the version of PCRE and `pcre.jit`, so test your patterns with
+  the longest text you allow. **This applies to the output schema too**: the tool has already run
+  when its result is rejected. If a result can be that long, leave the `pattern` out there.
+
+  The library cannot lower the limit if `ini_set()` is disabled, or if PHP-FPM sets the value with
+  `php_admin_value`. Set `pcre.backtrack_limit` to 10,000 in the configuration of PHP then.
 - **`{}` and `[]` are the same empty array in PHP**, and `{"0": "a"}` is the same as `["a"]`. The
   schema decides which one it is, so always give a `type`. If both are allowed, or neither is named,
   the value is accepted if one of them matches. The tool gets the same PHP array in every case.
 - **The work is limited**: a schema can nest 128 levels deep, and one validation can go through 256
-  nested and 300,000 subschemas in total. Large values count for more. Beyond that, the value is
-  rejected. A list of 100,000 numbers takes about a third of it.
+  nested and 300,000 subschemas in total. Large values count for more. A list of
+  100,000 numbers takes about a third of it. Beyond that, the value is rejected, as it is if its
+  patterns take too long.
 
 ### Repeating arguments in HTTP headers
 
@@ -243,7 +271,7 @@ Over HTTP, the client then sends `Mcp-Param-Region: us-west1` with
 tool runs, so a gateway and the tool always act on the same value. A header that is missing,
 malformed or different gives `400` and `-32020`, as does one for an argument that is absent or
 `null`. Integers are compared as numbers, so `42.0` equals `42`. stdio has no headers, and the
-annotation has no effect there.
+annotation has no effect there. See also [repeated headers](transports.md#repeated-headers).
 
 The annotation has these rules. **Clients hide the whole tool from the model if one is broken**,
 and the library does not check them for you:

@@ -4,8 +4,12 @@ namespace Alcedo\Rml\McpServer\Tests\Validator;
 
 use Alcedo\Rml\McpServer\Exception\InvalidSchemaException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\LimitExceededException;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\PatternMatcher;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\ValidationLimits;
 use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 /**
@@ -464,6 +468,187 @@ class JsonSchemaTest extends TestCase
                 ini_set('xdebug.max_nesting_level', $nesting);
             }
         }
+    }
+
+    /**
+     * @return array<string, array{array, mixed}> Schemas with a pattern that PHP cannot finish
+     *                                            matching against the value.
+     */
+    public static function unfinishedPatterns(): array
+    {
+        $pattern = '^(?:\w|\s)*DROP';
+        $text = str_repeat('a ', 100_000) . 'DROP';
+
+        return [
+            'pattern' => [['type' => 'string', 'pattern' => $pattern], $text],
+            'not a pattern' => [['type' => 'string', 'not' => ['pattern' => $pattern]], $text],
+            'pattern of a property name' => [
+                ['type' => 'object', 'patternProperties' => [$pattern => false]],
+                [$text => 1],
+            ],
+            'pattern of an evaluated property name' => [
+                ['type' => 'object', 'not' => [
+                    'anyOf' => [['patternProperties' => [$pattern => true]]],
+                    'unevaluatedProperties' => false,
+                ]],
+                [$text => 1],
+            ],
+        ];
+    }
+
+    /**
+     * PHP reports this like a text that does not match, which would let a client get past "not".
+     */
+    #[DataProvider('unfinishedPatterns')]
+    public function testAPatternThatCannotBeFinishedIsNotTakenForAMismatch(array $schema, mixed $value): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('The value takes too much work to validate');
+
+        $this->validate($schema, $value);
+    }
+
+    public function testTheTimeOfAllMatchesTogetherIsBounded(): void
+    {
+        $schema = ['type' => 'array', 'items' => ['type' => 'string', 'not' => ['pattern' => '[a-z]{3,}\d']]];
+        $text = str_repeat('a', 1_000) . '!';
+        // PHP finishes each match, which takes a few milliseconds.
+        $this->validate($schema, array_fill(0, 10, $text));
+
+        $start = hrtime(true);
+        try {
+            $this->validate($schema, array_fill(0, 50_000, $text));
+            self::fail('The validation was not stopped.');
+        } catch (ValidationException $exception) {
+            self::assertSame('The value takes too much work to validate', $exception->getMessage());
+        }
+
+        self::assertLessThan(15, (hrtime(true) - $start) / 1e9);
+    }
+
+    public function testShortTimesAddUp(): void
+    {
+        $limits = new ValidationLimits(static fn (): float => 0.0);
+
+        // Exactly the limit.
+        for ($i = 0; $i < 750_000; $i++) {
+            $limits->spendTime(4_000);
+        }
+
+        $this->expectException(LimitExceededException::class);
+        $limits->spendTime(1);
+    }
+
+    public function testTimeWithoutACpuDoesNotCount(): void
+    {
+        $waited = 5e9;
+        $limits = new ValidationLimits(static function () use (&$waited): float {
+            return $waited;
+        });
+
+        // 290,000 steps used the CPU for 2.9 seconds. The matches need 0.2 more, but take 3.1.
+        $limits->spend(290_000);
+        $waited += 2.9e9;
+        $limits->spendTime(3.1e9);
+        $limits->spend(10_000);
+
+        // The same waiting time is not taken off twice.
+        $this->expectException(LimitExceededException::class);
+        $limits->spendTime(2.9e9);
+    }
+
+    public function testWaitingDuringOtherWorkIsNoCreditForMatches(): void
+    {
+        $waited = 0.0;
+        $limits = new ValidationLimits(static function () use (&$waited): float {
+            return $waited;
+        });
+
+        $waited = 20e9;
+        $limits->spendTime(3.1e9);
+
+        $this->expectException(LimitExceededException::class);
+        $limits->spendTime(3.1e9);
+    }
+
+    #[TestWith(['1000000'])]
+    #[TestWith(['1M'])]
+    #[TestWith(['-1'])]
+    public function testASingleLongTextIsGivenUpEarly(string $limit): void
+    {
+        $configured = ini_set('pcre.backtrack_limit', $limit);
+        $start = hrtime(true);
+        try {
+            $this->validate(['type' => 'string', 'pattern' => '[a-z]{3,}\d'], str_repeat('a', 100_000) . '@');
+            self::fail('The validation was not stopped.');
+        } catch (ValidationException $exception) {
+            self::assertSame('The value takes too much work to validate', $exception->getMessage());
+            self::assertSame($limit, ini_get('pcre.backtrack_limit'));
+        } finally {
+            ini_set('pcre.backtrack_limit', $configured);
+        }
+
+        // About 20 seconds with the default limit of PHP.
+        self::assertLessThan(5, (hrtime(true) - $start) / 1e9);
+    }
+
+    public function testALowerBacktrackLimitIsKept(): void
+    {
+        $limit = ini_set('pcre.backtrack_limit', '100');
+        try {
+            // Needs more than 100, but less than 10,000.
+            $this->validate(['type' => 'string', 'pattern' => '[a-z]{3,}\d'], str_repeat('a', 1_000) . '@');
+            self::fail('The configured limit was raised.');
+        } catch (ValidationException $exception) {
+            self::assertSame('The value takes too much work to validate', $exception->getMessage());
+            self::assertSame('100', ini_get('pcre.backtrack_limit'));
+        } finally {
+            ini_set('pcre.backtrack_limit', $limit);
+        }
+    }
+
+    public function testManyCheapMatchesAreBoundedToo(): void
+    {
+        $patterns = [];
+        for ($i = 0; $i < 200; $i++) {
+            $patterns['^x' . $i] = true;
+        }
+        $names = [];
+        for ($i = 0; $i < 100_000; $i++) {
+            $names['n' . $i] = 1;
+        }
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('The value takes too much work to validate');
+
+        $this->validate(['type' => 'object', 'patternProperties' => $patterns], $names);
+    }
+
+    public function testNothingIsMatchedOnceTheLimitIsReached(): void
+    {
+        $limits = new ValidationLimits();
+        $matcher = new PatternMatcher($limits);
+        self::assertTrue($matcher->matches('a', 'a'));
+
+        $failures = 0;
+        foreach (['^(?:\w|\s)*DROP' => str_repeat('a ', 100_000) . 'DROP', 'a' => 'a'] as $pattern => $text) {
+            try {
+                $matcher->matches($pattern, $text);
+            } catch (LimitExceededException) {
+                $failures++;
+            }
+        }
+
+        self::assertSame(2, $failures);
+    }
+
+    public function testALongListIsMatchedWithAnOrdinaryPattern(): void
+    {
+        $this->validate(
+            ['type' => 'array', 'items' => ['type' => 'string', 'pattern' => '^[a-z0-9-]+$']],
+            array_map(static fn (int $i): string => 'item-' . $i, range(1, 50_000))
+        );
+        $this->addToAssertionCount(1);
     }
 
     public function testUniqueItemsOfALongListAreCheckedInLinearTime(): void

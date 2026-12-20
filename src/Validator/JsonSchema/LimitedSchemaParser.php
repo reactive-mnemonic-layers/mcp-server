@@ -19,6 +19,8 @@ use Opis\JsonSchema\Parsers\Keywords\FormatKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\MaximumKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\MinimumKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\MultipleOfKeywordParser;
+use Opis\JsonSchema\Parsers\Keywords\PatternKeywordParser;
+use Opis\JsonSchema\Parsers\Keywords\PatternPropertiesKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\UnevaluatedItemsKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\UnevaluatedPropertiesKeywordParser;
 use Opis\JsonSchema\Parsers\Keywords\UniqueItemsKeywordParser;
@@ -133,6 +135,11 @@ final class LimitedSchemaParser extends SchemaParser
                 $parser instanceof ExclusiveMinimumKeywordParser => new LimitKeyword('exclusiveMinimum'),
                 $parser instanceof ExclusiveMaximumKeywordParser => new LimitKeyword('exclusiveMaximum'),
                 $parser instanceof MultipleOfKeywordParser => new MultipleOfKeyword('multipleOf', $this->limits),
+                $parser instanceof PatternKeywordParser => new PatternKeyword('pattern', new PatternMatcher($this->limits)),
+                $parser instanceof PatternPropertiesKeywordParser => new PatternPropertiesParser(
+                    'patternProperties',
+                    new PatternMatcher($this->limits)
+                ),
                 $parser instanceof UnevaluatedPropertiesKeywordParser => new UnevaluatedKeyword('unevaluatedProperties', $this->limits),
                 $parser instanceof UnevaluatedItemsKeywordParser => new UnevaluatedKeyword('unevaluatedItems', $this->limits),
                 default => $parser,

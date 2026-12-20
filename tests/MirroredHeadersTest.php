@@ -105,6 +105,8 @@ class MirroredHeadersTest extends TestCase
             'large integers' => [['size' => 9007199254740993], ['Mcp-Param-Size' => '9007199254740992']],
             'boolean as a number' => [['dry' => true], ['Mcp-Param-Dry' => '1']],
             'list' => [['region' => ['us']], ['Mcp-Param-Region' => 'us']],
+            'sent twice' => [['region' => 'us, eu'], ['Mcp-Param-Region' => ['us', 'eu']]],
+            'sent twice with the same value' => [['region' => 'us'], ['Mcp-Param-Region' => ['us', 'us']]],
         ];
     }
 
@@ -304,6 +306,14 @@ class MirroredHeadersTest extends TestCase
 
         self::assertSame($status, $response['status']);
         self::assertSame($status === 200 ? null : -32020, $response['body']['error']['code'] ?? null);
+    }
+
+    public function testTheNameMustNotBeSentTwice(): void
+    {
+        $response = $this->call([], ['Mcp-Name' => ['a', 'b']], name: 'a, b');
+
+        self::assertSame(400, $response['status']);
+        self::assertSame(-32020, $response['body']['error']['code']);
     }
 
     private function tools(array $schema = self::SCHEMA): ToolsContainer

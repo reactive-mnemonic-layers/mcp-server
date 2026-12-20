@@ -24,6 +24,13 @@ use Opis\JsonSchema\SchemaLoader;
 class SchemaValidator implements Validator
 {
     /**
+     * The highest "pcre.backtrack_limit" during a validation. A compromise: a higher one leaves
+     * more time to patterns that backtrack, while every repetition of a group counts towards it,
+     * so that "(?:[a-z]{4})*" already fails on a valid text of about 40,000 characters.
+     */
+    private const int BACKTRACK_LIMIT = 10_000;
+
+    /**
      * Validates that a given, non-empty schema is a JSON Schema object.
      *
      * @param array $value The schema to validate.
@@ -135,6 +142,7 @@ class SchemaValidator implements Validator
         // Built anew each time, because loaded schemas are remembered by their "$id".
         $parser = new LimitedSchemaParser(new ValidationLimits(), $preparer);
         $validator = new CompliantValidator(new SchemaLoader($parser));
+        $backtrackLimit = $this->lowerBacktrackLimit();
 
         try {
             return $validator->dataValidation($value, $schema, draft: $dialect);
@@ -142,7 +150,31 @@ class SchemaValidator implements Validator
             throw new ValidationException($exception->getMessage(), previous: $exception);
         } catch (SchemaException $exception) {
             throw $this->invalidSchema($exception);
+        } finally {
+            if ($backtrackLimit !== null) {
+                ini_set('pcre.backtrack_limit', $backtrackLimit);
+            }
         }
+    }
+
+    /**
+     * Makes PHP give up earlier on a pattern. With its default, a single long text can keep a
+     * process busy for minutes.
+     *
+     * @return string|null The limit to restore, or null if it was not changed.
+     */
+    private function lowerBacktrackLimit(): ?string
+    {
+        // Not a cast, which takes "1M" for 1.
+        $limit = @ini_parse_quantity((string) ini_get('pcre.backtrack_limit'));
+        // A negative one means none. Some hosts disable ini_set().
+        if (($limit >= 0 && $limit <= self::BACKTRACK_LIMIT) || !function_exists('ini_set')) {
+            return null;
+        }
+
+        $previous = ini_set('pcre.backtrack_limit', (string) self::BACKTRACK_LIMIT);
+
+        return $previous === false ? null : $previous;
     }
 
     /**
