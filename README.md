@@ -183,4 +183,4 @@ See [Development](docs/development.md) for the project layout and conventions.
 
 ## License
 
-MIT
+[MIT](LICENSE)
