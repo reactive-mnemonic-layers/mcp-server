@@ -26,6 +26,7 @@
 │   ├── Exception/
 │   └── Utility/          # cache hints
 ├── tests/                # PHPUnit, same layout as src/
+│   └── Conformance/      # test server and runner for the MCP conformance suite
 └── docs/                 # this documentation
 ```
 
@@ -51,6 +52,29 @@ repository, because it changes `composer.lock`:
 composer update --prefer-lowest --prefer-stable
 vendor/bin/phpunit
 ```
+
+## Conformance suite
+
+`tests/Conformance/run.sh` runs the server scenarios of
+[`@modelcontextprotocol/conformance`](https://github.com/modelcontextprotocol/conformance) over HTTP
+against `tests/Conformance/server.php`. It needs Node.js, and downloads the suite with `npx`:
+
+```bash
+tests/Conformance/run.sh                                  # all scenarios
+tests/Conformance/run.sh --scenario tools-list --verbose  # one scenario
+```
+
+Scenarios that are known to fail are listed in `tests/Conformance/expected-failures.yml`. The run
+fails if any other scenario fails, and also if a listed one passes: remove it from the list then.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs for every pull request, and for pushes to `develop` and `main`:
+
+- the tests on PHP 8.4 and 8.5, each with the lowest and the newest dependencies that
+  `composer.json` allows
+- `php -l` for all PHP files on PHP 8.4, `composer validate --strict` and `composer audit`
+- the conformance suite
 
 ## Trying the examples
 
