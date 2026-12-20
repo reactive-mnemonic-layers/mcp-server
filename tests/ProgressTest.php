@@ -398,6 +398,46 @@ class ProgressTest extends TestCase
         ];
     }
 
+    /**
+     * The way docs/tools.md describes for a tool that keeps references to itself.
+     */
+    public function testAToolCanRenewItsReferencesToItself(): void
+    {
+        $tool = new class () implements RequireProgress {
+            use ProgressAwareTrait;
+
+            private array $handlers;
+
+            public function __construct()
+            {
+                $this->handlers = ['import' => $this->import(...)];
+            }
+
+            public function __clone()
+            {
+                $this->handlers = ['import' => $this->import(...)];
+            }
+
+            public function __invoke(): string
+            {
+                return $this->handlers['import']();
+            }
+
+            private function import(): string
+            {
+                $this->reportProgress(1);
+
+                return 'imported';
+            }
+        };
+
+        $events = $this->events((string) $this->handleHttp($this->server($tool))[1]->getBody());
+
+        self::assertCount(2, $events);
+        self::assertSame(1, $events[0]['params']['progress']);
+        self::assertSame('imported', $events[1]['result']['content'][0]['text']);
+    }
+
     public function testAToolThatCannotBeClonedRunsWithoutProgress(): void
     {
         $tool = new class (fn (Progress $progress): string => [$progress->report(1), 'done'][1]) extends ProgressTool {

@@ -11,8 +11,11 @@ use Alcedo\Rml\McpServer\Progress\Progress;
  * a report is sent. Code in it that suspends the fiber itself, such as that of an event loop,
  * gets an exception then.
  *
- * Every run gets its own copy of the tool, because another call can start while it is paused. A
- * tool that cannot be cloned runs without progress.
+ * Every run gets its own copy of the tool, because another call can start while it is paused. So
+ * the tool must be safe to clone: closures and helpers it keeps that refer to itself must be made
+ * again in `__clone()`, or they use the original, with the state of any other call. A destructor
+ * runs for every copy, and must not release what the copies share. A tool that cannot be cloned
+ * runs without progress.
  */
 interface RequireProgress
 {

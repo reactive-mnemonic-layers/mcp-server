@@ -423,8 +423,29 @@ The total and the message are optional. A report is only sent if the client aske
 
 Every call runs on its own **copy** of the tool object (`clone`), because another call can start
 while one is paused. What the tool changes in its own properties while it runs is therefore gone
-afterwards. Objects it refers to are shared as usual. A tool that cannot be cloned runs without
-progress.
+afterwards. Objects it refers to are shared as usual. So the tool must be safe to clone:
+
+- **References to itself** still point to the original, for example a closure such as
+  `$this->import(...)` that the constructor stored in a property, or a helper that was given
+  `$this`. Progress reported through them is lost, and they may read the `_meta` or the request
+  state of another client's call. Create them when they are needed, or again in `__clone()`:
+
+  ```php
+  public function __construct()
+  {
+      $this->handlers = ['import' => $this->import(...)];
+  }
+
+  public function __clone()
+  {
+      $this->handlers = ['import' => $this->import(...)];
+  }
+  ```
+- **A destructor** runs after every call, for the copy. If it closes a file or a connection that
+  the constructor opened, the next call finds it closed. Keep such a resource in an object of its
+  own, which closes it: the copies share that object.
+
+A tool that cannot be cloned, because its `__clone()` is private, runs without progress.
 
 ## Pagination
 
