@@ -21,6 +21,7 @@ use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Subscription\Subscription;
+use Alcedo\Rml\McpServer\Transport\BaseTransport;
 
 /**
  * Entry point that wires a transport, the MCP procedures and the
@@ -235,7 +236,10 @@ class McpServer
         }
 
         $requestId = $request->params()['requestId'] ?? null;
-        if (is_float($requestId) && floor($requestId) === $requestId) {
+        if (is_float($requestId)
+            && floor($requestId) === $requestId
+            && abs($requestId) <= BaseTransport::MAX_SAFE_INTEGER
+        ) {
             // Some clients write integers as 1.0; the transport reads request ids the same way.
             $requestId = (int) $requestId;
         }

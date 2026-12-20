@@ -32,6 +32,10 @@ The first stable release.
     Calls that passed before can fail. Check your tools, their output schemas too.
   - A schema that is invalid, or whose `$schema` is not 2020-12 or draft-07, makes every call to
     the tool fail with `-32603`. See [Supported JSON Schema](docs/tools.md#supported-json-schema).
+  - Some valid texts of more than about 10,000 characters are rejected if the schema has a
+    `pattern` that repeats a group, such as `^(?:[a-z]{4})*$`, or uses `.*?` or `.*`. Test your
+    patterns with the longest text you allow, those of output schemas too
+    ([#79](https://github.com/reactive-mnemonic-layers/mcp-server/pull/79)).
   - `opis/json-schema` is a new dependency.
 - **Every `tools/call` over HTTP reads `ToolsContainer::list()`**: the library needs the listed
   input schema to check the `Mcp-Param-*` headers. If your list is slow to build, cache it. See
