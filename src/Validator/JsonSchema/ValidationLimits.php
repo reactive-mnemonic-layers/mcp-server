@@ -24,12 +24,13 @@ final class ValidationLimits
     public const int MAX_STEPS = 300_000;
 
     /**
-     * How many nanoseconds are worth one evaluation. About what one takes.
+     * How long work may take in total whose amount only shows in its time. About as long as
+     * {@see self::MAX_STEPS}, but counted apart from them.
      */
-    private const int NANOSECONDS_PER_STEP = 10_000;
+    public const int MAX_NANOSECONDS = 3_000_000_000;
 
     /**
-     * @var int The nanoseconds that count as work.
+     * @var int How long the work took that is measured.
      */
     private int $nanoseconds = 0;
 
@@ -97,14 +98,13 @@ final class ValidationLimits
     public function spend(int $steps): void
     {
         $this->steps += $steps;
-        if ($this->isExhausted || $this->depth > self::MAX_DEPTH || $this->isOutOfSteps()) {
+        if ($this->isExhausted || $this->depth > self::MAX_DEPTH || $this->steps > self::MAX_STEPS) {
             $this->exhaust();
         }
     }
 
     /**
-     * Called for work whose amount only shows in the time it takes. What is too short for one
-     * evaluation adds up.
+     * Called for work whose amount only shows in the time it takes.
      *
      * @param int $nanoseconds How long it took.
      *
@@ -115,7 +115,9 @@ final class ValidationLimits
     public function spendTime(int $nanoseconds): void
     {
         $this->nanoseconds += $nanoseconds;
-        $this->spend(0);
+        if ($this->isExhausted || $this->isOutOfTime()) {
+            $this->exhaust();
+        }
     }
 
     /**
@@ -134,11 +136,11 @@ final class ValidationLimits
     }
 
     /**
-     * @return bool
+     * @return bool Whether the time for work that is measured is used up.
      */
-    private function isOutOfSteps(): bool
+    private function isOutOfTime(): bool
     {
-        if ($this->steps + intdiv($this->nanoseconds, self::NANOSECONDS_PER_STEP) <= self::MAX_STEPS) {
+        if ($this->nanoseconds <= self::MAX_NANOSECONDS) {
             return false;
         }
 
@@ -146,7 +148,7 @@ final class ValidationLimits
         // not used in the first place, because asking for it takes longer than most matches.
         $this->nanoseconds = min($this->nanoseconds, ($this->cpuTime)() - $this->startedAt);
 
-        return $this->steps + intdiv($this->nanoseconds, self::NANOSECONDS_PER_STEP) > self::MAX_STEPS;
+        return $this->nanoseconds > self::MAX_NANOSECONDS;
     }
 
     /**

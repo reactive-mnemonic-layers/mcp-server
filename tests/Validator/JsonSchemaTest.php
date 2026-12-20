@@ -524,7 +524,7 @@ class JsonSchemaTest extends TestCase
         self::assertLessThan(15, (hrtime(true) - $start) / 1e9);
     }
 
-    public function testTimesTooShortForAStepAddUp(): void
+    public function testShortTimesAddUp(): void
     {
         $cpuTime = 0;
         $limits = new ValidationLimits(static function () use (&$cpuTime): int {
@@ -534,7 +534,7 @@ class JsonSchemaTest extends TestCase
 
         $this->expectException(LimitExceededException::class);
 
-        // 4 of 10 microseconds each time, so 750,000 times are as much as all steps.
+        // 750,000 times are exactly the limit.
         for ($i = 0; $i < 760_000; $i++) {
             $limits->spendTime(4_000);
         }
@@ -549,6 +549,40 @@ class JsonSchemaTest extends TestCase
 
         $this->expectException(LimitExceededException::class);
         $limits->spend(1);
+    }
+
+    public function testStepsAreNotCountedAgainAsTime(): void
+    {
+        $cpuTime = 0;
+        $limits = new ValidationLimits(static function () use (&$cpuTime): int {
+            return $cpuTime;
+        });
+
+        // 160,000 steps took most of the CPU time, and the process waited for the rest.
+        $limits->spend(160_000);
+        $cpuTime = 1_700_000_000;
+        $limits->spendTime(4_000_000_000);
+        $limits->spend(140_000);
+
+        $this->expectException(LimitExceededException::class);
+        $limits->spend(1);
+    }
+
+    public function testManyCheapMatchesAreBoundedToo(): void
+    {
+        $patterns = [];
+        for ($i = 0; $i < 200; $i++) {
+            $patterns['^x' . $i] = true;
+        }
+        $names = [];
+        for ($i = 0; $i < 100_000; $i++) {
+            $names['n' . $i] = 1;
+        }
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('The value takes too much work to validate');
+
+        $this->validate(['type' => 'object', 'patternProperties' => $patterns], $names);
     }
 
     public function testNothingIsMatchedOnceTheLimitIsReached(): void

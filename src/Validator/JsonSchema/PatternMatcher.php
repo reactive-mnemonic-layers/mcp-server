@@ -12,6 +12,12 @@ use Opis\JsonSchema\Helper;
 final readonly class PatternMatcher
 {
     /**
+     * What a match costs apart from the time in PHP's matcher, in nanoseconds. For short texts,
+     * that is most of it.
+     */
+    private const int OVERHEAD = 500;
+
+    /**
      * @param ValidationLimits $limits The limits of the current validation.
      */
     public function __construct(private ValidationLimits $limits)
@@ -38,7 +44,7 @@ final readonly class PatternMatcher
         $start = hrtime(true);
         $result = preg_match(Helper::patternToRegex($pattern), $text);
         // PHP only limits a single match. The time is all that tells how much work one was.
-        $this->limits->spendTime(hrtime(true) - $start);
+        $this->limits->spendTime(hrtime(true) - $start + self::OVERHEAD);
         if ($result === false) {
             $this->limits->exhaust();
         }
