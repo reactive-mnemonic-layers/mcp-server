@@ -13,6 +13,7 @@ use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\MissingHeaderException;
 use Alcedo\Rml\McpServer\Exception\NotAcceptableException;
+use Alcedo\Rml\McpServer\Exception\OriginNotAllowedException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedContentTypeException;
@@ -174,6 +175,9 @@ class HttpTransportTest extends TestCase
         ], $overrides);
         $this->request->method('getHeaderLine')->willReturnMap(
             array_map(static fn (string $name, string $value): array => [$name, $value], array_keys($headers), $headers)
+        );
+        $this->request->method('getHeader')->willReturnCallback(
+            static fn (string $name): array => ($headers[$name] ?? '') === '' ? [] : [$headers[$name]]
         );
     }
 
@@ -439,6 +443,20 @@ class HttpTransportTest extends TestCase
 
         $this->expectException(UnsupportedHttpMethodException::class);
         $this->expectExceptionMessageIs($message);
+        $this->transport()->validateInput();
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testValidateInputRejectsDnsRebindingByDefault(): void
+    {
+        $this->request = new HttpRequest('POST', '/mcp', [
+            'Host' => 'evil.example',
+            'Origin' => 'http://evil.example',
+            'Content-Type' => 'application/json',
+            'Accept' => 'application/json',
+        ]);
+
+        $this->expectException(OriginNotAllowedException::class);
         $this->transport()->validateInput();
     }
 

@@ -2,6 +2,7 @@
 
 namespace Alcedo\Rml\McpServer\Tests\Model;
 
+use Alcedo\Rml\McpServer\Model\Notification;
 use Alcedo\Rml\McpServer\Model\SubscriptionFilter;
 use PHPUnit\Framework\TestCase;
 
@@ -40,11 +41,11 @@ class SubscriptionFilterTest extends TestCase
         self::assertSame([], $filter->resourceSubscriptions);
     }
 
-    public function testJsonSerializeWithNothingOptedInIsEmpty(): void
+    public function testJsonSerializeWithNothingOptedInIsAnEmptyObject(): void
     {
         $filter = new SubscriptionFilter();
 
-        self::assertSame([], $filter->jsonSerialize());
+        self::assertSame('{}', json_encode($filter));
     }
 
     public function testJsonSerializeIncludesEverySetField(): void
@@ -80,5 +81,25 @@ class SubscriptionFilterTest extends TestCase
         $filter = SubscriptionFilter::fromArray(['toolsListChanged' => 'false']);
 
         self::assertFalse($filter->toolsListChanged);
+    }
+
+    public function testMatchesOnlyWhatWasOptedIn(): void
+    {
+        $filter = new SubscriptionFilter(promptsListChanged: true, resourceSubscriptions: ['file:///a']);
+
+        self::assertTrue($filter->matches(Notification::promptsListChanged()));
+        self::assertTrue($filter->matches(Notification::resourceUpdated('file:///a')));
+        self::assertFalse($filter->matches(Notification::resourceUpdated('file:///b')));
+        self::assertFalse($filter->matches(new Notification('notifications/resources/updated')));
+        self::assertFalse($filter->matches(Notification::toolsListChanged()));
+        self::assertFalse($filter->matches(Notification::resourcesListChanged()));
+        self::assertFalse($filter->matches(new Notification('notifications/progress')));
+    }
+
+    public function testUrisAreSentAsAList(): void
+    {
+        $filter = SubscriptionFilter::fromArray(['resourceSubscriptions' => ['x' => 'file:///a']]);
+
+        self::assertSame('{"resourceSubscriptions":["file:\\/\\/\\/a"]}', json_encode($filter));
     }
 }

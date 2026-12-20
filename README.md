@@ -21,6 +21,8 @@ builds results, sanitizes errors and limits request rates.
   **Streamable HTTP** on any PSR-7 implementation. The HTTP transport checks the
   `Origin`, method, `Content-Type`, `Accept` and `MCP-Protocol-Version` / `Mcp-Method` /
   `Mcp-Name` headers.
+- **Subscriptions**: clients receive change notifications over an open stream, on both
+  transports.
 - **Tools**: closures, invokable objects, `[object, 'method']` and static-method callables, or
   static content. Optional input/output **JSON Schema validation**, structured content,
   annotations, icons and `_meta`.
@@ -36,8 +38,9 @@ builds results, sanitizes errors and limits request rates.
 ## Requirements
 
 - PHP **>= 8.4**
-- `alcedo-rml/json-rpc-server` ^2
-- `psr/log` ^3, `psr/container` ^2, `psr/http-message` ^2 (installed with the dependencies)
+- `alcedo-rml/json-rpc-server` ^2.4
+- `opis/json-schema` ^2.6 (validates tool input and output)
+- `psr/log` ^3, `psr/container` ^2, `psr/http-message` ^2
 - A PSR-7 implementation (for example `nyholm/psr7`) if you use the HTTP transport
 
 ## Installation
@@ -137,7 +140,7 @@ Every request must carry `_meta` with `io.modelcontextprotocol/protocolVersion` 
 there is no `initialize` handshake, and each request is self-describing.
 
 The [`examples/`](examples) folder contains a complete server with tools, prompts,
-resources, completions and subscriptions, and bootstraps for stdio and HTTP.
+resources, completions and (over stdio) subscriptions, and bootstraps for stdio and HTTP.
 
 ## Documentation
 
@@ -152,7 +155,7 @@ The full documentation is in [`docs/`](docs/README.md).
 | [Prompts](docs/prompts.md) | Prompt definitions, arguments, message templates, content types, custom prompts |
 | [Resources](docs/resources.md) | Resources, templates, reading contents, not-found handling, caching hints |
 | [Completions](docs/completions.md) | Argument autocompletion for prompts and resource templates |
-| [Subscriptions & notifications](docs/subscriptions.md) | `subscriptions/listen`, notification emitters, polling model |
+| [Subscriptions & notifications](docs/subscriptions.md) | `subscriptions/listen`, emitting notifications, streaming over stdio and HTTP |
 | [Multi-round-trip requests](docs/multi-round-trip.md) | Pausing a request to ask the client for input (elicitation) |
 | [Rate limiting](docs/rate-limiting.md) | Attribute, dynamic and self-managed limits, stores, key resolvers |
 | [Transports](docs/transports.md) | stdio and Streamable HTTP, header validation, HTTP status codes, custom transports |
@@ -180,4 +183,4 @@ See [Development](docs/development.md) for the project layout and conventions.
 
 ## License
 
-MIT
+[MIT](LICENSE)

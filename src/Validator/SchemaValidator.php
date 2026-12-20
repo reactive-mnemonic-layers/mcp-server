@@ -3,15 +3,33 @@
 namespace Alcedo\Rml\McpServer\Validator;
 
 use Alcedo\Rml\McpServer\Contract\Validator;
+use Alcedo\Rml\McpServer\Exception\InvalidSchemaException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\Content\ContentBlock;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\LimitedSchemaParser;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\LimitExceededException;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\SchemaPreparer;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\Subschemas;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\ValidationLimits;
+use JsonException;
+use Opis\JsonSchema\CompliantValidator;
+use Opis\JsonSchema\Errors\ValidationError;
+use Opis\JsonSchema\Exceptions\SchemaException;
+use Opis\JsonSchema\SchemaLoader;
 
 /**
  * Validates that a value is either an empty schema or a JSON Schema
- * object.
+ * object, and values against such a schema.
  */
 class SchemaValidator implements Validator
 {
+    /**
+     * The highest "pcre.backtrack_limit" during a validation. A compromise: a higher one leaves
+     * more time to patterns that backtrack, while every repetition of a group counts towards it,
+     * so that "(?:[a-z]{4})*" already fails on a valid text of about 40,000 characters.
+     */
+    private const int BACKTRACK_LIMIT = 10_000;
+
     /**
      * Validates that a given, non-empty schema is a JSON Schema object.
      *
@@ -32,9 +50,8 @@ class SchemaValidator implements Validator
     }
 
     /**
-     * Validates that the given arguments satisfy the given JSON Schema, as
-     * described by the "tools/list" specification of MCP. A JSON Schema
-     * "object" is represented as an associative array in the arguments.
+     * Validates that a value satisfies a JSON Schema in the 2020-12 dialect, or in draft-07
+     * if its "$schema" says so. A "$ref" is only followed inside the schema.
      *
      * A {@see ContentBlock} may be passed directly, e.g. to check a tool's
      * result against its output schema; its outputParameters() are validated
@@ -45,189 +62,177 @@ class SchemaValidator implements Validator
      *
      * @return void
      *
-     * @throws ValidationException If the arguments do not satisfy the schema.
+     * @throws InvalidSchemaException If the schema itself is malformed or not supported.
+     * @throws ValidationException If the arguments do not satisfy the schema, or take too much
+     *                             work to validate.
      */
     public function validateSchema(ContentBlock|array $arguments, array $schema): void
     {
+        if ($schema === []) {
+            return;
+        }
         if ($arguments instanceof ContentBlock) {
             $arguments = $arguments->outputParameters();
         }
 
-        $this->validateAgainstSchema($arguments, $schema, '');
+        $preparer = new SchemaPreparer();
+        [$schema, $dialect] = $preparer->prepare($schema);
+        try {
+            // As the other side sees it: a value may hold objects that encode themselves.
+            $arguments = json_decode(json_encode($arguments, JSON_THROW_ON_ERROR), false, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            throw new ValidationException('The value cannot be encoded as JSON', previous: $exception);
+        }
+
+        $error = $this->firstError($arguments, $schema, $dialect, $preparer);
+        if ($error !== null) {
+            throw new ValidationException($this->describe($error));
+        }
     }
 
     /**
-     * Recursively validates a value against a (sub)schema.
+     * Checks that a schema can be used, before there is a value to validate.
      *
-     * @param mixed $value The value to validate.
-     * @param array $schema The (sub)schema to validate the value against.
-     * @param string $path The dot-separated path to $value, used for error messages.
+     * @param array $schema The JSON Schema.
      *
      * @return void
      *
-     * @throws ValidationException If the value does not satisfy the schema.
+     * @throws InvalidSchemaException If the schema is malformed or not supported.
      */
-    private function validateAgainstSchema(mixed $value, array $schema, string $path): void
+    public function assertUsable(array $schema): void
     {
         if ($schema === []) {
             return;
         }
 
-        if (array_key_exists('enum', $schema) && !in_array($value, $schema['enum'], true)) {
-            throw new ValidationException(sprintf('Value at "%s" must be one of the allowed values', $path ?: 'root'));
-        }
-
-        $type = $schema['type'] ?? null;
-        if ($type !== null && !$this->matchesType($value, $type)) {
-            $expected = is_array($type) ? implode('|', $type) : $type;
-
-            throw new ValidationException(sprintf('Value at "%s" must be of type "%s"', $path ?: 'root', $expected));
-        }
-
-        match (true) {
-            $type === 'object' => $this->validateObject($value, $schema, $path),
-            $type === 'array' => $this->validateArray($value, $schema, $path),
-            $type === 'string' => $this->validateString($value, $schema, $path),
-            $type === 'integer' || $type === 'number' => $this->validateNumber($value, $schema, $path),
-            default => null,
-        };
-    }
-
-    /**
-     * @param mixed $value The value to check.
-     * @param string|array $type A JSON Schema type, or a list of alternative types.
-     *
-     * @return bool
-     */
-    private function matchesType(mixed $value, string|array $type): bool
-    {
-        if (is_array($type)) {
-            return array_any($type, fn($alternative) => $this->matchesType($value, $alternative));
-        }
-
-        return match ($type) {
-            'object' => is_array($value),
-            'array' => is_array($value) && array_is_list($value),
-            'string' => is_string($value),
-            'integer' => is_int($value),
-            'number' => is_int($value) || is_float($value),
-            'boolean' => is_bool($value),
-            'null' => $value === null,
-            default => true,
-        };
-    }
-
-    /**
-     * @param array $value The associative array to validate as a JSON Schema object.
-     * @param array $schema The object schema, may define "properties", "required" and "additionalProperties".
-     * @param string $path The dot-separated path to $value, used for error messages.
-     *
-     * @return void
-     *
-     * @throws ValidationException If the object does not satisfy the schema.
-     */
-    private function validateObject(array $value, array $schema, string $path): void
-    {
-        foreach ($schema['required'] ?? [] as $requiredProperty) {
-            if (!array_key_exists($requiredProperty, $value)) {
-                throw new ValidationException(sprintf('Missing required property "%s"', $this->childPath($path, $requiredProperty)));
-            }
-        }
-
-        $properties = $schema['properties'] ?? [];
-        foreach ($properties as $property => $propertySchema) {
-            if (array_key_exists($property, $value)) {
-                $this->validateAgainstSchema($value[$property], $propertySchema, $this->childPath($path, $property));
-            }
-        }
-
-        if (($schema['additionalProperties'] ?? true) === false) {
-            foreach (array_keys($value) as $key) {
-                if (!array_key_exists($key, $properties)) {
-                    throw new ValidationException(sprintf('Unexpected property "%s"', $this->childPath($path, (string) $key)));
+        $preparer = new SchemaPreparer();
+        [$schema, $dialect] = $preparer->prepare($schema);
+        $parser = new LimitedSchemaParser(new ValidationLimits(), $preparer);
+        $loader = new SchemaLoader($parser);
+        try {
+            $loader->loadObjectSchema($schema, null, $dialect);
+            // Grows while it is walked, with the schemas that only a "$ref" leads to.
+            for ($i = 0; $i < count($preparer->subschemas); $i++) {
+                $subschema = $loader->loadObjectSchema($preparer->subschemas[$i]);
+                $parser->check($subschema->info());
+                $reference = $subschema->info()->data()->{'$ref'} ?? null;
+                if ($reference !== null && Subschemas::referenced($loader, $subschema) === null) {
+                    throw new InvalidSchemaException('The schema is not valid: Unresolved reference: ' . $reference);
                 }
             }
+        } catch (SchemaException $exception) {
+            throw $this->invalidSchema($exception);
         }
     }
 
     /**
-     * @param array $value The array to validate as a JSON Schema array.
-     * @param array $schema The array schema, may define "items", "minItems" and "maxItems".
-     * @param string $path The dot-separated path to $value, used for error messages.
+     * @param mixed $value The decoded value.
+     * @param object $schema The prepared schema.
+     * @param string $dialect The dialect of the schema.
+     * @param SchemaPreparer $preparer What prepared the schema.
      *
-     * @return void
+     * @return ValidationError|null The first mismatch, or null if there is none.
      *
-     * @throws ValidationException If the array does not satisfy the schema.
+     * @throws ValidationException If the validation cannot be completed.
      */
-    private function validateArray(array $value, array $schema, string $path): void
+    private function firstError(mixed $value, object $schema, string $dialect, SchemaPreparer $preparer): ?ValidationError
     {
-        if (isset($schema['minItems']) && count($value) < $schema['minItems']) {
-            throw new ValidationException(sprintf('Array at "%s" must contain at least %d item(s)', $path ?: 'root', $schema['minItems']));
-        }
+        // Without a resolver, the loader only knows the schema itself: a "$ref" to another
+        // address is an error, and nothing is ever read from the network or from a file.
+        // Built anew each time, because loaded schemas are remembered by their "$id".
+        $parser = new LimitedSchemaParser(new ValidationLimits(), $preparer);
+        $validator = new CompliantValidator(new SchemaLoader($parser));
+        $backtrackLimit = $this->lowerBacktrackLimit();
 
-        if (isset($schema['maxItems']) && count($value) > $schema['maxItems']) {
-            throw new ValidationException(sprintf('Array at "%s" must contain at most %d item(s)', $path ?: 'root', $schema['maxItems']));
-        }
-
-        if (isset($schema['items'])) {
-            foreach ($value as $index => $item) {
-                $this->validateAgainstSchema($item, $schema['items'], $this->childPath($path, (string) $index));
+        try {
+            return $validator->dataValidation($value, $schema, draft: $dialect);
+        } catch (LimitExceededException $exception) {
+            throw new ValidationException($exception->getMessage(), previous: $exception);
+        } catch (SchemaException $exception) {
+            throw $this->invalidSchema($exception);
+        } finally {
+            if ($backtrackLimit !== null) {
+                ini_set('pcre.backtrack_limit', $backtrackLimit);
             }
         }
     }
 
     /**
-     * @param string $value The string to validate.
-     * @param array $schema The string schema, may define "minLength", "maxLength" and "pattern".
-     * @param string $path The dot-separated path to $value, used for error messages.
+     * Makes PHP give up earlier on a pattern. With its default, a single long text can keep a
+     * process busy for minutes.
      *
-     * @return void
-     *
-     * @throws ValidationException If the string does not satisfy the schema.
+     * @return string|null The limit to restore, or null if it was not changed.
      */
-    private function validateString(string $value, array $schema, string $path): void
+    private function lowerBacktrackLimit(): ?string
     {
-        if (isset($schema['minLength']) && strlen($value) < $schema['minLength']) {
-            throw new ValidationException(sprintf('String at "%s" must be at least %d character(s) long', $path ?: 'root', $schema['minLength']));
+        // Not a cast, which takes "1M" for 1.
+        $limit = @ini_parse_quantity((string) ini_get('pcre.backtrack_limit'));
+        // A negative one means none. Some hosts disable ini_set().
+        if (($limit >= 0 && $limit <= self::BACKTRACK_LIMIT) || !function_exists('ini_set')) {
+            return null;
         }
 
-        if (isset($schema['maxLength']) && strlen($value) > $schema['maxLength']) {
-            throw new ValidationException(sprintf('String at "%s" must be at most %d character(s) long', $path ?: 'root', $schema['maxLength']));
-        }
+        $previous = ini_set('pcre.backtrack_limit', (string) self::BACKTRACK_LIMIT);
 
-        if (isset($schema['pattern']) && !preg_match('/' . str_replace('/', '\/', $schema['pattern']) . '/', $value)) {
-            throw new ValidationException(sprintf('String at "%s" does not match the required pattern', $path ?: 'root'));
-        }
+        return $previous === false ? null : $previous;
     }
 
     /**
-     * @param int|float $value The number to validate.
-     * @param array $schema The number schema, may define "minimum" and "maximum".
-     * @param string $path The dot-separated path to $value, used for error messages.
+     * @param SchemaException $exception What the library found wrong with a schema.
      *
-     * @return void
-     *
-     * @throws ValidationException If the number does not satisfy the schema.
+     * @return InvalidSchemaException
      */
-    private function validateNumber(int|float $value, array $schema, string $path): void
+    private function invalidSchema(SchemaException $exception): InvalidSchemaException
     {
-        if (isset($schema['minimum']) && $value < $schema['minimum']) {
-            throw new ValidationException(sprintf('Number at "%s" must be greater than or equal to %s', $path ?: 'root', $schema['minimum']));
-        }
-
-        if (isset($schema['maximum']) && $value > $schema['maximum']) {
-            throw new ValidationException(sprintf('Number at "%s" must be less than or equal to %s', $path ?: 'root', $schema['maximum']));
-        }
+        return new InvalidSchemaException(
+            'The schema is not valid: ' . $exception->getMessage(),
+            previous: $exception
+        );
     }
 
     /**
-     * @param string $path The parent path.
-     * @param string $segment The child segment to append.
+     * @param ValidationError $error The mismatch the library found.
      *
-     * @return string
+     * @return string What is wrong, and where. Never includes the value.
      */
-    private function childPath(string $path, string $segment): string
+    private function describe(ValidationError $error): string
     {
-        return $path === '' ? $segment : $path . '.' . $segment;
+        // The outer errors only say that a part of the value is wrong. Those that the schema
+        // offers a choice in are the exception: no single alternative is to blame.
+        while ($error->subErrors() !== [] && !in_array($error->keyword(), ['anyOf', 'oneOf', 'contains'], true)) {
+            $error = $error->subErrors()[0];
+        }
+
+        $segments = $error->data()->fullPath();
+        $path = $segments === [] ? 'root' : implode('.', $segments);
+        $args = $error->args();
+        $child = static fn (mixed $name): string => implode('.', [...$segments, $name]);
+
+        return match ($error->keyword()) {
+            'type' => sprintf('Value at "%s" must be of type "%s"', $path, implode('|', (array) $args['expected'])),
+            'enum' => sprintf('Value at "%s" must be one of the allowed values', $path),
+            'const' => sprintf('Value at "%s" must be the only allowed value', $path),
+            'required' => sprintf('Missing required property "%s"', $child($args['missing'][0])),
+            'dependentRequired' => sprintf('Missing required property "%s"', $child($args['missing'])),
+            'additionalProperties', 'unevaluatedProperties' => sprintf(
+                'Unexpected property "%s"',
+                $child(((array) ($args['properties'] ?? []))[0] ?? '')
+            ),
+            'minItems' => sprintf('Array at "%s" must contain at least %d item(s)', $path, $args['min']),
+            'maxItems' => sprintf('Array at "%s" must contain at most %d item(s)', $path, $args['max']),
+            'uniqueItems' => sprintf('Array at "%s" must not contain equal items', $path),
+            'minLength' => sprintf('String at "%s" must be at least %d character(s) long', $path, $args['min']),
+            'maxLength' => sprintf('String at "%s" must be at most %d character(s) long', $path, $args['max']),
+            'pattern' => sprintf('String at "%s" does not match the required pattern', $path),
+            'minimum' => sprintf('Number at "%s" must be greater than or equal to %s', $path, $args['limit']),
+            'maximum' => sprintf('Number at "%s" must be less than or equal to %s', $path, $args['limit']),
+            'exclusiveMinimum' => sprintf('Number at "%s" must be greater than %s', $path, $args['limit']),
+            'exclusiveMaximum' => sprintf('Number at "%s" must be less than %s', $path, $args['limit']),
+            'multipleOf' => sprintf('Number at "%s" must be a multiple of %s', $path, $args['divisor']),
+            'anyOf' => sprintf('Value at "%s" must match at least one of the alternatives', $path),
+            'oneOf' => sprintf('Value at "%s" must match exactly one of the alternatives', $path),
+            '' => sprintf('Value at "%s" is not allowed', $path),
+            default => sprintf('Value at "%s" does not satisfy "%s"', $path, $error->keyword()),
+        };
     }
 }

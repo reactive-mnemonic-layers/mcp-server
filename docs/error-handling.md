@@ -23,14 +23,14 @@ Standard JSON-RPC 2.0 codes (`JsonRpc\DTO\ErrorCodes`):
 | `-32600` | Invalid request | A message that is JSON but not a valid request (data: `{"reason": …}`), a batch, or an HTTP validation failure (Origin, method, content type) |
 | `-32601` | Method not found | An unknown JSON-RPC method, or an unknown tool name |
 | `-32602` | Invalid params | `_meta` is missing or not an object, a parameter is missing, unknown or has the wrong type, arguments fail the schema, a missing resource, an unknown prompt, a missing prompt argument, a `ValidationException` |
-| `-32603` | Internal error | A server-side fault, or a result that cannot be encoded as JSON. The details are only in the log |
+| `-32603` | Internal error | A server-side fault, a tool schema that is invalid or in an unsupported dialect (data: `validation_message`), an input request MCP does not define, or a result that cannot be encoded as JSON. The details are only in the log |
 
 MCP-specific codes (`McpErrorCodes`):
 
 | Code | Case | Raised when |
 |------|------|-------------|
-| `-32020` | `HEADER_MISMATCH` | An HTTP MCP header is missing or does not match the body |
-| `-32021` | `MISSING_REQUIRED_CLIENT_CAPABILITY` | Reserved for your code: a capability the client did not declare is needed |
+| `-32020` | `HEADER_MISMATCH` | An HTTP MCP header is missing, malformed or does not match the body. Over HTTP the status is `400` |
+| `-32021` | `MISSING_REQUIRED_CLIENT_CAPABILITY` | A tool, prompt or resources container asked for input that the client did not declare support for. The data lists `requiredCapabilities`. Over HTTP the status is `400`. See [What the client can do](multi-round-trip.md#what-the-client-can-do) |
 | `-32022` | `UNSUPPORTED_PROTOCOL` | A request of any method asked for a protocol version the server does not support. Nothing of your code has run. The data lists `supported` and `requested`. Over HTTP the status is `400`. |
 | `-31029` | `RATE_LIMITED` | A `tools/call` was denied by the rate limiter. Defined by this library, not by MCP |
 
@@ -78,10 +78,12 @@ MCP distinguishes two kinds of failure in `tools/call`:
 | An `Error` from binding the arguments to the tool's parameters | `-32602` *"The arguments do not match the tool's parameters"* | library text |
 | `ValidationException` (containers, hooks, providers) | `-32602` | ❌ |
 | `ValidationException` from `ProvideCacheHints::getCacheHints()` | `-32603`, because the hints are the server's own decision | ❌ |
+| `InvalidInputRequestsException` from a prompt or resources container | `-32603`, because the client did not choose the input requests | ❌ |
 | `MissingPromptArgumentException` for a declared, missing argument | `-32602` *"Argument "x" is required."* | library text |
 | `JsonRpc\Exception\ErrorException` with a standard code | That code, with its standard message | ❌ |
 | `ResourceNotFoundException` from `ResourcesContainer::read()` | `-32602` *"Resource not found"*, data `{"uri": …}` | library text |
 | `ErrorException` with a code from `-32000` to `-32099` | That code, or its replacement if it is [reserved](#reserved-codes) | ❌ (generic message) |
+| `ErrorException` with `MISSING_REQUIRED_CLIENT_CAPABILITY` | That code, with the names in the `requiredCapabilities` of its data. Without any, `-32603` | library text |
 | `ErrorException` with `RATE_LIMITED` | That code. It keeps its integer `limit`, `retryAfterSeconds` and `resetAt` | library text |
 | `ErrorException` with any other code | `-32603` | ❌ |
 | PSR-11 `NotFoundExceptionInterface` from `ToolsContainer::get()` | `-32601` | ❌ |

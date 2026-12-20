@@ -13,19 +13,30 @@ use Psr\Http\Message\RequestInterface;
  * An absent `Origin` header is not a violation: non-browser clients (the
  * common case for an MCP client) do not send one, and per RFC 6454 its
  * absence does not imply a cross-origin request. When present, the origin
- * is checked against the given allow-list; when no allow-list is
- * configured, it is instead compared against the request's own `Host`
- * header (a same-origin check), which is a safe, zero-configuration
- * default against rebinding from an unrelated origin.
+ * is checked against the given allow-list. When no allow-list is
+ * configured, only pages on the machine itself are allowed: the origin must
+ * be a loopback address and match the request's own `Host` header.
+ *
+ * That the origin matches `Host` is not enough for any other name. In a DNS
+ * rebinding attack, the attacker's own domain is made to point to the server,
+ * so both headers have that domain.
+ *
+ * The check relies on the browser to send `Origin`, as current browsers do
+ * with every POST request.
  */
 final class OriginHeaderValidator implements RequestValidatorInterface
 {
     private const HEADER = 'Origin';
 
     /**
-     * @param string[] $allowedOrigins Origins allowed in addition to the request's own
-     *                                 host, e.g. "https://example.com". Empty means
-     *                                 same-origin only.
+     * The hosts that always mean the machine itself, whatever a DNS server says.
+     */
+    private const array LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+
+    /**
+     * @param string[] $allowedOrigins The only origins to allow, exactly as a browser sends
+     *                                 them, e.g. "https://example.com". Empty means only
+     *                                 loopback origins that match the request's own host.
      */
     public function __construct(private readonly array $allowedOrigins = [])
     {
@@ -50,7 +61,7 @@ final class OriginHeaderValidator implements RequestValidatorInterface
             return;
         }
 
-        if ($this->allowedOrigins === [] && $this->isSameOrigin($origin, $request)) {
+        if ($this->allowedOrigins === [] && $this->isSameLoopbackOrigin($origin, $request)) {
             return;
         }
 
@@ -61,13 +72,13 @@ final class OriginHeaderValidator implements RequestValidatorInterface
      * @param string $origin The Origin header value.
      * @param RequestInterface $request The request carrying the Host header to compare against.
      *
-     * @return bool Whether the origin's host (and effective port) matches the request's
-     *              own Host header.
+     * @return bool Whether the origin's host is a loopback address, and it (and the effective
+     *              port) matches the request's own Host header.
      */
-    private function isSameOrigin(string $origin, RequestInterface $request): bool
+    private function isSameLoopbackOrigin(string $origin, RequestInterface $request): bool
     {
         $originHost = parse_url($origin, PHP_URL_HOST);
-        if (!is_string($originHost) || $originHost === '') {
+        if (!is_string($originHost) || !in_array(strtolower($originHost), self::LOOPBACK_HOSTS, true)) {
             return false;
         }
 

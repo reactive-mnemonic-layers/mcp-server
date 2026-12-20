@@ -54,6 +54,13 @@ class ElicitRequestTest extends TestCase
         ElicitRequest::url('Please authorize', '   ');
     }
 
+    public function testAFormWithoutFieldsHasAnObjectOfProperties(): void
+    {
+        $request = ElicitRequest::form('Go on?', ['type' => 'object', 'properties' => []]);
+
+        self::assertStringContainsString('"requestedSchema":{"type":"object","properties":{}}', json_encode($request));
+    }
+
     public function testNestsCorrectlyInsideAnInputRequestsResult(): void
     {
         // The intended integration point: a MultiRoundTripRequest tool, prompt, or

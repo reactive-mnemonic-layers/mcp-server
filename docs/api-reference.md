@@ -13,6 +13,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 - [RateLimit](#ratelimit)
 - [Notification](#notification)
 - [Validator](#validator)
+- [Subscription](#subscription)
 - [Exception](#exception)
 - [Utility](#utility)
 
@@ -21,7 +22,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | Type | Signature / members | Notes |
 |------|---------------------|-------|
 | `McpServer` | `__construct(McpProtocol $protocol, JsonRpc\Factory\RequestFactory $factory)`<br>`withTransport(Transport): self`<br>`inDevMode(): self`<br>`handle(Model\Server): Response\|BatchResponse`<br>`serve(Model\Server): void` | `handle()` throws `RuntimeException` when no transport is set. `serve()` returns on `EndOfInputException`. |
-| `McpProtocol` (final) | `__construct(?ServerProcedure, ?ToolsProcedure, ?PromptsProcedure, ?ResourcesProcedure, ContainerInterface $provider, ?SubscriptionsProcedure = null, ?CompletionProcedure = null)`<br>`init(Model\Server): void`<br>`const MCP_VERSION = '2026-07-28'` | Extends `JsonRpc\ProceduresCollection`, implements `ServerAware` |
+| `McpProtocol` (final) | `__construct(?ServerProcedure, ?ToolsProcedure, ?PromptsProcedure, ?ResourcesProcedure, ContainerInterface $provider, ?SubscriptionsProcedure = null, ?CompletionProcedure = null)`<br>`init(Model\Server, bool $streaming = true): void`<br>`const MCP_VERSION = '2026-07-28'` | Extends `JsonRpc\ProceduresCollection`, implements `ServerAware` |
 | `McpErrorCodes` (enum: int) | `HEADER_MISMATCH = -32020`, `MISSING_REQUIRED_CLIENT_CAPABILITY = -32021`, `UNSUPPORTED_PROTOCOL = -32022`, `RATE_LIMITED = -31029` | `toAllowedCode(int): int` replaces a reserved code that must not be sent |
 | `Role` (enum: string) | `User = 'user'`, `Assistant = 'assistant'` | |
 
@@ -30,15 +31,19 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | Interface | Methods | Implemented by |
 |-----------|---------|----------------|
 | `Transport` | `validateInput()`, `read(): Request\|BatchRequest`, `validatePreExecution($request)`, `validatePostExecution($response)`, `write($response): int` | `Transport\*` |
+| `StreamingTransport` | extends `Transport`; `stream(Subscription)`, `cancel(int\|string $requestId)` | `Transport\*` |
+| `ToolCallValidator` | `validateToolCall(array $arguments, array $inputSchema)` | `Transport\HttpTransport` |
 | `McpProcedure` | `getProceduresMap(Server): array<string, array{class-string, string}>` | Every procedure group |
 | `McpPrimitive` | `name(): string`, `capabilities(): array` | Tools, Prompts, Resources, Completion |
 | `ServerAware` | `setServer(Server)`, `getServer(): ?Server` | `McpProtocol`, most procedures (via `Model\ServerAwareTrait`) |
-| `NotificationEmitter` | `emit(Notification)`, `drain(SubscriptionFilter): Notification[]` | `Notification\InMemoryNotificationEmitter`, your own emitter |
+| `NotificationEmitter` | `emit(Notification)`, `subscribe(SubscriptionFilter): NotificationQueue` | `Notification\InMemoryNotificationEmitter`, your own emitter |
+| `NotificationQueue` | `drain(): Notification[]`, `close()` | Your own emitter's queues |
 | `SchemaAwareClass` | `static getInputSchema(): array`, `static getOutputSchema(): array` | Tool objects |
 | `ProvideMeta` | `getMeta(): array` | Tool objects, resources container, `Prompt` |
 | `ProvideCacheHints` | `getCacheHints(string $method, array $params): ?Cache` | Resources container |
 | `RequireMeta` | `setMeta(array)` | Tool objects, resources container, `Prompt` |
 | `MultiRoundTripRequest` | `setInputResponses(array)`, `setRequestState(string)` | Tool objects, resources container, `Prompt` |
+| `ProvideInputRequests` | `getInputRequests(array $arguments): ?InputRequestsResult` | Your `Prompt` subclasses |
 | `ProvideRateLimit` | `getRateLimit(RateLimitContext): ?RateLimitConfig` | Tool objects |
 | `SelfRateLimited` | `checkRateLimit(RateLimitContext): RateLimitStatus` | Tool objects |
 | `RateLimiterStore` | `consume(string $key, RateLimitConfig, int $tokens = 1): RateLimitStatus`, `peek(string $key, RateLimitConfig): RateLimitStatus` | Your store |
@@ -67,7 +72,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `PromptsProcedure` | `(PromptsContainer, ?LoggerInterface = null)` | `prompts/list`, `prompts/get` → `get($name, $arguments = [], $requestState = '', $inputResponses = [], $_meta = [])` |
 | `ResourcesProcedure` | `(ResourcesContainer, ?LoggerInterface = null)` | `resources/list`, `resources/read` → `read($uri, $requestState = '', $inputResponses = [], $_meta = [])`, `resources/templates/list` → `listTemplates()` |
 | `CompletionProcedure` (final) | `(CompletionProvider, ?LoggerInterface = null)` | `completion/complete` → `complete(array $ref, array $argument, array $context = [], array $_meta = [])` |
-| `SubscriptionsProcedure` (final) | `(NotificationEmitter)` | `subscriptions/listen` → `listen(array $_meta, array $notifications = [])` |
+| `SubscriptionsProcedure` (final) | `(NotificationEmitter, string[] $supported = [all], int $pollIntervalMs = 500, ?int $maxDurationMs = null, ?LoggerInterface = null)` | `subscriptions/listen` → `listen(array $_meta, array $notifications): Subscription` |
 | `SanitizesCalledCodeErrorsTrait` | – | Internal error-translation helpers |
 
 `ToolsProcedure::GENERIC_TOOL_ERROR_MESSAGE` is `'The tool failed to complete the request.'`.
@@ -78,9 +83,10 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 |-------|-------------|-------|
 | `BaseTransport` (abstract) | `(mixed $input, mixed $output, ?LoggerInterface = null)` | Checks `_meta` in `validatePreExecution()` |
 | `StdioTransport` | `(resource $input, resource $output, ?LoggerInterface = null)` | Newline-delimited JSON; EOF throws `EndOfInputException` |
-| `HttpTransport` | `(RequestInterface $input, ResponseInterface $output, ?LoggerInterface = null, ?RequestValidatorInterface[] $validators = null)` | `getOutput(): ResponseInterface` |
+| `HttpTransport` | `(RequestInterface $input, ResponseInterface $output, ?LoggerInterface = null, ?RequestValidatorInterface[] $validators = null, int $keepAliveMs = 15000)` | `getOutput(): ResponseInterface` |
+| `EventStream` (final) | – | The body of a `subscriptions/listen` response: reading it waits for events |
 | `Validation\RequestValidatorInterface` | `validate(RequestInterface): void` | |
-| `Validation\OriginHeaderValidator` | `(array $allowedOrigins = [])` | Empty list: same origin only |
+| `Validation\OriginHeaderValidator` | `(array $allowedOrigins = [])` | Empty list: only loopback origins that match `Host` |
 | `Validation\HttpMethodValidator` | `(array $allowedMethods = ['POST'])` | |
 | `Validation\ContentTypeValidator` | `(array $supportedContentTypes = ['application/json'])` | |
 | `Validation\AcceptHeaderValidator` | `(array $supportedMediaTypes = ['application/json'])` | |
@@ -93,8 +99,9 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `Annotations` | `(Role[] $audience = [], ?float $priority = null, ?string $lastModified = null)` | Priority in 0–1; `lastModified` must parse as a date |
 | `Icon` | `(string $src, ?string $mimeType = null, array $sizes = [], ?string $theme = null)` | `src` is `http(s)://` or `data:` |
 | `ElicitRequest` (final) | `::form(string $message, array $requestedSchema)`, `::url(string $message, string $url)` | Serializes as `elicitation/create` |
-| `Notification` (final) | `(string $method, array $params = [])`, `::toolsListChanged()`, `::promptsListChanged()`, `::resourcesListChanged()`, `::resourceUpdated($uri)`, `::subscriptionsAcknowledged($filter)` | |
-| `SubscriptionFilter` (final) | `(bool $toolsListChanged = false, bool $promptsListChanged = false, bool $resourcesListChanged = false, string[] $resourceSubscriptions = [])`, `::fromArray()` | `subscribesToResource($uri)` |
+| `ClientCapabilities` (final) | `::fromMeta(array $meta)` | `supports($capability, $feature = null): bool`, `missingFor(array $inputRequests): array` |
+| `Notification` (final) | `(string $method, array $params = [])`, `::toolsListChanged()`, `::promptsListChanged()`, `::resourcesListChanged()`, `::resourceUpdated($uri)`, `::subscriptionsAcknowledged($filter)`, `::cancelled($requestId)` | `withSubscriptionId($id)` returns a marked copy |
+| `SubscriptionFilter` (final) | `(bool $toolsListChanged = false, bool $promptsListChanged = false, bool $resourcesListChanged = false, string[] $resourceSubscriptions = [])`, `::fromArray()` | `subscribesToResource($uri)`, `matches(Notification)` |
 | `PromptReference` (final) | `(string $name, ?string $title = null)`, `::fromArray()` | The name is validated |
 | `ResourceTemplateReference` (final) | `(string $uri)`, `::fromArray()` | A non-empty URI |
 | `ReservedMetaNamespace` | `const PREFIX = 'com.alcedo-rml/'` | |
@@ -119,9 +126,9 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 |-------|-------------|-----------------------|
 | `Result` (abstract) | `(string $resultType, array $meta)` | `resultType`, `_meta` (when not empty), `properties()` |
 | `ServerResult` | `(string $resultType, Server $server)` | `supportedVersions`, `capabilities`, `instructions`, `ttlMs`, `cacheScope` |
-| `InputRequestsResult` | `(array $inputRequests, string $requestState)` | `resultType: input_required`, `inputRequests`, `requestState` |
+| `InputRequestsResult` | `(array $inputRequests, string $requestState)` | `resultType: input_required`, `inputRequests`, `requestState`. At least one must not be empty |
 | `CompleteResult` | `(string $resultType, string[] $values, ?int $total = null, ?bool $hasMore = null, array $meta = [])` | `completion` (at most 100 values) |
-| `SubscriptionsListenResult` | `(string $resultType, string\|int $subscriptionId, Notification[] $pendingNotifications = [], array $meta = [])` | Everything is in `_meta` |
+| `SubscriptionsListenResult` | `(string $resultType, string\|int $subscriptionId, array $meta = [])` | Everything is in `_meta` |
 | `ListAwareCachedResult` (abstract) | `(resultType, items, name, ?nextCursor, ttlMs, cacheScope, meta, additionalProperties)` | `<name>`, `nextCursor`, `ttlMs`, `cacheScope` |
 | `Tool\Tool` | `(string $resultType, ContentBlock[] $content, array\|object\|null $structuredContent = null, bool $isError = false, array $meta = [])` | `content`, `isError`, `structuredContent` |
 | `Tool\ListToolsResult` | `(string $resultType, array $tools, ?string $nextCursor = null, int $ttlMs = 0, string $cacheScope = 'public', array $meta = [])` | `tools`, `nextCursor`, cache |
@@ -153,15 +160,21 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 
 | Class | Notes |
 |-------|-------|
-| `InMemoryNotificationEmitter` (final) | A queue for one process. `drain()` removes what it returns. |
+| `InMemoryNotificationEmitter` (final) | Passes notifications to the subscriptions of the same process. |
 
 ## Validator
 
 | Class | Purpose |
 |-------|---------|
-| `SchemaValidator` | `validate($schema, $label)` checks that a value is a JSON Schema object. `validateSchema(ContentBlock\|array $value, array $schema)` validates a value against a subset of JSON Schema. |
+| `SchemaValidator` | `validate($schema, $label)` checks that a value is a JSON Schema object. `validateSchema(ContentBlock\|array $value, array $schema)` validates a value against a JSON Schema in the 2020-12 or draft-07 dialect. `assertUsable(array $schema)` only checks the schema. See [Tools](tools.md#supported-json-schema). |
 | `NameValidator` | `validate($name, $label = 'name')`: `^[A-Za-z0-9_-]+$` |
 | `IconsValidator` | Every entry must be an `Icon` |
+
+## Subscription
+
+| Class | Purpose |
+|-------|---------|
+| `Subscription` (final) | One open `subscriptions/listen` stream. `next(): (Notification\|Response)[]`, `end(): ?Response`, `cancel()`, `hasEnded()`, `id()`, `->filter`, `->pollIntervalMs` |
 
 ## Exception
 
@@ -178,6 +191,8 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | ↳ `OriginNotAllowedException` | | `403` |
 | ↳ `UnsupportedProtocolVersionError` | | Describes a version mismatch (`-32022`, `400`). `McpServer` raises it for every method, before the procedure runs. `ServerProcedure::discover()`, when called directly, throws a `DeliberateErrorException` that has this exception as `previous`. |
 | `ValidationException` | `Exception` | A model or schema is invalid |
+| `InvalidInputRequestsException` | `ValidationException` | A tool, prompt or resources container asks for input in a way MCP does not allow |
+| `InvalidSchemaException` | `ValidationException` | A tool's JSON Schema is malformed, or uses an unsupported dialect or keyword |
 | ↳ `MissingPromptArgumentException` (final) | | `->argumentName` |
 | `ResourceNotFoundException` | `JsonRpc\Exception\ErrorException` | Thrown by a resources container for a missing resource (`-32602`) |
 | `ToolExecutionException` | `RuntimeException` | A tool error that the client should see (`isError: true`) |

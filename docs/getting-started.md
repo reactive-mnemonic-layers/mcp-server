@@ -241,6 +241,8 @@ implementation. With `nyholm/psr7` and plain PHP (PHP-FPM, `php -S`, Apache):
 use Alcedo\Rml\McpServer\Transport\HttpTransport;
 use Nyholm\Psr7\Factory\Psr17Factory;
 
+ini_set('display_errors', '0');                         // PHP warnings would make the JSON invalid
+
 $psr17 = new Psr17Factory();
 $request = $psr17->createServerRequest($_SERVER['REQUEST_METHOD'], $_SERVER['REQUEST_URI'])
     ->withBody($psr17->createStreamFromResource(fopen('php://input', 'r')));
@@ -262,13 +264,26 @@ foreach ($response->getHeaders() as $name => $values) {
     }
 }
 if (!$rpcResponse->isNotification()) {
-    echo $response->getBody();
+    $body = $response->getBody();
+    if ($body->isSeekable()) {
+        $body->rewind();
+    }
+    set_time_limit(0);                  // a subscription stays open: send each piece at once
+    ini_set('zlib.output_compression', '0');    // it would hold the pieces back
+    while (ob_get_level() > 0) {
+        ob_end_flush();
+    }
+    while (!$body->eof()) {
+        echo $body->read(8192);
+        flush();
+    }
 }
 ```
 
 [`examples/http.php`](../examples/http.php) is a complete version of this bootstrap. In a
 framework (Symfony, Laravel, Slim and so on), take the PSR-7 request from the framework
-and return `$transport->getOutput()` from your controller.
+and return `$transport->getOutput()` from your controller. If you offer
+[subscriptions](subscriptions.md#over-http), return it as a streamed response.
 
 See [Transports](transports.md) for the headers the HTTP transport requires and the
 HTTP status codes it returns.

@@ -11,7 +11,10 @@ use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
+use Alcedo\Rml\McpServer\Exception\HeaderMismatchException;
+use Alcedo\Rml\McpServer\Exception\InvalidSchemaException;
 use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
@@ -46,6 +49,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ServerAwareTrait;
     use ResolvesPrimitiveObjectTrait;
     use SanitizesCalledCodeErrorsTrait;
+    use ChecksInputRequestsTrait;
     use MultiRoundTripWiringTrait;
     use ReservedMetaTrait;
 
@@ -54,6 +58,17 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * the client: anything a tool throws other than a {@see ToolExecutionException}.
      */
     public const string GENERIC_TOOL_ERROR_MESSAGE = 'The tool failed to complete the request.';
+
+    /**
+     * How many pages of the tool list are searched for a tool's schema at most, in case a
+     * container's list never ends.
+     */
+    private const int MAX_SEARCHED_PAGES = 1000;
+
+    /**
+     * @var ToolCallValidator|null Checks each call before the tool runs, if set.
+     */
+    private ?ToolCallValidator $toolCallValidator = null;
 
     /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
@@ -94,6 +109,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         private readonly ?LoggerInterface $logger = null
     ) {
         $this->schemaValidator = new SchemaValidator();
+    }
+
+    /**
+     * Sets what checks each call against the tool's input schema before the tool runs.
+     *
+     * @param ToolCallValidator|null $validator The validator, or null for no check.
+     *
+     * @return void
+     */
+    public function setToolCallValidator(?ToolCallValidator $validator): void
+    {
+        $this->toolCallValidator = $validator;
     }
 
     /**
@@ -322,6 +349,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // only call()'s own flow should read that state.
             $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
+            $this->validateToolCall($tool, $name, $arguments);
             $toolInfo = $this->preToolExecution($tool, $name, $arguments);
             try {
                 $content = $this->isInvokablePrimitive($tool) ? $tool(...$arguments) : $tool;
@@ -395,6 +423,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 // in its own Result; that is this same, already-accepted tradeoff, not
                 // a new one, since the tool already has unrestricted control over
                 // everything else in a Result it builds and returns itself.
+                $this->assertClientSupportsInputRequests($content, $_meta, ['tool' => $name]);
+
                 return $content;
             }
             $preparedContent = $this->prepareContent($content);
@@ -535,12 +565,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     }
 
     /**
-     * @return array The capability flags advertised for the tools primitive. Empty: this
-     *               package has no live notification delivery yet (see {@see
-     *               \Alcedo\Rml\McpServer\Procedures\SubscriptionsProcedure}), so
-     *               `listChanged` is not advertised until a client calling
-     *               "subscriptions/listen" can actually expect live updates rather than
-     *               this package's current synchronous polling approximation.
+     * @return array The capability flags advertised for the tools primitive. Empty:
+     *               `listChanged` is added only if the server delivers change
+     *               notifications (see {@see
+     *               \Alcedo\Rml\McpServer\Procedures\SubscriptionsProcedure::capabilitiesOf()}).
      */
     public function capabilities(): array
     {
@@ -583,8 +611,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * allowance into $meta so a successful result can surface it, under the
      * `com.alcedo-rml/rateLimit` key — not reserved by the MCP spec itself (unlike
      * `io.modelcontextprotocol/...` keys), but reserved by this package for its own
-     * extensions (the same convention {@see \Alcedo\Rml\McpServer\Result\SubscriptionsListenResult}
-     * uses, and see {@see \Alcedo\Rml\McpServer\Model\ReservedMetaNamespace}) rather
+     * extensions (see {@see \Alcedo\Rml\McpServer\Model\ReservedMetaNamespace}) rather
      * than a bare `rateLimit`. A {@see ProvideMeta} tool cannot forge that key on the
      * normal response path: this call merges it into $meta before {@see
      * self::postToolExecution()} ever runs, and that method strips the whole
@@ -755,6 +782,97 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             }
         } catch (\Throwable) {
             // Deliberately ignored, see above.
+        }
+    }
+
+    /**
+     * Has the transport check the call, if it needs to. Runs after the rate limiter, like
+     * the validation of the arguments, so that a rejected call is counted too.
+     *
+     * @param mixed $tool The tool resolved from the container.
+     * @param string $name The tool name.
+     * @param array $arguments The arguments of the call.
+     *
+     * @return void
+     *
+     * @throws DeliberateErrorException HEADER_MISMATCH if the check fails, INTERNAL_ERROR if
+     *                                  the tool's schema cannot be found out.
+     */
+    private function validateToolCall(mixed $tool, string $name, array $arguments): void
+    {
+        if ($this->toolCallValidator === null) {
+            return;
+        }
+
+        // The listed schema is the one clients build their requests from. A schema-aware tool
+        // declares its own separately, which only counts here if the tool is not listed.
+        $schema = $this->listedInputSchema($name);
+        if ($schema === null) {
+            $toolObject = $this->resolvePrimitiveObject($tool);
+            $schema = $toolObject instanceof SchemaAwareClass
+                ? $this->toolSchema($toolObject, 'getInputSchema', $name)
+                : [];
+        }
+
+        try {
+            // Through JSON, as the client sees it: a schema may hold objects.
+            $schema = json_decode(json_encode($schema, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+        } catch (\JsonException $exception) {
+            $this->logInternalError('Tool schema cannot be encoded', $name, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
+        }
+
+        try {
+            $this->toolCallValidator->validateToolCall($arguments, is_array($schema) ? $schema : []);
+        } catch (HeaderMismatchException $exception) {
+            throw DeliberateErrorException::of(
+                McpErrorCodes::HEADER_MISMATCH,
+                $exception,
+                $exception->getData(),
+                $exception->getMessage()
+            );
+        }
+    }
+
+    /**
+     * Looks a tool's input schema up in the tool list.
+     *
+     * @param string $name The tool name.
+     *
+     * @return mixed The schema, an empty array for a tool without one, or null for a tool that
+     *               is not listed.
+     *
+     * @throws DeliberateErrorException INTERNAL_ERROR if the tools cannot be listed: the call
+     *                                  must not go on without the check.
+     */
+    private function listedInputSchema(string $name): mixed
+    {
+        try {
+            $cursor = base64_encode('10|1');
+            $previous = null;
+            for ($page = 0; $page < self::MAX_SEARCHED_PAGES; $page++) {
+                $tools = $this->toolsContainer->list($cursor);
+                foreach ($tools as $tool) {
+                    if (!is_array($tool)) {
+                        $tool = json_decode(json_encode($tool, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+                    }
+                    if (($tool['name'] ?? null) === $name) {
+                        return $tool['inputSchema'] ?? [];
+                    }
+                }
+                // Ends like the list the client sees (see hasNextPage()).
+                $encoded = json_encode($tools, JSON_THROW_ON_ERROR);
+                if ($tools === [] || $encoded === $previous) {
+                    return null;
+                }
+                $previous = $encoded;
+                $cursor = $this->nextCursor($cursor);
+            }
+
+            throw new \RuntimeException('The tool list does not end');
+        } catch (\Throwable $exception) {
+            $this->logInternalError('Tool schema could not be looked up', $name, $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['tool' => $name]);
         }
     }
 
@@ -955,7 +1073,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // guarantees $theTool was truthy.
             $inputSchema = $this->toolSchema($theTool, 'getInputSchema', $name);
             try {
+                // Also the parts that this call does not touch, so that a mistake in the schema
+                // does not go unnoticed until some client sends the one argument.
+                $this->schemaValidator->assertUsable($inputSchema);
                 $this->schemaValidator->validateSchema($arguments, $inputSchema);
+            } catch (InvalidSchemaException $exception) {
+                throw $this->invalidSchema($exception, $name, 'input');
             } catch (ValidationException $exception) {
                 // This package's own check of the CLIENT's arguments: its message
                 // describes their mismatch with the declared schema, so it is shown.
@@ -968,12 +1091,39 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                     'validation_message' => $exception->getMessage(),
                 ]);
             }
+            try {
+                // Not only when there is a result to check: the tool would have run by then.
+                $this->schemaValidator->assertUsable($this->toolSchema($theTool, 'getOutputSchema', $name));
+            } catch (InvalidSchemaException $exception) {
+                throw $this->invalidSchema($exception, $name, 'output');
+            }
         }
 
         return [
             'isMetaProvider' => $isMetaProvider,
             'isSchemaAware' => $isSchemaAware,
         ];
+    }
+
+    /**
+     * Reports a tool's schema that cannot be used: the server's fault, whatever the client
+     * sent. The client is told why, as the specification requires for an unsupported
+     * dialect. The reason only describes the schema, which is public in the tool list.
+     *
+     * @param InvalidSchemaException $exception The reason.
+     * @param string $name The tool name.
+     * @param string $kind "input" or "output".
+     *
+     * @return DeliberateErrorException
+     */
+    private function invalidSchema(InvalidSchemaException $exception, string $name, string $kind): DeliberateErrorException
+    {
+        $this->logInternalError(sprintf('Tool %s schema cannot be used', $kind), $name, $exception);
+
+        return DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, [
+            'tool' => $name,
+            'validation_message' => $exception->getMessage(),
+        ]);
     }
 
     /**
@@ -1003,6 +1153,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $outputSchema = $this->toolSchema($theTool, 'getOutputSchema', $name);
             try {
                 $this->schemaValidator->validateSchema($content, $outputSchema);
+            } catch (InvalidSchemaException $exception) {
+                throw $this->invalidSchema($exception, $name, 'output');
             } catch (ValidationException $exception) {
                 // The TOOL's result breaking its own declared contract is a server-side
                 // fault, not the client's: INTERNAL_ERROR, with the details (which

@@ -72,6 +72,7 @@ flowchart TB
 | `Result`, `Result\Tool`, `Result\Prompt`, `Result\Resource` | Response objects and definitions (`Prompt`, `Resource`, …) |
 | `RateLimit` | `RateLimitGuard`, config/status/context value objects, the `#[RateLimit]` attribute |
 | `Notification` | `InMemoryNotificationEmitter` |
+| `Subscription` | `Subscription`, the messages of one open stream and their order |
 | `Validator` | JSON Schema subset, names, icons |
 | `Exception` | Library exceptions |
 | `Utility` | Cache hints (`Cache`, `CacheTrait`) |
@@ -101,7 +102,7 @@ classDiagram
     class McpProtocol {
         <<final>>
         +MCP_VERSION = "2026-07-28"
-        +init(Server) void
+        +init(Server, streaming) void
         -loadProcedureMap(?McpProcedure) void
     }
     class Server {
@@ -189,7 +190,8 @@ classDiagram
     }
     class SubscriptionsProcedure {
         <<final>>
-        +listen(_meta, notifications) Result
+        +listen(_meta, notifications) Subscription
+        +capabilitiesOf(primitive) array
     }
 
     McpProcedure <|.. ServerProcedure
@@ -210,6 +212,7 @@ classDiagram
     ToolsProcedure --> ToolsContainer
     ToolsProcedure --> RateLimitGuard : optional
     ToolsProcedure --> SchemaValidator
+    SchemaValidator --> OpisJsonSchema : opis/json-schema
     PromptsProcedure --> PromptsContainer
     ResourcesProcedure --> ResourcesContainer
     CompletionProcedure --> CompletionProvider
@@ -234,6 +237,7 @@ Procedures share behaviour through traits:
 |-------|---------|---------|
 | `Model\ServerAwareTrait` | Server, Tools, Prompts, Resources, `McpProtocol` | Holds the `Server`; `assertServerIsSame()` |
 | `Procedures\SanitizesCalledCodeErrorsTrait` | Tools, Prompts, Resources, Completion | Translates and logs errors from called code |
+| `Procedures\ChecksInputRequestsTrait` | Tools, Prompts, Resources | Checks input requests against the client's capabilities |
 | `Model\MultiRoundTripWiringTrait` | Tools, Resources | Passes `requestState`, `inputResponses` and `_meta` to a primitive |
 | `Model\ReservedMetaTrait` | Tools, Prompts, Resources, `Prompt` | Merges contributed `_meta`, removing `com.alcedo-rml/` keys |
 | `Model\ResolvesPrimitiveObjectTrait` | Tools | Decides whether a tool value can be run and finds its object or class |
@@ -274,7 +278,7 @@ classDiagram
     class NotificationEmitter {
         <<interface>>
         +emit(Notification)
-        +drain(SubscriptionFilter) array
+        +subscribe(SubscriptionFilter) NotificationQueue
     }
     ContainerInterface <|-- ToolsContainer
     ContainerInterface <|-- PromptsContainer
@@ -301,6 +305,10 @@ classDiagram
         +setInputResponses(array)
         +setRequestState(string)
     }
+    class ProvideInputRequests {
+        <<interface>>
+        +getInputRequests(arguments) ?InputRequestsResult
+    }
     class ProvideRateLimit {
         <<interface>>
         +getRateLimit(ctx) ?RateLimitConfig
@@ -325,7 +333,7 @@ The contracts fall into three groups:
 1. **Data sources** (`Repository\*`, `NotificationEmitter`): implemented by your
    application and passed to the procedure groups.
 2. **Primitive capabilities** (`SchemaAwareClass`, `ProvideMeta`, `RequireMeta`,
-   `MultiRoundTripRequest`, `ProvideRateLimit`, `SelfRateLimited`, `ProvideCacheHints`): optional interfaces a
+   `MultiRoundTripRequest`, `ProvideInputRequests`, `ProvideRateLimit`, `SelfRateLimited`, `ProvideCacheHints`): optional interfaces a
    **tool object** (or a `Prompt`, or a resources container) implements to take part in
    more of the pipeline. The procedures detect them with `instanceof`.
 3. **Infrastructure** (`Transport`, `RateLimiterStore`, `RateLimitKeyResolver`,
@@ -355,8 +363,17 @@ classDiagram
         +validatePostExecution(response) no-op
         #log(message, level, context)
     }
+    class StreamingTransport {
+        <<interface>>
+        +stream(Subscription)
+        +cancel(requestId)
+    }
+    class ToolCallValidator {
+        <<interface>>
+        +validateToolCall(arguments, inputSchema)
+    }
     class StdioTransport {
-        +read(): one non-blank line
+        +read(): one non-blank line, sends notifications while waiting
         +write(): JSON + newline
     }
     class HttpTransport {
@@ -373,6 +390,10 @@ classDiagram
     Transport <|.. BaseTransport
     BaseTransport <|-- StdioTransport
     BaseTransport <|-- HttpTransport
+    Transport <|-- StreamingTransport
+    StreamingTransport <|.. StdioTransport
+    StreamingTransport <|.. HttpTransport
+    ToolCallValidator <|.. HttpTransport
     HttpTransport o-- RequestValidatorInterface
     RequestValidatorInterface <|.. OriginHeaderValidator
     RequestValidatorInterface <|.. HttpMethodValidator
@@ -466,7 +487,7 @@ sequenceDiagram
     participant R as Your container
 
     App->>MS: handle(Server)
-    MS->>MP: init(Server)
+    MS->>MP: init(Server, streaming)
     Note right of MP: Only the first time for this server name/version:<br/>add MCP_VERSION, register methods, capabilities
     MS->>T: validateInput()
     MS->>T: read()
@@ -488,6 +509,7 @@ sequenceDiagram
         R-->>P: tool / data
         P-->>RPC: Result (or throws ErrorException)
         RPC-->>MS: Response
+        Note over MS,T: For subscriptions/listen, MS opens the Subscription<br/>and calls stream() instead of the steps below
         MS->>T: validatePostExecution(Response)
         opt dev mode and error
             MS->>MS: attach the exception as error data
@@ -528,7 +550,7 @@ flowchart TD
     L --> A{ServerAware?}
     A -- yes --> A1["group.setServer(server)"] --> B
     A -- no --> B{McpPrimitive?}
-    B -- yes --> B1["server.addCapability(group.name(), group.capabilities())"] --> C
+    B -- yes --> B1["server.addCapability(group.name(), group.capabilities()<br/>+ listChanged / subscribe if subscriptions are available)"] --> C
     B -- no --> C["for each name, [class, method] in getProceduresMap():<br/>add(name, [class, method])"]
 ```
 

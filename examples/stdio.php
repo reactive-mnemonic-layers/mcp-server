@@ -8,9 +8,11 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\McpServer\McpServer;
 use Alcedo\Rml\McpServer\Transport\StdioTransport;
+use Psr\Log\LoggerInterface;
 
 require_once 'server.php';
 /** @var McpServer $rpcServer */
+/** @var LoggerInterface $logger */
 
 $repository = new ServerRepository();
 
@@ -19,5 +21,5 @@ $repository = new ServerRepository();
 // calling handle() until the transport signals end-of-file - the client
 // closing stdin - which is the clean, expected way for a stdio server to
 // stop (see the MCP specification's stdio transport shutdown rules).
-$rpcServer->withTransport(new StdioTransport(STDIN, STDOUT))
+$rpcServer->withTransport(new StdioTransport(STDIN, STDOUT, $logger))
     ->serve($repository->getDefault());

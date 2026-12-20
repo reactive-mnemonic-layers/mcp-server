@@ -7,6 +7,7 @@
 ├── composer.json
 ├── phpunit.xml.dist
 ├── CHANGELOG.md          # notable changes and upgrade steps
+├── LICENSE               # MIT
 ├── examples/
 │   ├── server.php        # a complete server configurations: tools, prompts, resources, completions, subscriptions
 │   ├── stdio.php         # stdio bootstrap: serve() until EOF
@@ -25,6 +26,7 @@
 │   ├── Exception/
 │   └── Utility/          # cache hints
 ├── tests/                # PHPUnit, same layout as src/
+│   └── Conformance/      # test server and runner for the MCP conformance suite
 └── docs/                 # this documentation
 ```
 
@@ -39,7 +41,40 @@ XDEBUG_MODE=coverage vendor/bin/phpunit --coverage-text
 ```
 
 The suite uses PHPUnit 13 and `nyholm/psr7` for the HTTP transport tests. It has no
-external services. `src/Exception` is excluded from coverage.
+external services. `src/Exception` is excluded from coverage. `ExamplesTest` runs the examples in
+PHP processes of their own, the HTTP one on a free port of `127.0.0.1`.
+
+The suite must also pass with the oldest dependencies that `composer.json` allows. Run this after
+you change a constraint, or use something new from a dependency. Do it in a copy of the
+repository, because it changes `composer.lock`:
+
+```bash
+composer update --prefer-lowest --prefer-stable
+vendor/bin/phpunit
+```
+
+## Conformance suite
+
+`tests/Conformance/run.sh` runs the server scenarios of
+[`@modelcontextprotocol/conformance`](https://github.com/modelcontextprotocol/conformance) over HTTP
+against `tests/Conformance/server.php`. It needs Node.js, and downloads the suite with `npx`:
+
+```bash
+tests/Conformance/run.sh                                  # all scenarios
+tests/Conformance/run.sh --scenario tools-list --verbose  # one scenario
+```
+
+Scenarios that are known to fail are listed in `tests/Conformance/expected-failures.yml`. The run
+fails if any other scenario fails, and also if a listed one passes: remove it from the list then.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs for every pull request, and for pushes to `develop` and `main`:
+
+- the tests on PHP 8.4 and 8.5, each with the lowest and the newest dependencies that
+  `composer.json` allows
+- `php -l` for all PHP files on PHP 8.4, `composer validate --strict` and `composer audit`
+- the conformance suite
 
 ## Trying the examples
 
@@ -89,9 +124,8 @@ surprised by them:
 
 | Area | Limitation |
 |------|------------|
-| Streaming | No SSE or other server push. `subscriptions/listen` answers right away with the notifications queued so far (polling), so `listChanged` is not advertised. |
+| Streaming | Only `subscriptions/listen` is streamed. A tool cannot send `notifications/progress` or `notifications/message` while it runs. |
 | Batches | JSON-RPC batches are rejected by both transports. |
 | Pagination | `tools/list` calls `ToolsContainer::list()` twice per request, because the second page tells it whether to return a `nextCursor`. `prompts/list`, `resources/list` and `resources/templates/list` pass the cursor on but never return a `nextCursor`. |
-| Prompts | `prompts/get` cannot return `input_required`. |
-| Notifications | `InMemoryNotificationEmitter` works for one process only, and `drain()` is shared by all clients. |
+| Subscriptions | `InMemoryNotificationEmitter` works for one process only. Over HTTP, every open subscription occupies a PHP worker. On Windows, stdio notifications are only sent when the next message arrives. |
 | Rate limiting | The default key resolver has no caller identity, so every caller of a tool shares one counter. |

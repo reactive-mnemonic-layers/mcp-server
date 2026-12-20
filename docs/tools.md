@@ -124,7 +124,7 @@ The value a tool returns (or the content value from `get()`) becomes a `tools/ca
 
 | Return value | Result |
 |--------------|--------|
-| A `Result` subclass, for example `InputRequestsResult` or your own `Result\Tool\Tool` | Sent **as is**. Nothing is added, not even the server or rate-limit `_meta`. |
+| A `Result` subclass, for example `InputRequestsResult` or your own `Result\Tool\Tool` | Sent **as is**. Nothing is added, not even the server or rate-limit `_meta`. A request for input is sent only if [the client can give it](multi-round-trip.md#what-the-client-can-do). |
 | A `ContentBlock` (`TextContent`, `ImageContent` and so on) | `content: [block]` |
 | An array, or an object that is not a `ContentBlock` | `content: [text(JSON)]` **and** `structuredContent: value` |
 | A scalar (string, int, float or bool) | `content: [text(value)]` |
@@ -193,10 +193,102 @@ array. For any other return value it is checked against the content block's para
 (for text: `{"text": "..."}`). If a tool returns plain text, make `getOutputSchema()`
 return `[]`, which turns the check off.
 
-**Supported JSON Schema keywords:** `type` (including a list of types), `enum`,
-`properties`, `required`, `additionalProperties: false`, `items`, `minItems`, `maxItems`,
-`minLength`, `maxLength`, `pattern`, `minimum` and `maximum`. Other keywords are
-ignored. An empty schema (`[]`) accepts anything.
+### Supported JSON Schema
+
+Schemas are validated with [`opis/json-schema`](https://opis.io/json-schema) in these dialects:
+
+| `$schema` | Dialect |
+|-----------|---------|
+| none, or `https://json-schema.org/draft/2020-12/schema` | 2020-12 |
+| `http://json-schema.org/draft-07/schema#` | draft-07 |
+
+Any other `$schema`, or a schema that is not valid, is a mistake on the server. Every call to the
+tool then gives `-32603` with the reason in `validation_message`, and the reason is logged. The tool
+does not run, also when only its output schema is at fault. An empty
+schema (`[]`) accepts anything.
+
+What to know when you write a schema:
+
+- **`$ref` only works inside the schema**, such as `#/$defs/address`. Other addresses are never
+  fetched and give an error.
+- **`$dynamicRef`** and `$recursiveRef` are not supported and give an error.
+- **`format`** and `contentEncoding`, `contentMediaType` and `contentSchema` only describe the value.
+  They are not checked. Use `pattern`, or check the value in the tool.
+- **`pattern`** is a PHP (PCRE) expression. Write `\p{L}`, not `\p{Letter}`. If PHP gives up on a
+  long text, because the pattern needs too much backtracking, the value is rejected. Avoid patterns
+  such as `(a|b)*`, write `[ab]*`.
+
+  **Always give a `maxLength` to a text with a `pattern` that comes from an untrusted client**, and
+  a `propertyNames` with one to an object with `patternProperties`. They are checked first, but only
+  if they are in the same schema object, not behind a `$ref` or in another part of an `allOf`.
+
+  All matches together may take about 3 seconds, which is checked after each match. For a single
+  one, the library lowers PHP's `pcre.backtrack_limit` to 10,000 during the validation, unless yours
+  is lower. This stops most slow matches, but not every one: with `[a-z]{3,}\d`, a text of 1 MB made for it can still
+  block the process for half a minute. Keep `pcre.jit` on, which is the default, because many
+  patterns are slower without it.
+
+  The lower limit also rejects **some long valid texts**, typically from about 10,000 characters or
+  repetitions, with patterns such as:
+
+  - A repeated group: `^(?:[A-Za-z0-9+/]{4})*$` fails from about 40,000 characters. Repeat a single
+    character class instead, such as `^[A-Za-z0-9+/]*$`.
+  - A lazy quantifier: `^.*?foo$`. Use `foo$`.
+  - A `.*` in the middle or in a lookahead: `foo.*bar` or `^(?!.*foo)`.
+
+  Where exactly depends on the text, the version of PCRE and `pcre.jit`, so test your patterns with
+  the longest text you allow. **This applies to the output schema too**: the tool has already run
+  when its result is rejected. If a result can be that long, leave the `pattern` out there.
+
+  The library cannot lower the limit if `ini_set()` is disabled, or if PHP-FPM sets the value with
+  `php_admin_value`. Set `pcre.backtrack_limit` to 10,000 in the configuration of PHP then.
+- **`{}` and `[]` are the same empty array in PHP**, and `{"0": "a"}` is the same as `["a"]`. The
+  schema decides which one it is, so always give a `type`. If both are allowed, or neither is named,
+  the value is accepted if one of them matches. The tool gets the same PHP array in every case.
+- **The work is limited**: a schema can nest 128 levels deep, and one validation can go through 256
+  nested and 300,000 subschemas in total. Large values count for more. A list of
+  100,000 numbers takes about a third of it. Beyond that, the value is rejected, as it is if its
+  patterns take too long.
+
+### Repeating arguments in HTTP headers
+
+Load balancers and gateways can route a call by an argument without reading the body, if the
+client repeats the argument in a header. Mark it with `x-mcp-header` in the input schema:
+
+```php
+'inputSchema' => [
+    'type' => 'object',
+    'properties' => [
+        'region' => ['type' => 'string', 'x-mcp-header' => 'Region'],
+        'query'  => ['type' => 'string'],
+    ],
+    'required' => ['region', 'query'],
+],
+```
+
+Over HTTP, the client then sends `Mcp-Param-Region: us-west1` with
+`"arguments": {"region": "us-west1", …}`. The library checks every such header **before** the
+tool runs, so a gateway and the tool always act on the same value. A header that is missing,
+malformed or different gives `400` and `-32020`, as does one for an argument that is absent or
+`null`. Integers are compared as numbers, so `42.0` equals `42`. stdio has no headers, and the
+annotation has no effect there. See also [repeated headers](transports.md#repeated-headers).
+
+The annotation has these rules. **Clients hide the whole tool from the model if one is broken**,
+and the library does not check them for you:
+
+- The value is a valid header name part: letters, digits and ``!#$%&'*+-.^_`|~``, not empty.
+- It is unique in the schema, ignoring case.
+- The argument is a `string`, `integer` or `boolean`, not a `number`.
+- It is under `properties`, also of nested objects, but not inside `items`, `anyOf`, `$ref` and
+  the like.
+
+> Do not mark passwords, tokens or personal data. Every proxy on the way can read and log
+> headers.
+
+The library takes the annotations from the tool's descriptor in `ToolsContainer::list()`, which
+is what clients see, and uses `getInputSchema()` only for a tool that is not listed. So the list
+is searched, page by page until the tool is found, on **every `tools/call` over HTTP**. If yours is
+slow to build, cache it. If it fails, so does the call, with `-32603`.
 
 ## Reporting errors from a tool
 

@@ -8,6 +8,7 @@ use Alcedo\Rml\McpServer\Contract\Transport;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
+use Alcedo\Rml\McpServer\Model\Notification;
 use Alcedo\Rml\JsonRpc\DTO\BatchRequest;
 use Alcedo\Rml\JsonRpc\DTO\Error;
 use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
@@ -31,8 +32,10 @@ abstract class BaseTransport implements Transport
 
     /**
      * The largest integer a float represents exactly, without also standing for others.
+     *
+     * @internal
      */
-    private const int MAX_SAFE_INTEGER = 2 ** 53 - 1;
+    public const int MAX_SAFE_INTEGER = 2 ** 53 - 1;
 
     /**
      * @var RequestFactory|null Lazily built, then reused for every message this
@@ -225,6 +228,31 @@ abstract class BaseTransport implements Transport
         ), $flags);
         if ($encoded === false) {
             throw new OutputWriteFailedException($message);
+        }
+
+        return $encoded;
+    }
+
+    /**
+     * Encodes a notification as JSON. One that cannot be encoded is logged and left out,
+     * since the other messages of its subscription can still be sent.
+     *
+     * @param Notification $notification The notification to encode.
+     * @param int $flags The json_encode() flags.
+     *
+     * @return string|null The JSON, or null to leave the notification out.
+     */
+    protected function encodeNotification(Notification $notification, int $flags = 0): ?string
+    {
+        $encoded = json_encode($notification, $flags);
+        if ($encoded === false) {
+            $this->log(
+                'Notification left out, cannot serialize it to JSON: ' . json_last_error_msg(),
+                LogLevel::ERROR,
+                ['method' => $notification->method()]
+            );
+
+            return null;
         }
 
         return $encoded;

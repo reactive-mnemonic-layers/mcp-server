@@ -1,13 +1,20 @@
 <?php
 
+// The output is the JSON-RPC response: PHP's own warnings and errors would make it invalid, and
+// could reach the client. They go to the error log of PHP instead.
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+
 require_once __DIR__ . '/../vendor/autoload.php';
 
 use Alcedo\Rml\McpServer\McpServer;
 use Alcedo\Rml\McpServer\Transport\HttpTransport;
 use Nyholm\Psr7\Factory\Psr17Factory;
+use Psr\Log\LoggerInterface;
 
 require_once 'server.php';
 /** @var McpServer $rpcServer */
+/** @var LoggerInterface $logger */
 
 $psrFactory = new Psr17Factory();
 $input = $psrFactory->createStreamFromResource(fopen('php://input', 'r'));
@@ -22,7 +29,7 @@ foreach (getallheaders() as $name => $value) {
 $response  = $psrFactory->createResponse()->withHeader('Content-Type', 'application/json');
 
 $repository = new ServerRepository();
-$transport = new HttpTransport($request, $response);
+$transport = new HttpTransport($request, $response, $logger);
 $rpcResponse = $rpcServer->withTransport($transport)
     ->handle($repository->getDefault());
 
@@ -55,10 +62,19 @@ foreach ($response->getHeaders() as $name => $values) {
 }
 $body = $response->getBody();
 if (!$rpcResponse || !$rpcResponse->isNotification()) {
-    $lineLength = 256;
-    $body->seek(0);
-    while (!$body->eof()) {
-        echo $body->read($lineLength);
+    if ($body->isSeekable()) {
+        $body->rewind();
     }
-    echo PHP_EOL;
+    // The body of a "subscriptions/listen" response is an event stream, which stays open:
+    // send every piece at once, without collecting it in an output buffer first.
+    set_time_limit(0);
+    // Ending its buffer would otherwise leave a "Content-Encoding" header on plain text.
+    ini_set('zlib.output_compression', '0');
+    while (ob_get_level() > 0) {
+        ob_end_flush();
+    }
+    while (!$body->eof()) {
+        echo $body->read(8192);
+        flush();
+    }
 }

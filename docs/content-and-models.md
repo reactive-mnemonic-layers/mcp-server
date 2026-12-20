@@ -172,7 +172,7 @@ classDiagram
 | `Resource\ListResourceResult`, `ListResourceTemplatesResult`, `ReadResourceResult` | `resources/*` | `complete` |
 | `CompleteResult` | `completion/complete` | `complete` |
 | `SubscriptionsListenResult` | `subscriptions/listen` | `complete` |
-| `InputRequestsResult` | returned by your tool or resources container | `input_required` |
+| `InputRequestsResult` | returned by your tool, prompt or resources container | `input_required` |
 
 A tool or a resources container can return any `Result`, including your own subclass. It
 is sent exactly as built.
@@ -192,7 +192,7 @@ is sent exactly as built.
 | Prefix | Owner | Examples |
 |--------|-------|----------|
 | `io.modelcontextprotocol/` | The MCP specification | `protocolVersion`, `clientCapabilities`, `clientInfo`, `serverInfo`, `subscriptionId` |
-| `com.alcedo-rml/` | **This library** (`Model\ReservedMetaNamespace::PREFIX`) | `rateLimit`, `pendingNotifications` |
+| `com.alcedo-rml/` | **This library** (`Model\ReservedMetaNamespace::PREFIX`) | `rateLimit` |
 | anything else, e.g. `com.example/` | You | – |
 
 `_meta` in a result is put together in this order:

@@ -5,10 +5,12 @@ namespace Alcedo\Rml\McpServer\Tests\Procedures;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Exception\MissingPromptArgumentException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Tests\Fixtures\InputRequestingPromptFixture;
 use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Repository\PromptsContainer;
+use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Prompt\GetPromptResult;
 use Alcedo\Rml\McpServer\Result\Prompt\ListPromptsResult;
 use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
@@ -398,6 +400,80 @@ class PromptsProcedureTest extends TestCase
             'io.modelcontextprotocol/serverInfo' => ['name' => 'test-server', 'version' => '1.0.0'],
             'com.example/generatedAt' => '2026-09-15',
         ], $result->meta());
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetReturnsTheInputThePromptAsksForAndThenItsMessages(): void
+    {
+        $seen = [];
+        $prompt = new InputRequestingPromptFixture(
+            'summarize',
+            static function (array $arguments, Prompt $prompt) use (&$seen): ?InputRequestsResult {
+                $seen[] = [$arguments, $prompt->getRequestState(), $prompt->getInputResponses()];
+
+                return $prompt->getInputResponses() === []
+                    ? new InputRequestsResult(['a' => ['method' => 'roots/list']], 'round-1')
+                    : null;
+            },
+            messages: [new PromptMessage(Role::User, 'Summarize {topic}')]
+        );
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+        $meta = ['io.modelcontextprotocol/clientCapabilities' => ['roots' => []]];
+
+        $first = $procedure->get('summarize', ['topic' => 'cats'], _meta: $meta);
+        $second = $procedure->get('summarize', ['topic' => 'cats'], 'round-1', ['a' => ['roots' => []]], $meta);
+
+        self::assertSame([
+            'resultType' => 'input_required',
+            'inputRequests' => ['a' => ['method' => 'roots/list']],
+            'requestState' => 'round-1',
+        ], $first->jsonSerialize());
+        self::assertInstanceOf(GetPromptResult::class, $second);
+        self::assertStringContainsString('Summarize cats', json_encode($second));
+        self::assertSame([
+            [['topic' => 'cats'], '', []],
+            [['topic' => 'cats'], 'round-1', ['a' => ['roots' => []]]],
+        ], $seen);
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testAPromptCanAskForAMissingRequiredArgument(): void
+    {
+        $inputRequests = new InputRequestsResult([], 'ask-topic');
+        $prompt = new InputRequestingPromptFixture(
+            'summarize',
+            static fn (array $arguments): ?InputRequestsResult => $arguments === [] ? $inputRequests : null,
+            [new PromptArgument('topic', required: true)],
+            [new PromptMessage(Role::User, 'Summarize {topic}')]
+        );
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        self::assertSame($inputRequests, $procedure->get('summarize'));
+    }
+
+    #[AllowMockObjectsWithoutExpectations]
+    public function testGetSanitizesAnErrorOfThePromptsInputRequests(): void
+    {
+        $prompt = new InputRequestingPromptFixture(
+            'summarize',
+            static fn () => throw new ErrorException('db at 10.0.3.7 down', -32000, data: ['dsn' => '10.0.3.7'])
+        );
+        $this->promptsContainer->method('get')->willReturn($prompt);
+        $procedure = new PromptsProcedure($this->promptsContainer);
+        $procedure->setServer(new Server('test-server', '1.0.0'));
+
+        try {
+            $procedure->get('summarize');
+            self::fail('Expected an ErrorException to be thrown.');
+        } catch (ErrorException $exception) {
+            self::assertSame(-32000, $exception->getCode());
+            self::assertSame('Server error', $exception->getMessage());
+            self::assertSame(['prompt' => 'summarize'], $exception->toError()->data());
+        }
     }
 
     #[AllowMockObjectsWithoutExpectations]

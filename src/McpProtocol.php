@@ -6,6 +6,7 @@ use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\JsonRpc\ProceduresCollection;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
 use Alcedo\Rml\McpServer\Procedures\CompletionProcedure;
@@ -32,6 +33,11 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
     public const string MCP_VERSION = '2026-07-28';
 
     /**
+     * @var bool Whether the current transport can carry subscriptions.
+     */
+    private bool $streaming = true;
+
+    /**
      * Constructor method.
      *
      * @param ServerProcedure|null $serverProcedure The server discovery procedure group, if any.
@@ -56,13 +62,17 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
 
     /**
      * Loads the procedure maps of every configured procedure group for the
-     * given server. A no-op when already initialized for the same server.
+     * given server. A no-op when already initialized for the same server and the
+     * same kind of transport.
      *
      * @param Server $server The server the procedures are being registered for.
+     * @param bool $streaming Whether the transport can carry subscriptions. If not,
+     *                        "subscriptions/listen" does not exist and no change
+     *                        notifications are advertised.
      *
      * @return void
      */
-    public function init(Server $server): void
+    public function init(Server $server, bool $streaming = true): void
     {
         // Also for a server already initialized: a long-running worker may build an equal
         // Server object for every request, and each is checked for the versions it supports.
@@ -70,15 +80,47 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
 
         try {
             $this->assertServerIsSame($server);
+            if ($streaming === $this->streaming) {
+                return;
+            }
         } catch (\InvalidArgumentException) {
-            $this->setServer($server);
-            $this->loadProcedureMap($this->serverProcedure);
-            $this->loadProcedureMap($this->toolsProcedure);
-            $this->loadProcedureMap($this->promptsProcedure);
-            $this->loadProcedureMap($this->resourceProcedure);
-            $this->loadProcedureMap($this->subscriptionsProcedure);
-            $this->loadProcedureMap($this->completionProcedure);
+            // Another server: load everything for it.
         }
+
+        $this->setServer($server);
+        $this->streaming = $streaming;
+        $subscriptions = $streaming ? $this->subscriptionsProcedure : null;
+        $this->loadProcedureMap($this->serverProcedure);
+        $this->loadProcedureMap($this->toolsProcedure, $subscriptions);
+        $this->loadProcedureMap($this->promptsProcedure, $subscriptions);
+        $this->loadProcedureMap($this->resourceProcedure, $subscriptions);
+        $this->loadProcedureMap($subscriptions);
+        $this->loadProcedureMap($this->completionProcedure);
+    }
+
+    /**
+     * Sets what checks "tools/call" requests against the tool's input schema.
+     *
+     * @param ToolCallValidator|null $validator The current transport if it needs to, or null.
+     *
+     * @return void
+     */
+    public function setToolCallValidator(?ToolCallValidator $validator): void
+    {
+        $this->toolsProcedure?->setToolCallValidator($validator);
+    }
+
+    /**
+     * Tells whether a method exists. "subscriptions/listen" does not for a transport that
+     * cannot carry subscriptions, even if it was registered for another one before.
+     *
+     * @param string $id The JSON-RPC method.
+     *
+     * @return bool
+     */
+    public function has(string $id): bool
+    {
+        return parent::has($id) && ($this->streaming || $id !== 'subscriptions/listen');
     }
 
     /**
@@ -88,12 +130,14 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
      * resources) can still be built.
      *
      * @param McpProcedure|null $procedure The procedure group to load, or null to skip.
+     * @param SubscriptionsProcedure|null $subscriptions Adds the capability flags of the
+     *                                                   changes clients can subscribe to.
      *
      * @return void
      *
      * @throws \RuntimeException If no server has been set yet.
      */
-    private function loadProcedureMap(?McpProcedure $procedure): void
+    private function loadProcedureMap(?McpProcedure $procedure, ?SubscriptionsProcedure $subscriptions = null): void
     {
         if ($procedure === null) {
             return;
@@ -108,7 +152,9 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
         }
 
         if ($procedure instanceof McpPrimitive) {
-            $this->server->addCapability($procedure->name(), (object) $procedure->capabilities());
+            $this->server->addCapability($procedure->name(), (object) (
+                $procedure->capabilities() + ($subscriptions?->capabilitiesOf($procedure->name()) ?? [])
+            ));
         }
 
         foreach ($procedure->getProceduresMap($this->getServer()) as $name => $procedure) {

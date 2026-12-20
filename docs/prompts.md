@@ -208,6 +208,10 @@ A prompt also implements `MultiRoundTripRequest` and `RequireMeta`. Before
 `buildPromptMessages()` runs, it receives the request's `requestState`, `inputResponses`
 and `_meta` (`getRequestState()`, `getInputResponses()`, `getRequestMeta()`).
 
+To ask the client for input before the messages are built, also implement
+`Contract\ProvideInputRequests`. See
+[A prompt that asks for input](multi-round-trip.md#example-a-prompt-that-asks-for-input).
+
 ## `_meta` on prompts
 
 Pass `meta:` to the constructor to attach `_meta` to the prompt. It appears in
