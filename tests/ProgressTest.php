@@ -295,9 +295,10 @@ class ProgressTest extends TestCase
     /**
      * As in a server that sends several responses at the same time.
      */
-    #[TestWith([false])]
-    #[TestWith([true])]
-    public function testCallsOfASharedToolDoNotMix(bool $asPair): void
+    #[TestWith(['object'])]
+    #[TestWith(['pair'])]
+    #[TestWith(['closure'])]
+    public function testCallsOfASharedToolDoNotMix(string $shape): void
     {
         $tool = new class () implements RequireMeta, RequireProgress {
             use ProgressAwareTrait;
@@ -312,7 +313,11 @@ class ProgressTest extends TestCase
                 return $this->getRequestMeta()['com.example/client'];
             }
         };
-        $server = $this->server($asPair ? [$tool, '__invoke'] : $tool);
+        $server = $this->server(match ($shape) {
+            'object' => $tool,
+            'pair' => [$tool, '__invoke'],
+            'closure' => $tool->__invoke(...),
+        });
         $bodies = [];
         foreach (['alice', 'bob'] as $client) {
             $bodies[$client] = $this->handleHttp(
@@ -334,6 +339,63 @@ class ProgressTest extends TestCase
             self::assertSame([$client, $client], array_column(array_column($messages, 'params'), 'message'));
             self::assertSame($client, $messages[2]['result']['content'][0]['text']);
         }
+    }
+
+    /**
+     * The object has no __invoke(): if the method got lost, its properties would be the result.
+     */
+    #[DataProvider('methodTools')]
+    public function testAMethodOfAToolReportsProgress(mixed $tool): void
+    {
+        $events = $this->events((string) $this->handleHttp($this->server($tool))[1]->getBody());
+        self::assertCount(2, $events);
+        self::assertSame(1, $events[0]['params']['progress']);
+        self::assertSame('ran', $events[1]['result']['content'][0]['text']);
+
+        $withoutToken = (string) $this->handleHttp($this->server($tool), [])[1]->getBody();
+        self::assertSame('ran', json_decode($withoutToken, true)['result']['content'][0]['text']);
+    }
+
+    /**
+     * @return array<string, array{mixed}>
+     */
+    public static function methodTools(): array
+    {
+        $tool = new class () implements RequireProgress {
+            use ProgressAwareTrait;
+
+            public string $dsn = 'secret';
+
+            public function run(): string
+            {
+                $this->reportProgress(1);
+
+                return 'ran';
+            }
+
+            private function hidden(): string
+            {
+                return $this->run();
+            }
+
+            public function hiddenTool(): \Closure
+            {
+                return $this->hidden(...);
+            }
+
+            public function __call(string $name, array $arguments): string
+            {
+                return $this->run();
+            }
+        };
+
+        return [
+            'pair' => [[$tool, 'run']],
+            'first-class callable' => [$tool->run(...)],
+            'Closure::fromCallable()' => [\Closure::fromCallable([$tool, 'run'])],
+            'private method' => [$tool->hiddenTool()],
+            '__call()' => [$tool->magic(...)],
+        ];
     }
 
     public function testAToolThatCannotBeClonedRunsWithoutProgress(): void
@@ -521,11 +583,11 @@ class ProgressTest extends TestCase
             }
         };
 
-        $this->server(function (Progress $progress): string {
+        $this->server(new ProgressTool(function (Progress $progress): string {
             $progress->report(1);
 
             return 'done';
-        })->withTransport($transport)->handle(new Server('test', '1.0.0'));
+        }))->withTransport($transport)->handle(new Server('test', '1.0.0'));
 
         self::assertCount(1, $transport->written);
         self::assertTrue($transport->written[0]->isSuccess());
@@ -570,7 +632,7 @@ class ProgressTest extends TestCase
         ], json_encode($this->message($meta, $arguments, 1), JSON_PRESERVE_ZERO_FRACTION)), new HttpResponse(
             headers: ['Content-Type' => 'application/json']
         ));
-        $server = ($tool instanceof McpServer ? $tool : $this->server($tool))->withTransport($transport);
+        $server = ($tool instanceof McpServer ? $tool : $this->server($this->progressTool($tool)))->withTransport($transport);
         if ($devMode) {
             $server->inDevMode();
         }
@@ -587,7 +649,7 @@ class ProgressTest extends TestCase
         fwrite($input, json_encode($this->message(['progressToken' => 'abc'], [], $id)) . "\n");
         rewind($input);
 
-        return $this->server($tool)->withTransport(new StdioTransport($input, $output))
+        return $this->server($this->progressTool($tool))->withTransport(new StdioTransport($input, $output))
             ->handle(new Server('test', '1.0.0'));
     }
 
@@ -605,12 +667,17 @@ class ProgressTest extends TestCase
         return $id === null ? $message : $message + ['id' => $id];
     }
 
+    private function progressTool(\Closure|ProgressTool $tool): ProgressTool
+    {
+        return $tool instanceof \Closure ? new ProgressTool($tool) : $tool;
+    }
+
     private function server(mixed $tool): McpServer
     {
         $tools = $this->createStub(ToolsContainer::class);
         $tools->method('has')->willReturn(true);
         $tools->method('list')->willReturn([]);
-        $tools->method('get')->willReturn($tool instanceof \Closure ? new ProgressTool($tool) : $tool);
+        $tools->method('get')->willReturn($tool);
         $procedure = new ToolsProcedure($tools, logger: $this->logger);
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willReturn(true);

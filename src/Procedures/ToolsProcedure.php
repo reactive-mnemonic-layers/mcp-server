@@ -392,8 +392,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * So every run gets its own copy, also without progress, so that a tool does not behave
      * differently then. It is only made here, because rate-limit hooks may count in the tool.
      *
-     * @param mixed $tool The tool resolved from the container: a {@see RequireProgress} object, or
-     *                    a pair of one and a method.
+     * @param mixed $tool The tool resolved from the container: a {@see RequireProgress} object, a
+     *                    pair of one and a method, or a closure made from a method of one.
      * @param \Closure(mixed): Result $run Runs it, see {@see self::runTool()}.
      * @param string $name The tool name.
      * @param array $arguments The arguments of the call.
@@ -418,7 +418,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         $isCloneable = new \ReflectionClass($theTool)->isCloneable();
         if ($isCloneable) {
             $theTool = clone $theTool;
-            $tool = is_array($tool) ? [$theTool, $tool[1]] : $theTool;
+            // Every shape that resolvePrimitiveObject() takes an object from.
+            $tool = match (true) {
+                $tool instanceof \Closure => $tool->bindTo($theTool),
+                is_array($tool) => [$theTool, $tool[1]],
+                default => $theTool,
+            };
         }
 
         $token = Progress::tokenFrom($_meta);
