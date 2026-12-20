@@ -1,10 +1,11 @@
 # Changelog
 
-Notable changes to `alcedo-rml/mcp-server`. Nothing has been released yet: the entries
-below describe changes on the `develop` branch, for projects that already use it, and
-will become part of the notes of the first tagged release.
+Notable changes to `alcedo-rml/mcp-server`. Versions follow
+[Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 1.0.0 - 2026-12-20
+
+The first stable release.
 
 ### Upgrade steps
 
@@ -55,6 +56,66 @@ will become part of the notes of the first tagged release.
   - The `notifications` parameter of the request is required.
   - `SubscriptionsListenResult` has no `$pendingNotifications`, and the
     `com.alcedo-rml/pendingNotifications` entry in `_meta` is gone.
+
+### Added
+
+- Every pull request is tested on GitHub Actions: on PHP 8.4 and 8.5, with the lowest and the
+  newest dependencies, and with the MCP conformance suite. See
+  [Development](docs/development.md#continuous-integration)
+  ([#68](https://github.com/reactive-mnemonic-layers/mcp-server/issues/68)).
+- A prompt can ask the client for input: implement `Contract\ProvideInputRequests`. The input
+  requests are checked against the client's capabilities, as for tools and resources. Other
+  prompts are not affected
+  ([#67](https://github.com/reactive-mnemonic-layers/mcp-server/issues/67)).
+- A `LICENSE` file with the text of the MIT license that `composer.json` declares
+  ([#66](https://github.com/reactive-mnemonic-layers/mcp-server/issues/66)).
+- `Model\ClientCapabilities`: what the client declared in the `_meta` of a request
+  ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)).
+- JSON Schema 2020-12 and draft-07 for the input and output of tools, and
+  `InvalidSchemaException` for schemas that cannot be used
+  ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)).
+- `x-mcp-header` in a tool's input schema: over HTTP, the `Mcp-Param-*` headers are checked
+  against the arguments before the tool runs. A mismatch gives `400` and `-32020`
+  ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
+- Subscriptions are delivered live over stdio and Streamable HTTP. A custom transport can
+  support them by implementing the new `Contract\StreamingTransport`; `Contract\Transport` is
+  unchanged ([#45](https://github.com/reactive-mnemonic-layers/mcp-server/issues/45)).
+
+### Fixed
+
+- The examples run on PHP 8.4, and the HTTP example runs at all. Their logger used syntax of PHP
+  8.5, and a constant that does not exist under a web server. The HTTP example no longer offers
+  subscriptions, because one would block all other requests
+  ([#65](https://github.com/reactive-mnemonic-layers/mcp-server/issues/65)).
+- `composer.json` requires `alcedo-rml/json-rpc-server` `^2.4`. Versions before 2.4.0 were allowed,
+  but the library does not work with them. `psr/container` and `psr/http-message`, which the
+  library uses directly, are now listed too
+  ([#64](https://github.com/reactive-mnemonic-layers/mcp-server/issues/64)).
+- `tools/call` and `resources/read` check input requests against the client's capabilities,
+  including the elicitation mode. A missing one gives `-32021` with `requiredCapabilities`, and
+  status `400` over HTTP. Input requests given as a list, and the `properties` of a form without
+  fields, are sent as JSON objects
+  ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)).
+- Schema validation accepts `1.0` as an `integer`, and counts characters instead of bytes for
+  `minLength` and `maxLength`
+  ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)).
+- An `Mcp-Name` header encoded as `=?base64?…?=` is decoded before it is compared. Tools, prompts
+  and resources whose name is not plain ASCII could not be used over HTTP
+  ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
+
+### Security
+
+- The default check of the `Origin` header stops DNS rebinding. Before, a malicious website could
+  call the tools of a server on the visitor's own machine
+  ([#63](https://github.com/reactive-mnemonic-layers/mcp-server/issues/63)).
+
+## 0.9.0 - 2026-12-19
+
+The first tagged version, a pre-release. The entries describe changes for projects that used the
+`develop` branch before it.
+
+### Upgrade steps
+
 - **Error codes changed to those MCP `2026-07-28` allows**
   ([#43](https://github.com/reactive-mnemonic-layers/mcp-server/issues/43)):
   - A missing resource gives `-32602` instead of `-32002`. `McpErrorCodes::RESOURCE_NOT_FOUND`
@@ -87,7 +148,6 @@ will become part of the notes of the first tagged release.
   // after
   new ReadResourceResult('complete', $contents, meta: $meta, additionalProperties: $additionalProperties);
   ```
-
 - **Invalid caching hints throw a `ValidationException`.** `ttlMs` must be zero or
   positive, and `cacheScope` must be `"public"` or `"private"`. This applies to
   `Model\Server` and to every cacheable result. Such values were sent to the client before
@@ -105,27 +165,6 @@ will become part of the notes of the first tagged release.
 
 ### Added
 
-- Every pull request is tested on GitHub Actions: on PHP 8.4 and 8.5, with the lowest and the
-  newest dependencies, and with the MCP conformance suite. See
-  [Development](docs/development.md#continuous-integration)
-  ([#68](https://github.com/reactive-mnemonic-layers/mcp-server/issues/68)).
-- A prompt can ask the client for input: implement `Contract\ProvideInputRequests`. The input
-  requests are checked against the client's capabilities, as for tools and resources. Other
-  prompts are not affected
-  ([#67](https://github.com/reactive-mnemonic-layers/mcp-server/issues/67)).
-- A `LICENSE` file with the text of the MIT license that `composer.json` declares
-  ([#66](https://github.com/reactive-mnemonic-layers/mcp-server/issues/66)).
-- `Model\ClientCapabilities`: what the client declared in the `_meta` of a request
-  ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)).
-- JSON Schema 2020-12 and draft-07 for the input and output of tools, and
-  `InvalidSchemaException` for schemas that cannot be used
-  ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)).
-- `x-mcp-header` in a tool's input schema: over HTTP, the `Mcp-Param-*` headers are checked
-  against the arguments before the tool runs. A mismatch gives `400` and `-32020`
-  ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
-- Subscriptions are delivered live over stdio and Streamable HTTP. A custom transport can
-  support them by implementing the new `Contract\StreamingTransport`; `Contract\Transport` is
-  unchanged ([#45](https://github.com/reactive-mnemonic-layers/mcp-server/issues/45)).
 - `Exception\InvalidRequestException`, thrown by the transports for a message that is not a
   valid JSON-RPC request. `InputReadFailedException` is now only for unreadable input
   ([#41](https://github.com/reactive-mnemonic-layers/mcp-server/issues/41)).
@@ -137,25 +176,6 @@ will become part of the notes of the first tagged release.
 
 ### Fixed
 
-- The examples run on PHP 8.4, and the HTTP example runs at all. Their logger used syntax of PHP
-  8.5, and a constant that does not exist under a web server. The HTTP example no longer offers
-  subscriptions, because one would block all other requests
-  ([#65](https://github.com/reactive-mnemonic-layers/mcp-server/issues/65)).
-- `composer.json` requires `alcedo-rml/json-rpc-server` `^2.4`. Versions before 2.4.0 were allowed,
-  but the library does not work with them. `psr/container` and `psr/http-message`, which the
-  library uses directly, are now listed too
-  ([#64](https://github.com/reactive-mnemonic-layers/mcp-server/issues/64)).
-- `tools/call` and `resources/read` check input requests against the client's capabilities,
-  including the elicitation mode. A missing one gives `-32021` with `requiredCapabilities`, and
-  status `400` over HTTP. Input requests given as a list, and the `properties` of a form without
-  fields, are sent as JSON objects
-  ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)).
-- Schema validation accepts `1.0` as an `integer`, and counts characters instead of bytes for
-  `minLength` and `maxLength`
-  ([#48](https://github.com/reactive-mnemonic-layers/mcp-server/issues/48)).
-- An `Mcp-Name` header encoded as `=?base64?…?=` is decoded before it is compared. Tools, prompts
-  and resources whose name is not plain ASCII could not be used over HTTP
-  ([#46](https://github.com/reactive-mnemonic-layers/mcp-server/issues/46)).
 - `server/discover` sends `"capabilities": {}` instead of `[]` for a server without tools,
   prompts, resources or completions. Clients that validate responses rejected it before
   ([#50](https://github.com/reactive-mnemonic-layers/mcp-server/issues/50)).
@@ -194,9 +214,6 @@ will become part of the notes of the first tagged release.
 
 ### Security
 
-- The default check of the `Origin` header stops DNS rebinding. Before, a malicious website could
-  call the tools of a server on the visitor's own machine
-  ([#63](https://github.com/reactive-mnemonic-layers/mcp-server/issues/63)).
 - The message and data of an `ErrorException` thrown by a container's `list()` or
   `listTemplates()` no longer reach the client, and the exception is logged. A
   `ValidationException` there gives `-32602` instead of `-32603`
