@@ -222,17 +222,24 @@ What to know when you write a schema:
   a `propertyNames` with one to an object with `patternProperties`. They are checked first, but only
   if they are in the same schema object, not behind a `$ref` or in another part of an `allOf`.
 
-  All matches together may
-  take about 3 seconds, which is checked after each match. For a single one, the library lowers
-  PHP's `pcre.backtrack_limit` to 10,000 during the validation, unless yours is lower. This stops
-  most slow matches, but not every one: with `[a-z]{3,}\d`, a text of 1 MB made for it can still
+  All matches together may take about 3 seconds, which is checked after each match. For a single
+  one, the library lowers PHP's `pcre.backtrack_limit` to 10,000 during the validation, unless yours
+  is lower. This stops most slow matches, but not every one: with `[a-z]{3,}\d`, a text of 1 MB made for it can still
   block the process for half a minute. Keep `pcre.jit` on, which is the default, because many
   patterns are slower without it.
 
-  The lower limit also rejects **long valid texts if the pattern repeats a group**, because every
-  repetition counts: `^(?:[A-Za-z0-9+/]{4})*$` fails from about 40,000 characters. Repeat a single
-  character class instead, such as `^[A-Za-z0-9+/]*$`, which works for texts of any length, or
-  check such a value in the tool.
+  The lower limit also rejects **some long valid texts**, from about 10,000 repetitions or steps
+  back. Typical patterns are:
+
+  - A repeated group: `^(?:[A-Za-z0-9+/]{4})*$` fails from about 40,000 characters. Repeat a single
+    character class instead, such as `^[A-Za-z0-9+/]*$`.
+  - A lazy quantifier: `^.*?foo$` fails from about 10,000 characters. Use `foo$`.
+  - A `.*` in the middle: `foo.*bar` fails if more than about 10,000 characters follow the `bar`.
+
+  Without `pcre.jit`, more patterns are affected, such as the lookahead `^(?!.*foo)`. Test your patterns with the longest text you allow, or check it in the tool.
+
+  The library cannot lower the limit if `ini_set()` is disabled, or if PHP-FPM sets the value with
+  `php_admin_value`. Set `pcre.backtrack_limit` to 10,000 in the configuration of PHP then.
 - **`{}` and `[]` are the same empty array in PHP**, and `{"0": "a"}` is the same as `["a"]`. The
   schema decides which one it is, so always give a `type`. If both are allowed, or neither is named,
   the value is accepted if one of them matches. The tool gets the same PHP array in every case.
