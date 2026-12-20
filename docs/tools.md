@@ -214,7 +214,9 @@ What to know when you write a schema:
 - **`$dynamicRef`** and `$recursiveRef` are not supported and give an error.
 - **`format`** and `contentEncoding`, `contentMediaType` and `contentSchema` only describe the value.
   They are not checked. Use `pattern`, or check the value in the tool.
-- **`pattern`** is a PHP (PCRE) expression. Write `\p{L}`, not `\p{Letter}`.
+- **`pattern`** is a PHP (PCRE) expression. Write `\p{L}`, not `\p{Letter}`. If PHP gives up on a
+  long text, because the pattern needs too much backtracking, the value is rejected. Avoid patterns
+  such as `(a|b)*`, write `[ab]*`.
 - **`{}` and `[]` are the same empty array in PHP**, and `{"0": "a"}` is the same as `["a"]`. The
   schema decides which one it is, so always give a `type`. If both are allowed, or neither is named,
   the value is accepted if one of them matches. The tool gets the same PHP array in every case.
@@ -241,7 +243,7 @@ client repeats the argument in a header. Mark it with `x-mcp-header` in the inpu
 Over HTTP, the client then sends `Mcp-Param-Region: us-west1` with
 `"arguments": {"region": "us-west1", …}`. The library checks every such header **before** the
 tool runs, so a gateway and the tool always act on the same value. A header that is missing,
-malformed or different gives `400` and `-32020`, as does one for an argument that is absent or
+malformed, different or sent twice gives `400` and `-32020`, as does one for an argument that is absent or
 `null`. Integers are compared as numbers, so `42.0` equals `42`. stdio has no headers, and the
 annotation has no effect there.
 

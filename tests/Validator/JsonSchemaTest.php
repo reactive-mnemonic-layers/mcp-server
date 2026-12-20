@@ -466,6 +466,44 @@ class JsonSchemaTest extends TestCase
         }
     }
 
+    /**
+     * @return array<string, array{array, mixed}> Schemas with a pattern that PHP cannot finish
+     *                                            matching against the value.
+     */
+    public static function unfinishedPatterns(): array
+    {
+        $pattern = '^(?:\w|\s)*DROP';
+        $text = str_repeat('a ', 100_000) . 'DROP';
+
+        return [
+            'pattern' => [['type' => 'string', 'pattern' => $pattern], $text],
+            'not a pattern' => [['type' => 'string', 'not' => ['pattern' => $pattern]], $text],
+            'pattern of a property name' => [
+                ['type' => 'object', 'patternProperties' => [$pattern => false]],
+                [$text => 1],
+            ],
+            'pattern of an evaluated property name' => [
+                ['type' => 'object', 'not' => [
+                    'anyOf' => [['patternProperties' => [$pattern => true]]],
+                    'unevaluatedProperties' => false,
+                ]],
+                [$text => 1],
+            ],
+        ];
+    }
+
+    /**
+     * PHP reports this like a text that does not match, which would let a client get past "not".
+     */
+    #[DataProvider('unfinishedPatterns')]
+    public function testAPatternThatCannotBeFinishedIsNotTakenForAMismatch(array $schema, mixed $value): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage('The value takes too much work to validate');
+
+        $this->validate($schema, $value);
+    }
+
     public function testUniqueItemsOfALongListAreCheckedInLinearTime(): void
     {
         $start = hrtime(true);

@@ -176,6 +176,9 @@ class HttpTransportTest extends TestCase
         $this->request->method('getHeaderLine')->willReturnMap(
             array_map(static fn (string $name, string $value): array => [$name, $value], array_keys($headers), $headers)
         );
+        $this->request->method('getHeader')->willReturnCallback(
+            static fn (string $name): array => ($headers[$name] ?? '') === '' ? [] : [$headers[$name]]
+        );
     }
 
     #[AllowMockObjectsWithoutExpectations]

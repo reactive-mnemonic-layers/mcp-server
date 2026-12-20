@@ -123,7 +123,7 @@ After the body has been read, the MCP headers are checked against it:
 `Mcp-Name` and `Mcp-Param-*` can only hold printable ASCII. The client must send any other
 text, and text that starts or ends with a space, as `=?base64?{Base64 of the UTF-8 text}?=`.
 The transport decodes it before it compares. A value that is not encoded although it must be,
-or not encoded correctly, gives `-32020`:
+or not encoded correctly, gives `-32020`, as does a header that is sent twice:
 
 ```http
 Mcp-Name: =?base64?0YLRitGA0YHQuA==?=

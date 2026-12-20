@@ -63,7 +63,7 @@ class HeaderMismatchException extends ProcedureException
 
     /**
      * Creates the exception for a header value with characters that must be encoded, or
-     * that is not encoded correctly. The value is left out: it may not be valid UTF-8,
+     * that is not encoded correctly or sent more than once. The value is left out: it may not be valid UTF-8,
      * which a JSON response cannot hold.
      *
      * @param string $header The name of the malformed header.
