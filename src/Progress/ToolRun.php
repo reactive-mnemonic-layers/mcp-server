@@ -7,6 +7,7 @@ use Alcedo\Rml\McpServer\Model\Notification;
 use Alcedo\Rml\McpServer\Result\Result;
 use Closure;
 use Fiber;
+use FiberError;
 use LogicException;
 use Throwable;
 
@@ -173,7 +174,12 @@ final class ToolRun
         // A tool may run parts of itself in other fibers. Pausing one of those would hand
         // control to the tool, so their reports wait until the tool reports itself or ends.
         if (Fiber::getCurrent() === $this->fiber) {
-            Fiber::suspend($this);
+            try {
+                Fiber::suspend($this);
+            } catch (FiberError) {
+                // PHP is destroying the fiber, and this is a "finally" block of the tool, whose
+                // rest must still run.
+            }
         }
     }
 

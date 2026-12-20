@@ -148,13 +148,23 @@ class McpServer
                 && $rpcRequest instanceof Request
                 && !$rpcRequest->isNotification() ? $this->transport : null
         );
-        $rpcResponse = $this->withAllowedErrorCodes($this->rpcServer->execute($rpcRequest));
+        try {
+            $rpcResponse = $this->withAllowedErrorCodes($this->rpcServer->execute($rpcRequest));
+        } finally {
+            // A tool that is still running must not keep the transport, see respondTo().
+            $this->mcpProtocol->setProgressTransport(null);
+            $this->mcpProtocol->setToolCallValidator(null);
+        }
         $result = $rpcResponse instanceof Response ? $rpcResponse->result() : null;
         if ($result instanceof Subscription) {
             return $this->openSubscription($result, $rpcResponse, $rpcRequest);
         }
         if ($result instanceof ToolRun && $this->transport instanceof ProgressTransport) {
-            $result->respondWith(fn (\Closure $outcome): Response => $this->respondTo($rpcRequest, $outcome));
+            $responder = clone $this;
+            $responder->transport = null;
+            $result->respondWith(
+                static fn (\Closure $outcome): Response => $responder->respondTo($rpcRequest, $outcome)
+            );
             $this->transport->sendProgress($result);
 
             return $result->response() ?? $rpcResponse;
@@ -316,6 +326,9 @@ class McpServer
     /**
      * Makes the response of a tool that has reported progress, the same way as the JSON-RPC
      * server and {@see self::handle()} do for any other.
+     *
+     * Called on a copy without the transport. The transport keeps the response body, which keeps
+     * the tool: if the tool kept the transport too, dropping the response would not stop it.
      *
      * @param Request $request The "tools/call" request.
      * @param \Closure(): Result $outcome Returns the result, or throws.

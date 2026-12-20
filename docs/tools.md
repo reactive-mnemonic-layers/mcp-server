@@ -413,7 +413,9 @@ The total and the message are optional. A report is only sent if the client aske
   the stream. A call that ends without a report is answered as usual.
 - **If the client closes the HTTP stream, the tool stops** at one of its next reports, as MCP
   requires. `finally` blocks run, `catch` blocks do not. Release locks and roll back transactions
-  in `finally`. Over stdio, a running call cannot be cancelled.
+  in `finally`. Over stdio, a running call cannot be cancelled. Code that emits the body itself and
+  gives up early should call `$body->close()`. Otherwise the tool only stops once nothing holds the
+  response and the transport any more.
 - **The tool is paused during a report.** It runs in a PHP `Fiber`, so it must not suspend that
   fiber itself. Code that waits through an event loop, such as Revolt or Amp, does, and gets a
   `LogicException`. Do not report while an output buffer of the tool (`ob_start()`) is open: over

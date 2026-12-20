@@ -313,6 +313,33 @@ class ProgressTest extends TestCase
         self::assertSame('', $body->read(8192));
     }
 
+    /**
+     * @return array<string, array{string, string}> A script, and its output.
+     */
+    public static function abandonedRuns(): array
+    {
+        return [
+            'the response is dropped' => ['dropped-response.php', 'paused, cleaned up, end'],
+            'the process ends' => ['abandoned-tool-run.php', 'end, cleaned up'],
+        ];
+    }
+
+    #[DataProvider('abandonedRuns')]
+    public function testAnAbandonedToolCleansUp(string $script, string $expected): void
+    {
+        $process = proc_open(
+            [PHP_BINARY, __DIR__ . '/Fixtures/' . $script],
+            [1 => ['pipe', 'w']],
+            $pipes,
+            env_vars: ['XDEBUG_MODE' => 'off'] + getenv()
+        );
+        $output = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+
+        self::assertSame($expected, $output);
+        self::assertSame(0, proc_close($process));
+    }
+
     public function testAFailureWhileTheToolIsStoppedIsIgnored(): void
     {
         $body = $this->http(function (Progress $progress): string {

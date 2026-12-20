@@ -118,6 +118,15 @@ final class EventStream implements StreamInterface
     }
 
     /**
+     * Whoever emits the response may give up without closing the stream. A paused tool would then
+     * hold its locks and transactions for as long as the process runs.
+     */
+    public function __destruct()
+    {
+        $this->close();
+    }
+
+    /**
      * Cancels the subscription or stops the tool, and drops what was not read yet.
      *
      * @return void

@@ -428,6 +428,9 @@ class HttpTransport extends BaseTransport implements StreamingTransport, Progres
         // source releasing what it holds. The stream notices and ends instead.
         ignore_user_abort(true);
 
+        // A copy, because this transport keeps the stream: with a reference back, it would not be
+        // destroyed, and the source not stopped, when the response is dropped.
+        $encoder = clone $this;
         $this->output = $this->output
             ->withStatus(200)
             ->withoutHeader('Content-Length')
@@ -437,9 +440,9 @@ class HttpTransport extends BaseTransport implements StreamingTransport, Progres
             ->withHeader('X-Accel-Buffering', 'no')
             ->withBody(new EventStream(
                 $source,
-                fn (Notification|Response $message): ?string => $message instanceof Response
-                    ? $this->encodeResponse($message)
-                    : $this->encodeNotification($message),
+                static fn (Notification|Response $message): ?string => $message instanceof Response
+                    ? $encoder->encodeResponse($message)
+                    : $encoder->encodeNotification($message),
                 $this->keepAliveMs
             ));
     }
