@@ -423,8 +423,9 @@ The total and the message are optional. A report is only sent if the client aske
   HTTP, it would swallow the event.
 
 Every call runs on its own **copy** of the tool object (`clone`), because another call can start
-while one is paused. What the tool changes in its own properties while it runs is therefore gone
-afterwards. Objects it refers to are shared as usual. So the tool must be safe to clone:
+while one is paused. What the tool changes in its own properties while it runs, such as a counter
+for its [own rate limit](rate-limiting.md#3-the-tool-decides-itself-selfratelimited), is therefore
+gone afterwards. Objects it refers to are shared as usual. So the tool must be safe to clone:
 
 - **References to itself** still point to the original, for example a closure such as
   `$this->import(...)` that the constructor stored in a property, or a helper that was given

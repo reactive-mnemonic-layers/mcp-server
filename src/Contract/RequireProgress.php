@@ -16,6 +16,9 @@ use Alcedo\Rml\McpServer\Progress\Progress;
  * again in `__clone()`, or they use the original, with the state of any other call. A destructor
  * runs for every copy, and must not release what the copies share. A tool that cannot be cloned
  * runs without progress.
+ *
+ * What a run changes in the tool's own properties is lost, such as a counter of a
+ * {@see SelfRateLimited} tool. Keep it in an object that the tool refers to.
  */
 interface RequireProgress
 {

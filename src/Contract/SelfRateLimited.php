@@ -26,6 +26,10 @@ use Alcedo\Rml\McpServer\RateLimit\RateLimitStatus;
  * counter after success, rather than before attempting the work) must do
  * that bookkeeping itself, from within its own invocation logic, entirely
  * on its own — not by relying on the framework to call back into it.
+ *
+ * A tool that is also a {@see RequireProgress} must then count in an object or store that it
+ * refers to, not in a property of its own: every run gets a copy of the tool, so a counter raised
+ * while it runs would be lost, and the limit never reached.
  */
 interface SelfRateLimited
 {
