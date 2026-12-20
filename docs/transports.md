@@ -262,7 +262,9 @@ the input responses of the second client.
 
 - PHP-FPM, `php -S` and stdio are not affected: each process handles one request at a time.
 - Several **response bodies** may be open at the same time. You can call `handle()` while an event
-  stream of an earlier request is still being read.
+  stream of an earlier request is still being read. A tool that
+  [reports progress](tools.md#reporting-progress) is then paused while the next call runs, so it
+  must not hold anything open that the calls share, see there.
 - To overlap `handle()` calls anyway, give every request its own objects: the `McpServer`, the
   `McpProtocol`, the procedures, and the tools, prompts and resources container.
 

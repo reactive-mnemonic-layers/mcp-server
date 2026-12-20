@@ -417,6 +417,12 @@ The total and the message are optional. A report is only sent if the client aske
   in `finally`. Over stdio, a running call cannot be cancelled. Code that emits the body itself and
   gives up early should call `$body->close()`. Otherwise the tool only stops once nothing holds the
   response and the transport any more.
+- **Other calls may run while the tool is paused**, if your server keeps several response bodies
+  open in one process. They use the same process-wide state and the same shared connections. So do
+  not report while you have changed such state, for example with `set_error_handler()` or
+  `chdir()`, and do not report inside a transaction on a shared connection: the other calls would
+  write into that transaction, and lose their data if it is rolled back. Report before and after
+  it, or give the tool a connection of its own. With PHP-FPM and stdio, this cannot happen.
 - **The tool is paused during a report.** It runs in a PHP `Fiber`, so it must not suspend that
   fiber itself. Code that waits through an event loop, such as Revolt or Amp, does, and gets a
   `LogicException`. Do not report while an output buffer of the tool (`ob_start()`) is open: over

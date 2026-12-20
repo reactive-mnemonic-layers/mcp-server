@@ -440,6 +440,41 @@ class ProgressTest extends TestCase
         self::assertSame('imported', $events[1]['result']['content'][0]['text']);
     }
 
+    #[TestWith([[]])]
+    #[TestWith([['progressToken' => 'abc']])]
+    public function testAToolGetsItsStateOnce(array $meta): void
+    {
+        $tool = new class () implements MultiRoundTripRequest, RequireMeta, RequireProgress {
+            use ProgressAwareTrait;
+
+            public array $set = [];
+
+            public function setMeta(array $meta): void
+            {
+                $this->set[] = 'meta';
+            }
+
+            public function setInputResponses(array $inputResponses): void
+            {
+                $this->set[] = 'responses';
+            }
+
+            public function setRequestState(string $requestState): void
+            {
+                $this->set[] = 'state';
+            }
+
+            public function __invoke(): string
+            {
+                return implode(' ', $this->set);
+            }
+        };
+
+        $body = (string) $this->handleHttp($this->server($tool), $meta)[1]->getBody();
+
+        self::assertSame('responses state meta', json_decode($body, true)['result']['content'][0]['text']);
+    }
+
     /**
      * The container waits in list(), after the tool object has got the state of the call.
      */

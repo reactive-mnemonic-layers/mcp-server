@@ -80,6 +80,16 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     private ?ProgressTransport $progressTransport = null;
 
     /**
+     * @var int The number of the last call.
+     */
+    private int $calls = 0;
+
+    /**
+     * @var \WeakMap<RequireProgress, int>|null The call whose state each tool object has.
+     */
+    private ?\WeakMap $wiredFor = null;
+
+    /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
      */
     private readonly SchemaValidator $schemaValidator;
@@ -379,14 +389,20 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 $requestState,
                 $_meta
             );
-            $wire($this->resolvePrimitiveObject($tool));
+            $call = ++$this->calls;
+            $theTool = $this->resolvePrimitiveObject($tool);
+            if ($theTool instanceof RequireProgress) {
+                $this->wiredFor ??= new \WeakMap();
+                $this->wiredFor[$theTool] = $call;
+            }
+            $wire($theTool);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $this->validateToolCall($validator, $tool, $name, $arguments);
             $toolInfo = $this->preToolExecution($tool, $name, $arguments);
             $run = fn (mixed $tool): Result => $this->runTool($tool, $name, $arguments, $toolInfo, $_meta, $meta);
 
-            return $this->resolvePrimitiveObject($tool) instanceof RequireProgress
-                ? $this->runWithProgress($progressTransport, $tool, $wire, $run, $name, $arguments, $_meta, $meta)
+            return $theTool instanceof RequireProgress
+                ? $this->runWithProgress($progressTransport, $tool, $call, $wire, $run, $name, $arguments, $_meta, $meta)
                 : $run($tool);
         } catch (\Throwable $exception) {
             return $this->failedCall($exception, $name, $arguments, $meta, $resolved, $toolExists);
@@ -405,6 +421,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param ProgressTransport|null $transport The transport of this call, if it can send progress.
      * @param mixed $tool The tool resolved from the container: a {@see RequireProgress} object, a
      *                    pair of one and a method, or a closure made from a method of one.
+     * @param int $call The number of this call.
      * @param \Closure(?object): void $wire Gives the tool object the state of this call.
      * @param \Closure(mixed): Result $run Runs it, see {@see self::runTool()}.
      * @param string $name The tool name.
@@ -421,6 +438,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     private function runWithProgress(
         ?ProgressTransport $transport,
         mixed $tool,
+        int $call,
         \Closure $wire,
         \Closure $run,
         string $name,
@@ -431,6 +449,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         $theTool = $this->resolvePrimitiveObject($tool);
         $isCloneable = new \ReflectionClass($theTool)->isCloneable();
         if ($isCloneable) {
+            $hasOwnState = $this->wiredFor[$theTool] === $call;
             $theTool = clone $theTool;
             // Every shape that resolvePrimitiveObject() takes an object from.
             $tool = match (true) {
@@ -438,9 +457,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 is_array($tool) => [$theTool, $tool[1]],
                 default => $theTool,
             };
-            // Again, because the original may have got the state of another call since: the rate
-            // limiter and the container may wait, in an asynchronous host.
-            $wire($theTool);
+            // The original may have got the state of another call since: the rate limiter and the
+            // container may wait, in an asynchronous host. Only then, because a tool may accept
+            // its state just once, for example if it holds a nonce.
+            if (!$hasOwnState) {
+                $wire($theTool);
+            }
         }
 
         $token = Progress::tokenFrom($_meta);
