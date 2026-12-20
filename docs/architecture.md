@@ -237,7 +237,7 @@ Procedures share behaviour through traits:
 |-------|---------|---------|
 | `Model\ServerAwareTrait` | Server, Tools, Prompts, Resources, `McpProtocol` | Holds the `Server`; `assertServerIsSame()` |
 | `Procedures\SanitizesCalledCodeErrorsTrait` | Tools, Prompts, Resources, Completion | Translates and logs errors from called code |
-| `Procedures\ChecksInputRequestsTrait` | Tools, Resources | Checks input requests against the client's capabilities |
+| `Procedures\ChecksInputRequestsTrait` | Tools, Prompts, Resources | Checks input requests against the client's capabilities |
 | `Model\MultiRoundTripWiringTrait` | Tools, Resources | Passes `requestState`, `inputResponses` and `_meta` to a primitive |
 | `Model\ReservedMetaTrait` | Tools, Prompts, Resources, `Prompt` | Merges contributed `_meta`, removing `com.alcedo-rml/` keys |
 | `Model\ResolvesPrimitiveObjectTrait` | Tools | Decides whether a tool value can be run and finds its object or class |
@@ -305,6 +305,10 @@ classDiagram
         +setInputResponses(array)
         +setRequestState(string)
     }
+    class ProvideInputRequests {
+        <<interface>>
+        +getInputRequests(arguments) ?InputRequestsResult
+    }
     class ProvideRateLimit {
         <<interface>>
         +getRateLimit(ctx) ?RateLimitConfig
@@ -329,7 +333,7 @@ The contracts fall into three groups:
 1. **Data sources** (`Repository\*`, `NotificationEmitter`): implemented by your
    application and passed to the procedure groups.
 2. **Primitive capabilities** (`SchemaAwareClass`, `ProvideMeta`, `RequireMeta`,
-   `MultiRoundTripRequest`, `ProvideRateLimit`, `SelfRateLimited`, `ProvideCacheHints`): optional interfaces a
+   `MultiRoundTripRequest`, `ProvideInputRequests`, `ProvideRateLimit`, `SelfRateLimited`, `ProvideCacheHints`): optional interfaces a
    **tool object** (or a `Prompt`, or a resources container) implements to take part in
    more of the pipeline. The procedures detect them with `instanceof`.
 3. **Infrastructure** (`Transport`, `RateLimiterStore`, `RateLimitKeyResolver`,

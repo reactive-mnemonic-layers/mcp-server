@@ -30,7 +30,7 @@ MCP-specific codes (`McpErrorCodes`):
 | Code | Case | Raised when |
 |------|------|-------------|
 | `-32020` | `HEADER_MISMATCH` | An HTTP MCP header is missing, malformed or does not match the body. Over HTTP the status is `400` |
-| `-32021` | `MISSING_REQUIRED_CLIENT_CAPABILITY` | A tool or resources container asked for input that the client did not declare support for. The data lists `requiredCapabilities`. Over HTTP the status is `400`. See [What the client can do](multi-round-trip.md#what-the-client-can-do) |
+| `-32021` | `MISSING_REQUIRED_CLIENT_CAPABILITY` | A tool, prompt or resources container asked for input that the client did not declare support for. The data lists `requiredCapabilities`. Over HTTP the status is `400`. See [What the client can do](multi-round-trip.md#what-the-client-can-do) |
 | `-32022` | `UNSUPPORTED_PROTOCOL` | A request of any method asked for a protocol version the server does not support. Nothing of your code has run. The data lists `supported` and `requested`. Over HTTP the status is `400`. |
 | `-31029` | `RATE_LIMITED` | A `tools/call` was denied by the rate limiter. Defined by this library, not by MCP |
 
@@ -78,6 +78,7 @@ MCP distinguishes two kinds of failure in `tools/call`:
 | An `Error` from binding the arguments to the tool's parameters | `-32602` *"The arguments do not match the tool's parameters"* | library text |
 | `ValidationException` (containers, hooks, providers) | `-32602` | ❌ |
 | `ValidationException` from `ProvideCacheHints::getCacheHints()` | `-32603`, because the hints are the server's own decision | ❌ |
+| `InvalidInputRequestsException` from a prompt or resources container | `-32603`, because the client did not choose the input requests | ❌ |
 | `MissingPromptArgumentException` for a declared, missing argument | `-32602` *"Argument "x" is required."* | library text |
 | `JsonRpc\Exception\ErrorException` with a standard code | That code, with its standard message | ❌ |
 | `ResourceNotFoundException` from `ResourcesContainer::read()` | `-32602` *"Resource not found"*, data `{"uri": …}` | library text |

@@ -103,6 +103,5 @@ surprised by them:
 | Streaming | Only `subscriptions/listen` is streamed. A tool cannot send `notifications/progress` or `notifications/message` while it runs. |
 | Batches | JSON-RPC batches are rejected by both transports. |
 | Pagination | `tools/list` calls `ToolsContainer::list()` twice per request, because the second page tells it whether to return a `nextCursor`. `prompts/list`, `resources/list` and `resources/templates/list` pass the cursor on but never return a `nextCursor`. |
-| Prompts | `prompts/get` cannot return `input_required`. |
 | Subscriptions | `InMemoryNotificationEmitter` works for one process only. Over HTTP, every open subscription occupies a PHP worker. On Windows, stdio notifications are only sent when the next message arrives. |
 | Rate limiting | The default key resolver has no caller identity, so every caller of a tool shares one counter. |

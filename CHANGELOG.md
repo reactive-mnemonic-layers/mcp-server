@@ -105,6 +105,10 @@ will become part of the notes of the first tagged release.
 
 ### Added
 
+- A prompt can ask the client for input: implement `Contract\ProvideInputRequests`. The input
+  requests are checked against the client's capabilities, as for tools and resources. Other
+  prompts are not affected
+  ([#67](https://github.com/reactive-mnemonic-layers/mcp-server/issues/67)).
 - A `LICENSE` file with the text of the MIT license that `composer.json` declares
   ([#66](https://github.com/reactive-mnemonic-layers/mcp-server/issues/66)).
 - `Model\ClientCapabilities`: what the client declared in the `_meta` of a request

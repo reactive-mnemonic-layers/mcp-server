@@ -8,12 +8,15 @@ use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\McpServer;
 use Alcedo\Rml\McpServer\Model\ElicitRequest;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Procedures\PromptsProcedure;
 use Alcedo\Rml\McpServer\Procedures\ResourcesProcedure;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
+use Alcedo\Rml\McpServer\Repository\PromptsContainer;
 use Alcedo\Rml\McpServer\Repository\ResourcesContainer;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
 use Alcedo\Rml\McpServer\Result\InputRequestsResult;
 use Alcedo\Rml\McpServer\Result\Result;
+use Alcedo\Rml\McpServer\Tests\Fixtures\InputRequestingPromptFixture;
 use Alcedo\Rml\McpServer\Tests\Fixtures\RecordingLogger;
 use Alcedo\Rml\McpServer\Transport\HttpTransport;
 use Alcedo\Rml\McpServer\Transport\StdioTransport;
@@ -25,8 +28,8 @@ use PHPUnit\Framework\TestCase;
 use Psr\Container\ContainerInterface;
 
 /**
- * Sends "tools/call" and "resources/read" requests whose tool or container asks for input,
- * with and without the client capabilities that takes.
+ * Sends "tools/call", "resources/read" and "prompts/get" requests whose tool, container or
+ * prompt asks for input, with and without the client capabilities that takes.
  */
 class InputRequestCapabilitiesTest extends TestCase
 {
@@ -71,7 +74,7 @@ class InputRequestCapabilitiesTest extends TestCase
         ];
 
         $all = [];
-        foreach (['tools/call', 'resources/read'] as $method) {
+        foreach (['tools/call', 'resources/read', 'prompts/get'] as $method) {
             foreach ($cases as $name => $case) {
                 $all[$method . ', ' . $name] = [$method, ...$case];
             }
@@ -118,6 +121,7 @@ class InputRequestCapabilitiesTest extends TestCase
 
     #[TestWith(['tools/call'])]
     #[TestWith(['resources/read'])]
+    #[TestWith(['prompts/get'])]
     public function testDevelopmentModeKeepsTheMissingCapabilities(string $method): void
     {
         $result = new InputRequestsResult(['a' => ['method' => 'roots/list']], '');
@@ -129,6 +133,7 @@ class InputRequestCapabilitiesTest extends TestCase
 
     #[TestWith(['tools/call'])]
     #[TestWith(['resources/read'])]
+    #[TestWith(['prompts/get'])]
     public function testStdioGivesTheSameError(string $method): void
     {
         $input = fopen('php://memory', 'w+');
@@ -167,7 +172,7 @@ class InputRequestCapabilitiesTest extends TestCase
         ];
 
         $all = [];
-        foreach (['tools/call', 'resources/read'] as $method) {
+        foreach (['tools/call', 'resources/read', 'prompts/get'] as $method) {
             foreach ($cases as $name => $inputRequest) {
                 $all[$method . ', ' . $name] = [$method, $inputRequest];
             }
@@ -241,12 +246,14 @@ class InputRequestCapabilitiesTest extends TestCase
         self::assertSame(400, $this->send('tools/call', '{"elicitation":{}}', $result)['status']);
     }
 
-    public function testAnEmptyResultOfAContainerIsTheFaultOfTheServer(): void
+    #[TestWith(['resources/read'])]
+    #[TestWith(['prompts/get'])]
+    public function testAnEmptyResultIsTheFaultOfTheServer(string $method): void
     {
         $logger = new RecordingLogger();
 
         $response = $this->send(
-            'resources/read',
+            $method,
             '{}',
             static fn (): Result => new InputRequestsResult([], ''),
             $logger
@@ -327,7 +334,11 @@ class InputRequestCapabilitiesTest extends TestCase
         $resources = $this->createStub(ResourcesContainer::class);
         $resources->method('read')->willReturnCallback($run);
 
+        $prompts = $this->createStub(PromptsContainer::class);
+        $prompts->method('get')->willReturn(new InputRequestingPromptFixture('test', $run));
+
         $procedures = [
+            PromptsProcedure::class => new PromptsProcedure($prompts, $logger),
             ToolsProcedure::class => new ToolsProcedure($tools, logger: $logger),
             ResourcesProcedure::class => new ResourcesProcedure($resources, $logger),
         ];
@@ -339,7 +350,7 @@ class InputRequestCapabilitiesTest extends TestCase
             new McpProtocol(
                 null,
                 $procedures[ToolsProcedure::class],
-                null,
+                $procedures[PromptsProcedure::class],
                 $procedures[ResourcesProcedure::class],
                 $container
             ),
@@ -354,7 +365,7 @@ class InputRequestCapabilitiesTest extends TestCase
             . '"io.modelcontextprotocol/protocolVersion":"2026-07-28",'
             . '"io.modelcontextprotocol/clientCapabilities":%s}}}',
             $method,
-            $method === 'tools/call' ? 'name' : 'uri',
+            $method === 'resources/read' ? 'uri' : 'name',
             $capabilities
         );
     }
