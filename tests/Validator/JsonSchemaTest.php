@@ -4,6 +4,8 @@ namespace Alcedo\Rml\McpServer\Tests\Validator;
 
 use Alcedo\Rml\McpServer\Exception\InvalidSchemaException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\LimitExceededException;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\ValidationLimits;
 use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -519,6 +521,18 @@ class JsonSchemaTest extends TestCase
         }
 
         self::assertLessThan(15, (hrtime(true) - $start) / 1e9);
+    }
+
+    public function testTimesTooShortForAStepAddUp(): void
+    {
+        $limits = new ValidationLimits();
+
+        $this->expectException(LimitExceededException::class);
+
+        // 4 of 10 microseconds each time, so 750,000 times are as much as all steps.
+        for ($i = 0; $i < 760_000; $i++) {
+            $limits->spendTime(4_000);
+        }
     }
 
     public function testALongListIsMatchedWithAnOrdinaryPattern(): void

@@ -217,12 +217,17 @@ What to know when you write a schema:
 - **`pattern`** is a PHP (PCRE) expression. Write `\p{L}`, not `\p{Letter}`. If PHP gives up on a
   long text, because the pattern needs too much backtracking, the value is rejected. Avoid patterns
   such as `(a|b)*`, write `[ab]*`.
+
+  The time of all matches together is limited to about 3 seconds, but a match that has started can
+  only be stopped by PHP. Keep `pcre.jit` on, which is the default: without it, a single long text
+  can take minutes with a pattern such as `[a-z]+\d`. Give texts from untrusted clients a
+  `maxLength`, which is checked before the pattern.
 - **`{}` and `[]` are the same empty array in PHP**, and `{"0": "a"}` is the same as `["a"]`. The
   schema decides which one it is, so always give a `type`. If both are allowed, or neither is named,
   the value is accepted if one of them matches. The tool gets the same PHP array in every case.
 - **The work is limited**: a schema can nest 128 levels deep, and one validation can go through 256
-  nested and 300,000 subschemas in total. Large values and slow patterns count for more. Beyond that, the value is
-  rejected. A list of 100,000 numbers takes about a third of it.
+  nested and 300,000 subschemas in total. Large values and slow patterns count for more. Beyond
+  that, the value is rejected. A list of 100,000 numbers takes about a third of it.
 
 ### Repeating arguments in HTTP headers
 

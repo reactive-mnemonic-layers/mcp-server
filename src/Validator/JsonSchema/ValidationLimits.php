@@ -22,6 +22,16 @@ final class ValidationLimits
     public const int MAX_STEPS = 300_000;
 
     /**
+     * How many nanoseconds are worth one evaluation. About what one takes.
+     */
+    private const int NANOSECONDS_PER_STEP = 10_000;
+
+    /**
+     * @var int The nanoseconds spent that are not worth an evaluation yet.
+     */
+    private int $nanoseconds = 0;
+
+    /**
      * @var int How many evaluations are running inside each other.
      */
     private int $depth = 0;
@@ -59,6 +69,24 @@ final class ValidationLimits
         if ($this->depth > self::MAX_DEPTH || $this->steps > self::MAX_STEPS) {
             throw new LimitExceededException('The value takes too much work to validate');
         }
+    }
+
+    /**
+     * Called for work whose amount only shows in the time it takes. What is too short for one
+     * evaluation adds up.
+     *
+     * @param int $nanoseconds How long it took.
+     *
+     * @return void
+     *
+     * @throws LimitExceededException If that would be too much.
+     */
+    public function spendTime(int $nanoseconds): void
+    {
+        $this->nanoseconds += $nanoseconds;
+        $steps = intdiv($this->nanoseconds, self::NANOSECONDS_PER_STEP);
+        $this->nanoseconds -= $steps * self::NANOSECONDS_PER_STEP;
+        $this->spend($steps);
     }
 
     /**
