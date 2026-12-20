@@ -123,11 +123,19 @@ After the body has been read, the MCP headers are checked against it:
 `Mcp-Name` and `Mcp-Param-*` can only hold printable ASCII. The client must send any other
 text, and text that starts or ends with a space, as `=?base64?{Base64 of the UTF-8 text}?=`.
 The transport decodes it before it compares. A value that is not encoded although it must be,
-or not encoded correctly, gives `-32020`, as does a header that is sent twice:
+or not encoded correctly, gives `-32020`:
 
 ```http
 Mcp-Name: =?base64?0YLRitGA0YHQuA==?=
 ```
+
+#### Repeated headers
+
+If a client sends `Mcp-Name` or an `Mcp-Param-*` header twice, a gateway may read only one of the
+values. The transport answers `-32020` if the PSR-7 request has both values apart. Many setups join
+them to `a, b` before that, such as `getallheaders()`, web servers and PHP itself. The transport
+cannot tell that from one value with a comma. If a gateway of yours routes or authorizes by these
+headers, let it reject requests that repeat them.
 
 #### Browser origins
 

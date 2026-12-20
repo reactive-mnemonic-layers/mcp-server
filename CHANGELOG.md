@@ -108,11 +108,13 @@ The first stable release.
 - The default check of the `Origin` header stops DNS rebinding. Before, a malicious website could
   call the tools of a server on the visitor's own machine
   ([#63](https://github.com/reactive-mnemonic-layers/mcp-server/issues/63)).
-- An `Mcp-Name` or `Mcp-Param-*` header that is sent twice gives `-32020`. Joined to one value, they
-  could match the body, although a gateway may have read only one of them
+- An `Mcp-Name` or `Mcp-Param-*` header that the PSR-7 request has twice gives `-32020`. Joined to
+  one value, they could match the body, although a gateway may have read only one of them. See
+  [Repeated headers](docs/transports.md#repeated-headers)
   ([#79](https://github.com/reactive-mnemonic-layers/mcp-server/pull/79)).
 - A value is rejected if PHP cannot finish matching it against a `pattern` or `patternProperties`
-  of the schema. A long text could get past a pattern under `not`
+  of the schema, or if all matches together take too long. A long text could get past a pattern
+  under `not`, and a list of texts could keep a process busy for minutes
   ([#79](https://github.com/reactive-mnemonic-layers/mcp-server/pull/79)).
 
 ## 0.9.0 - 2026-12-19

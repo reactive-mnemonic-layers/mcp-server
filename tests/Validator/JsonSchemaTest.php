@@ -504,6 +504,32 @@ class JsonSchemaTest extends TestCase
         $this->validate($schema, $value);
     }
 
+    public function testTheTimeOfAllMatchesTogetherIsBounded(): void
+    {
+        $start = hrtime(true);
+        try {
+            // Each match takes about a millisecond, and is finished.
+            $this->validate(
+                ['type' => 'array', 'items' => ['type' => 'string', 'not' => ['pattern' => '^(a+)+$']]],
+                array_fill(0, 50_000, str_repeat('a', 18) . '!')
+            );
+            self::fail('The validation was not stopped.');
+        } catch (ValidationException $exception) {
+            self::assertSame('The value takes too much work to validate', $exception->getMessage());
+        }
+
+        self::assertLessThan(15, (hrtime(true) - $start) / 1e9);
+    }
+
+    public function testALongListIsMatchedWithAnOrdinaryPattern(): void
+    {
+        $this->validate(
+            ['type' => 'array', 'items' => ['type' => 'string', 'pattern' => '^[a-z0-9-]+$']],
+            array_map(static fn (int $i): string => 'item-' . $i, range(1, 50_000))
+        );
+        $this->addToAssertionCount(1);
+    }
+
     public function testUniqueItemsOfALongListAreCheckedInLinearTime(): void
     {
         $start = hrtime(true);

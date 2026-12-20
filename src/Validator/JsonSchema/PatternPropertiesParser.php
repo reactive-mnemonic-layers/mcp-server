@@ -15,6 +15,15 @@ use Opis\JsonSchema\Parsers\SchemaParser;
 final class PatternPropertiesParser extends PatternPropertiesKeywordParser
 {
     /**
+     * @param string $keyword "patternProperties".
+     * @param PatternMatcher $matcher Matches the names of the current validation.
+     */
+    public function __construct(string $keyword, private readonly PatternMatcher $matcher)
+    {
+        parent::__construct($keyword);
+    }
+
+    /**
      * @inheritDoc
      */
     public function parse(SchemaInfo $info, SchemaParser $parser, object $shared): ?Keyword
@@ -22,6 +31,6 @@ final class PatternPropertiesParser extends PatternPropertiesKeywordParser
         // The parent checks the patterns and their schemas.
         return parent::parse($info, $parser, $shared) === null
             ? null
-            : new PatternPropertiesKeyword((array) $this->keywordValue($info->data()));
+            : new PatternPropertiesKeyword((array) $this->keywordValue($info->data()), $this->matcher);
     }
 }

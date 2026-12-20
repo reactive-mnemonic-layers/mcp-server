@@ -316,7 +316,8 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
     /**
      * Reads a header that repeats a value of the body. If it is sent twice, whatever routed the
      * request may have read only one of them, while PSR-7 joins them to a value that the body can
-     * repeat.
+     * repeat. This only helps if the request still has them apart: getallheaders(), for example,
+     * has joined them already, and a comma alone is valid in a value.
      *
      * @param string $header The name of the header.
      *

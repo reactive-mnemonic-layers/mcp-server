@@ -221,7 +221,7 @@ What to know when you write a schema:
   schema decides which one it is, so always give a `type`. If both are allowed, or neither is named,
   the value is accepted if one of them matches. The tool gets the same PHP array in every case.
 - **The work is limited**: a schema can nest 128 levels deep, and one validation can go through 256
-  nested and 300,000 subschemas in total. Large values count for more. Beyond that, the value is
+  nested and 300,000 subschemas in total. Large values and slow patterns count for more. Beyond that, the value is
   rejected. A list of 100,000 numbers takes about a third of it.
 
 ### Repeating arguments in HTTP headers
@@ -243,9 +243,9 @@ client repeats the argument in a header. Mark it with `x-mcp-header` in the inpu
 Over HTTP, the client then sends `Mcp-Param-Region: us-west1` with
 `"arguments": {"region": "us-west1", …}`. The library checks every such header **before** the
 tool runs, so a gateway and the tool always act on the same value. A header that is missing,
-malformed, different or sent twice gives `400` and `-32020`, as does one for an argument that is absent or
+malformed or different gives `400` and `-32020`, as does one for an argument that is absent or
 `null`. Integers are compared as numbers, so `42.0` equals `42`. stdio has no headers, and the
-annotation has no effect there.
+annotation has no effect there. See also [repeated headers](transports.md#repeated-headers).
 
 The annotation has these rules. **Clients hide the whole tool from the model if one is broken**,
 and the library does not check them for you:

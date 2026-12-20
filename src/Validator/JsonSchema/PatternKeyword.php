@@ -22,6 +22,15 @@ final class PatternKeyword extends PatternKeywordParser implements Keyword
     use ErrorTrait;
 
     /**
+     * @param string $keyword "pattern".
+     * @param PatternMatcher $matcher Matches the values of the current validation.
+     */
+    public function __construct(string $keyword, private readonly PatternMatcher $matcher)
+    {
+        parent::__construct($keyword);
+    }
+
+    /**
      * @inheritDoc
      */
     public function parse(SchemaInfo $info, SchemaParser $parser, object $shared): ?Keyword
@@ -37,7 +46,7 @@ final class PatternKeyword extends PatternKeywordParser implements Keyword
     {
         $pattern = $schema->info()->data()->{$this->keyword};
 
-        return PatternMatcher::matches($pattern, $context->currentData())
+        return $this->matcher->matches($pattern, $context->currentData())
             ? null
             : $this->error($schema, $context, 'pattern', 'Must match the pattern', ['pattern' => $pattern]);
     }

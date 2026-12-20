@@ -135,8 +135,11 @@ final class LimitedSchemaParser extends SchemaParser
                 $parser instanceof ExclusiveMinimumKeywordParser => new LimitKeyword('exclusiveMinimum'),
                 $parser instanceof ExclusiveMaximumKeywordParser => new LimitKeyword('exclusiveMaximum'),
                 $parser instanceof MultipleOfKeywordParser => new MultipleOfKeyword('multipleOf', $this->limits),
-                $parser instanceof PatternKeywordParser => new PatternKeyword('pattern'),
-                $parser instanceof PatternPropertiesKeywordParser => new PatternPropertiesParser('patternProperties'),
+                $parser instanceof PatternKeywordParser => new PatternKeyword('pattern', new PatternMatcher($this->limits)),
+                $parser instanceof PatternPropertiesKeywordParser => new PatternPropertiesParser(
+                    'patternProperties',
+                    new PatternMatcher($this->limits)
+                ),
                 $parser instanceof UnevaluatedPropertiesKeywordParser => new UnevaluatedKeyword('unevaluatedProperties', $this->limits),
                 $parser instanceof UnevaluatedItemsKeywordParser => new UnevaluatedKeyword('unevaluatedItems', $this->limits),
                 default => $parser,

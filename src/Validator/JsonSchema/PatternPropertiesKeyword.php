@@ -14,12 +14,21 @@ use Traversable;
 final class PatternPropertiesKeyword extends LibraryKeyword
 {
     /**
+     * @param array<bool|object> $value The schemas by pattern.
+     * @param PatternMatcher $matcher Matches the names of the current validation.
+     */
+    public function __construct(array $value, private readonly PatternMatcher $matcher)
+    {
+        parent::__construct($value);
+    }
+
+    /**
      * @inheritDoc
      */
     protected function matchedProperties(string $pattern, array $props, array &$checked): Traversable
     {
         foreach ($props as $prop) {
-            if (PatternMatcher::matches($pattern, (string) $prop)) {
+            if ($this->matcher->matches($pattern, (string) $prop)) {
                 $checked[$prop] = true;
                 yield $prop;
             }
