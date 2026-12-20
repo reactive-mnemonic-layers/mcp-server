@@ -18,6 +18,7 @@ use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
 use Alcedo\Rml\McpServer\Contract\ProvideInputRequests;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
+use Alcedo\Rml\McpServer\Contract\RequireProgress;
 use Alcedo\Rml\McpServer\Exception\ResourceNotFoundException;
 use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
 use Alcedo\Rml\McpServer\McpProtocol;
@@ -31,6 +32,7 @@ use Alcedo\Rml\McpServer\Model\Content\ImageContent;
 use Alcedo\Rml\McpServer\Model\Content\TextContent;
 use Alcedo\Rml\McpServer\Model\ElicitRequest;
 use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
+use Alcedo\Rml\McpServer\Model\ProgressAwareTrait;
 use Alcedo\Rml\McpServer\Model\PromptReference;
 use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
 use Alcedo\Rml\McpServer\Model\Resource\BlobResourceContents;
@@ -106,12 +108,15 @@ function verifyState(string $signed): string
 /**
  * A tool whose closure gets the arguments and the tool, to read the answers and the state from.
  */
-final class ConformanceTool implements MultiRoundTripRequest, RequireMeta
+final class ConformanceTool implements MultiRoundTripRequest, RequireMeta, RequireProgress
 {
     use MultiRoundTripRequestTrait {
         setRequestState as private keepRequestState;
     }
     use RequestMetaAwareTrait;
+    use ProgressAwareTrait {
+        reportProgress as public;
+    }
 
     public function __construct(private readonly Closure $run)
     {
@@ -190,6 +195,14 @@ $tools = [
         'This tool intentionally returns an error for testing'
     ),
     'test_logging_tool' => static fn (): string => 'Nothing was logged.',
+    'test_tool_with_progress' => static function (array $arguments, ConformanceTool $tool): string {
+        foreach ([0, 50, 100] as $progress) {
+            $tool->reportProgress($progress, 100, "Completed step $progress of 100");
+            usleep(50_000);
+        }
+
+        return 'Done.';
+    },
     'test_custom_header' => static fn (array $arguments): string => 'Region: ' . $arguments['region'],
     'json_schema_2020_12_tool' => static fn (): string => 'ok',
     'test_missing_capability' => static fn (): InputRequestsResult => new InputRequestsResult(

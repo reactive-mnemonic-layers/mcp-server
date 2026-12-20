@@ -18,6 +18,7 @@ You provide tools by implementing `Repository\ToolsContainer` and passing it to
 - [Reporting errors from a tool](#reporting-errors-from-a-tool)
 - [Contributing `_meta` to the result](#contributing-_meta-to-the-result)
 - [Reading the request's `_meta`](#reading-the-requests-_meta)
+- [Reporting progress](#reporting-progress)
 - [Pagination](#pagination)
 - [A complete class-based tool](#a-complete-class-based-tool)
 
@@ -372,6 +373,54 @@ final class WhoAmI implements RequireMeta
 > If the container returns **the same instance** for every call (a shared service), the
 > injected state stays on the object until the next call overwrites it. Read it only while
 > `__invoke()` runs.
+
+## Reporting progress
+
+A tool object that implements `Contract\RequireProgress` can tell the client how far it is
+while it runs. `Model\ProgressAwareTrait` implements it:
+
+```php
+use Alcedo\Rml\McpServer\Contract\RequireProgress;
+use Alcedo\Rml\McpServer\Model\ProgressAwareTrait;
+
+final class ImportTool implements RequireProgress
+{
+    use ProgressAwareTrait;
+
+    public function __invoke(array $files): string
+    {
+        foreach ($files as $i => $file) {
+            $this->reportProgress($i, count($files), "Importing $file");
+            $this->importer->import($file);
+        }
+
+        return 'Imported ' . count($files) . ' files';
+    }
+}
+```
+
+The total and the message are optional. A report is only sent if the client asked for it with a
+`progressToken` in the request's `_meta`, so the tool can always report. What to know:
+
+- **`progress` must increase.** A report that is not higher than the last one is dropped, as are
+  reports after the tool has ended.
+- **Every other report is sent.** Do not report thousands of small steps one by one.
+- **Over HTTP, the response becomes an event stream** with the first report. The tool then runs
+  while your code reads the response body, so emit the body
+  [piece by piece](subscriptions.md#over-http). If nobody reads it, the tool does not finish. A
+  client whose `Accept` header does not allow `text/event-stream` gets the result alone.
+- **The HTTP status is 200 once a report was sent.** An error after that is the last message of
+  the stream. A call that ends without a report is answered as usual.
+- **If the client closes the HTTP stream, the tool stops** at one of its next reports, as MCP
+  requires. `finally` blocks run, `catch` blocks do not. Release locks and roll back transactions
+  in `finally`. Over stdio, a running call cannot be cancelled.
+- **The tool is paused during a report.** It runs in a PHP `Fiber`, so it must not suspend that
+  fiber itself. Code that waits through an event loop, such as Revolt or Amp, does, and gets a
+  `LogicException`. Do not report while an output buffer of the tool (`ob_start()`) is open: over
+  HTTP, it would swallow the event.
+
+If the container returns the same instance for every call, read the note above: the same goes
+for the progress.
 
 ## Pagination
 

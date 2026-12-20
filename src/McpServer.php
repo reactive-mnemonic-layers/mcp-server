@@ -11,6 +11,7 @@ use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\JsonRpc\Server as RpcServer;
+use Alcedo\Rml\McpServer\Contract\ProgressTransport;
 use Alcedo\Rml\McpServer\Contract\StreamingTransport;
 use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Contract\Transport;
@@ -20,6 +21,8 @@ use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\Exception\UnsupportedProtocolVersionError;
 use Alcedo\Rml\McpServer\Model\Server;
+use Alcedo\Rml\McpServer\Progress\ToolRun;
+use Alcedo\Rml\McpServer\Result\Result;
 use Alcedo\Rml\McpServer\Subscription\Subscription;
 use Alcedo\Rml\McpServer\Transport\BaseTransport;
 
@@ -100,11 +103,16 @@ class McpServer
      * A "subscriptions/listen" request is not answered here: the subscription is handed to
      * the transport, which keeps sending its messages (see {@see StreamingTransport}).
      *
+     * Neither is a "tools/call" whose tool has reported progress: the transport sends the
+     * reports and then the response (see {@see ProgressTransport}).
+     *
      * @param Server $server The server to handle the request for.
      *
      * @return Response|BatchResponse The response produced by the JSON-RPC server. For a
      *                                subscription, the one that will be sent if the server
-     *                                ends it.
+     *                                ends it. For a tool that is still running, as over HTTP
+     *                                after it has reported progress, its result is a
+     *                                {@see ToolRun}.
      *
      * @throws \RuntimeException If no transport has been set.
      */
@@ -134,10 +142,22 @@ class McpServer
         }
 
         $this->cancelSubscription($rpcRequest);
+        // A notification gets no answer, so nothing may come before it either.
+        $this->mcpProtocol->setProgressTransport(
+            $this->transport instanceof ProgressTransport
+                && $rpcRequest instanceof Request
+                && !$rpcRequest->isNotification() ? $this->transport : null
+        );
         $rpcResponse = $this->withAllowedErrorCodes($this->rpcServer->execute($rpcRequest));
         $result = $rpcResponse instanceof Response ? $rpcResponse->result() : null;
         if ($result instanceof Subscription) {
             return $this->openSubscription($result, $rpcResponse, $rpcRequest);
+        }
+        if ($result instanceof ToolRun && $this->transport instanceof ProgressTransport) {
+            $result->respondWith(fn (\Closure $outcome): Response => $this->respondTo($rpcRequest, $outcome));
+            $this->transport->sendProgress($result);
+
+            return $result->response() ?? $rpcResponse;
         }
 
         $this->transport->validatePostExecution($rpcResponse);
@@ -291,6 +311,35 @@ class McpServer
         }
 
         return $subscription->closingResponse();
+    }
+
+    /**
+     * Makes the response of a tool that has reported progress, the same way as the JSON-RPC
+     * server and {@see self::handle()} do for any other.
+     *
+     * @param Request $request The "tools/call" request.
+     * @param \Closure(): Result $outcome Returns the result, or throws.
+     *
+     * @return Response
+     */
+    private function respondTo(Request $request, \Closure $outcome): Response
+    {
+        try {
+            $response = new Response(result: $outcome(), id: $request->id(), request: $request);
+        } catch (ErrorException $exception) {
+            $response = new Response(error: $exception->toError(), id: $request->id(), request: $request);
+        } catch (\Throwable $exception) {
+            $error = new Error(ErrorCodes::INTERNAL_ERROR->value, ErrorCodes::INTERNAL_ERROR->message());
+            $error->setOriginalException($exception);
+            $response = new Response(error: $error, id: $request->id(), request: $request);
+        }
+
+        $response = $this->withAllowedErrorCodes($response);
+        if ($this->debug && $response->isError()) {
+            $response->error()->useExceptionAsData();
+        }
+
+        return $response;
     }
 
     /**

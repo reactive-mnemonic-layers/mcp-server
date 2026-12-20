@@ -6,6 +6,7 @@ use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
 use Alcedo\Rml\JsonRpc\ProceduresCollection;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
+use Alcedo\Rml\McpServer\Contract\ProgressTransport;
 use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
@@ -108,6 +109,18 @@ final class McpProtocol extends ProceduresCollection implements ServerAware
     public function setToolCallValidator(?ToolCallValidator $validator): void
     {
         $this->toolsProcedure?->setToolCallValidator($validator);
+    }
+
+    /**
+     * Sets what sends the progress that tools report.
+     *
+     * @param ProgressTransport|null $transport The current transport if it can, or null.
+     *
+     * @return void
+     */
+    public function setProgressTransport(?ProgressTransport $transport): void
+    {
+        $this->toolsProcedure?->setProgressTransport($transport);
     }
 
     /**

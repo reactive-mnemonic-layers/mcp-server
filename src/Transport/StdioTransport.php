@@ -7,6 +7,7 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Contract\ProgressTransport;
 use Alcedo\Rml\McpServer\Contract\StreamingTransport;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
 use Alcedo\Rml\McpServer\Exception\EndOfInputException;
@@ -14,6 +15,7 @@ use Alcedo\Rml\McpServer\Exception\InputReadFailedException;
 use Alcedo\Rml\McpServer\Exception\InvalidRequestException;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Model\Notification;
+use Alcedo\Rml\McpServer\Progress\ToolRun;
 use Alcedo\Rml\McpServer\Subscription\Subscription;
 use Psr\Log\LogLevel;
 
@@ -38,7 +40,7 @@ use Psr\Log\LogLevel;
  * next message arrives. It needs stream_select() to notice that; where the input does not
  * support it (pipes on Windows), notifications are only sent when a message arrives.
  */
-class StdioTransport extends BaseTransport implements StreamingTransport
+class StdioTransport extends BaseTransport implements StreamingTransport, ProgressTransport
 {
     /**
      * @var Subscription[] The open subscriptions. They all share the one output stream.
@@ -171,6 +173,43 @@ class StdioTransport extends BaseTransport implements StreamingTransport
 
         $this->subscriptions[] = $subscription;
         $this->sendMessages($subscription);
+    }
+
+    /**
+     * @inheritDoc
+     */
+    public function acceptsProgress(): bool
+    {
+        return true;
+    }
+
+    /**
+     * Runs the tool to its end. Its reports are sent as they come.
+     *
+     * @param ToolRun $run The tool, paused at its first report.
+     *
+     * @return void
+     *
+     * @throws OutputWriteFailedException If the output stream fails. The tool is stopped then.
+     */
+    public function sendProgress(ToolRun $run): void
+    {
+        try {
+            while (!$run->hasEnded()) {
+                foreach ($run->next() as $message) {
+                    $encoded = $message instanceof Response
+                        ? $this->encodeResponse($message, JSON_UNESCAPED_SLASHES)
+                        : $this->encodeNotification($message, JSON_UNESCAPED_SLASHES);
+                    if ($encoded !== null) {
+                        $this->writeLine($encoded);
+                    }
+                }
+            }
+        } catch (OutputWriteFailedException $exception) {
+            $run->cancel();
+
+            throw $exception;
+        }
     }
 
     /**

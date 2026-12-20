@@ -73,6 +73,7 @@ flowchart TB
 | `RateLimit` | `RateLimitGuard`, config/status/context value objects, the `#[RateLimit]` attribute |
 | `Notification` | `InMemoryNotificationEmitter` |
 | `Subscription` | `Subscription`, the messages of one open stream and their order |
+| `Progress` | `Progress`, what a tool reports to, and `ToolRun`, the messages of a tool that reports progress |
 | `Validator` | JSON Schema subset, names, icons |
 | `Exception` | Library exceptions |
 | `Utility` | Cache hints (`Cache`, `CacheTrait`) |
@@ -296,6 +297,10 @@ classDiagram
         <<interface>>
         +setMeta(array)
     }
+    class RequireProgress {
+        <<interface>>
+        +setProgress(Progress)
+    }
     class ProvideCacheHints {
         <<interface>>
         +getCacheHints(method, params) ?Cache
@@ -332,7 +337,7 @@ The contracts fall into three groups:
 
 1. **Data sources** (`Repository\*`, `NotificationEmitter`): implemented by your
    application and passed to the procedure groups.
-2. **Primitive capabilities** (`SchemaAwareClass`, `ProvideMeta`, `RequireMeta`,
+2. **Primitive capabilities** (`SchemaAwareClass`, `ProvideMeta`, `RequireMeta`, `RequireProgress`,
    `MultiRoundTripRequest`, `ProvideInputRequests`, `ProvideRateLimit`, `SelfRateLimited`, `ProvideCacheHints`): optional interfaces a
    **tool object** (or a `Prompt`, or a resources container) implements to take part in
    more of the pipeline. The procedures detect them with `instanceof`.
@@ -368,6 +373,11 @@ classDiagram
         +stream(Subscription)
         +cancel(requestId)
     }
+    class ProgressTransport {
+        <<interface>>
+        +acceptsProgress() bool
+        +sendProgress(ToolRun)
+    }
     class ToolCallValidator {
         <<interface>>
         +validateToolCall(arguments, inputSchema)
@@ -393,6 +403,9 @@ classDiagram
     Transport <|-- StreamingTransport
     StreamingTransport <|.. StdioTransport
     StreamingTransport <|.. HttpTransport
+    Transport <|-- ProgressTransport
+    ProgressTransport <|.. StdioTransport
+    ProgressTransport <|.. HttpTransport
     ToolCallValidator <|.. HttpTransport
     HttpTransport o-- RequestValidatorInterface
     RequestValidatorInterface <|.. OriginHeaderValidator
@@ -509,7 +522,7 @@ sequenceDiagram
         R-->>P: tool / data
         P-->>RPC: Result (or throws ErrorException)
         RPC-->>MS: Response
-        Note over MS,T: For subscriptions/listen, MS opens the Subscription<br/>and calls stream() instead of the steps below
+        Note over MS,T: For subscriptions/listen, MS opens the Subscription<br/>and calls stream() instead of the steps below.<br/>For a tool that has reported progress, it calls sendProgress()
         MS->>T: validatePostExecution(Response)
         opt dev mode and error
             MS->>MS: attach the exception as error data
@@ -588,6 +601,12 @@ credentials, DSNs and paths away from untrusted clients. See [Error handling](er
 **Logging that clients cannot flood.** Failures a client can trigger at will are only
 logged to a configured PSR-3 logger, never to `error_log()`. Only faults that no client
 can cause on purpose use the `error_log()` fallback.
+
+**Progress through a fiber.** An HTTP response is sent after `handle()` has returned, but a tool
+reports progress while it runs. Such a tool therefore runs in a `Fiber`, which is paused at every
+report and goes on when the response body is read. Only tools that implement `RequireProgress` do,
+and only if the client asked for progress: in a fiber, code that waits through an event loop does
+not work.
 
 **Zero-cost optional features.** With no `RateLimitGuard`, the rate-limit code is skipped
 completely, and `has()` is not even called. Procedure groups passed as `null` are not

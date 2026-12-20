@@ -1,0 +1,25 @@
+<?php
+
+namespace Alcedo\Rml\McpServer\Contract;
+
+use Alcedo\Rml\McpServer\Progress\Progress;
+
+/**
+ * Interface for a tool that reports its progress while it runs.
+ *
+ * If the client asked for progress, such a tool runs in a {@see \Fiber}, and is paused while
+ * a report is sent. Code in it that suspends the fiber itself, such as that of an event loop,
+ * gets an exception then.
+ */
+interface RequireProgress
+{
+    /**
+     * Called before every run of the tool.
+     *
+     * @param Progress $progress Takes the reports of this run. Can always be used: reports that
+     *                           the client did not ask for, or cannot receive, are dropped.
+     *
+     * @return void
+     */
+    public function setProgress(Progress $progress): void;
+}

@@ -14,6 +14,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 - [Notification](#notification)
 - [Validator](#validator)
 - [Subscription](#subscription)
+- [Progress](#progress)
 - [Exception](#exception)
 - [Utility](#utility)
 
@@ -32,6 +33,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 |-----------|---------|----------------|
 | `Transport` | `validateInput()`, `read(): Request\|BatchRequest`, `validatePreExecution($request)`, `validatePostExecution($response)`, `write($response): int` | `Transport\*` |
 | `StreamingTransport` | extends `Transport`; `stream(Subscription)`, `cancel(int\|string $requestId)` | `Transport\*` |
+| `ProgressTransport` | extends `Transport`; `acceptsProgress(): bool`, `sendProgress(ToolRun)` | `Transport\*` |
 | `ToolCallValidator` | `validateToolCall(array $arguments, array $inputSchema)` | `Transport\HttpTransport` |
 | `McpProcedure` | `getProceduresMap(Server): array<string, array{class-string, string}>` | Every procedure group |
 | `McpPrimitive` | `name(): string`, `capabilities(): array` | Tools, Prompts, Resources, Completion |
@@ -42,6 +44,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `ProvideMeta` | `getMeta(): array` | Tool objects, resources container, `Prompt` |
 | `ProvideCacheHints` | `getCacheHints(string $method, array $params): ?Cache` | Resources container |
 | `RequireMeta` | `setMeta(array)` | Tool objects, resources container, `Prompt` |
+| `RequireProgress` | `setProgress(Progress)` | Tool objects |
 | `MultiRoundTripRequest` | `setInputResponses(array)`, `setRequestState(string)` | Tool objects, resources container, `Prompt` |
 | `ProvideInputRequests` | `getInputRequests(array $arguments): ?InputRequestsResult` | Your `Prompt` subclasses |
 | `ProvideRateLimit` | `getRateLimit(RateLimitContext): ?RateLimitConfig` | Tool objects |
@@ -107,6 +110,7 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | `ReservedMetaNamespace` | `const PREFIX = 'com.alcedo-rml/'` | |
 | `MetaAwareTrait` | `getMeta()` over `protected array $meta` | |
 | `RequestMetaAwareTrait` | `setMeta()`, `getRequestMeta()` | Implements `RequireMeta` |
+| `ProgressAwareTrait` | `setProgress()`, `reportProgress($progress, $total = null, $message = null)` | Implements `RequireProgress` |
 | `MultiRoundTripRequestTrait` | `get/setRequestState()`, `get/setInputResponses()` | Implements `MultiRoundTripRequest` |
 | `ServerAwareTrait` | `setServer()`, `getServer()`, `assertServerIsSame()` | |
 | `ReservedMetaTrait`, `MultiRoundTripWiringTrait`, `ResolvesPrimitiveObjectTrait` | – | Internal helpers |
@@ -175,6 +179,13 @@ The signatures are abbreviated. The PHPDoc in the source is the authoritative re
 | Class | Purpose |
 |-------|---------|
 | `Subscription` (final) | One open `subscriptions/listen` stream. `next(): (Notification\|Response)[]`, `end(): ?Response`, `cancel()`, `hasEnded()`, `id()`, `->filter`, `->pollIntervalMs` |
+
+## Progress
+
+| Class | Purpose |
+|-------|---------|
+| `Progress` (final) | What a tool reports to. `report(int\|float $progress, int\|float\|null $total = null, ?string $message = null)`. Without arguments, `new Progress()` drops every report, for tests |
+| `ToolRun` (final) | A tool that has reported progress. `next(): (Notification\|Response)[]`, `cancel()`, `hasEnded()`, `response(): ?Response` |
 
 ## Exception
 

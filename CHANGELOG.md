@@ -3,6 +3,16 @@
 Notable changes to `alcedo-rml/mcp-server`. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- A tool can report progress while it runs: implement `Contract\RequireProgress`. The client gets
+  `notifications/progress` if it sent a `progressToken`. Over HTTP, the response is an event stream
+  then. Other tools are not affected. A custom transport can support it by implementing the new
+  `Contract\ProgressTransport`. See [Reporting progress](docs/tools.md#reporting-progress)
+  ([#70](https://github.com/reactive-mnemonic-layers/mcp-server/issues/70)).
+
 ## 1.0.0 - 2026-12-20
 
 The first stable release.

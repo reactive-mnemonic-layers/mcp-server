@@ -65,7 +65,7 @@ if (!$rpcResponse || !$rpcResponse->isNotification()) {
     if ($body->isSeekable()) {
         $body->rewind();
     }
-    // The body of a "subscriptions/listen" response is an event stream, which stays open:
+    // For "subscriptions/listen", and for tools that report progress, the body is an event stream:
     // send every piece at once, without collecting it in an output buffer first.
     set_time_limit(0);
     // Ending its buffer would otherwise leave a "Content-Encoding" header on plain text.

@@ -283,7 +283,8 @@ if (!$rpcResponse->isNotification()) {
 [`examples/http.php`](../examples/http.php) is a complete version of this bootstrap. In a
 framework (Symfony, Laravel, Slim and so on), take the PSR-7 request from the framework
 and return `$transport->getOutput()` from your controller. If you offer
-[subscriptions](subscriptions.md#over-http), return it as a streamed response.
+[subscriptions](subscriptions.md#over-http) or tools that
+[report progress](tools.md#reporting-progress), return it as a streamed response.
 
 See [Transports](transports.md) for the headers the HTTP transport requires and the
 HTTP status codes it returns.

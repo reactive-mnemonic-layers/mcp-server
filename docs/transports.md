@@ -244,9 +244,9 @@ HTTP/1.1 400 Bad Request
 {"jsonrpc":"2.0","id":1,"error":{"code":-32020,"message":"Header mismatch: Mcp-Method header value \"tools/list\" does not match body value \"prompts/get\".","data":{"header":"Mcp-Method","headerValue":"tools/list","bodyValue":"prompts/get"}}}
 ```
 
-> Only `subscriptions/listen` is answered with an event stream (SSE). Every other response is
-> a single JSON body. See [Subscriptions](subscriptions.md#over-http) for how to emit the
-> stream from your code.
+> Only `subscriptions/listen`, and tools that [report progress](tools.md#reporting-progress), are
+> answered with an event stream (SSE). Every other response is a single JSON body. See
+> [Subscriptions](subscriptions.md#over-http) for how to emit the stream from your code.
 
 ## Writing a custom transport
 
@@ -280,6 +280,21 @@ interface StreamingTransport extends Transport
 Call `$subscription->next()` every `$subscription->pollIntervalMs` and send what it returns, until
 `$subscription->hasEnded()`. Call `$subscription->cancel()` when the client is gone, and
 `$subscription->end()` when your server stops. It returns the last message to send.
+
+To send the [progress](tools.md#reporting-progress) that tools report, implement
+`Contract\ProgressTransport`. Without it, the reports are dropped.
+
+```php
+interface ProgressTransport extends Transport
+{
+    public function acceptsProgress(): bool;          // can this client receive it?
+    public function sendProgress(ToolRun $run): void; // send the reports, then the response
+}
+```
+
+Send what `$run->next()` returns until `$run->hasEnded()`. Each call lets the tool go on until its
+next report or its end, and the last message is the response. `validatePostExecution()` and
+`write()` are not called for it. Call `$run->cancel()` when the client is gone.
 
 A transport that has to compare a tool's arguments with something outside the message can
 implement `Contract\ToolCallValidator`. `validateToolCall($arguments, $inputSchema)` is called

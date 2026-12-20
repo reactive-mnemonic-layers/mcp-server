@@ -4,20 +4,22 @@ namespace Alcedo\Rml\McpServer\Transport;
 
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\McpServer\Model\Notification;
+use Alcedo\Rml\McpServer\Progress\ToolRun;
 use Alcedo\Rml\McpServer\Subscription\Subscription;
 use Psr\Http\Message\StreamInterface;
 
 /**
- * The body of an HTTP response that carries a subscription as Server-Sent Events. Reading
- * it produces the events: {@see self::read()} returns what there is to send, and waits
- * while there is nothing. The stream ends when the subscription does.
+ * The body of an HTTP response that carries a subscription, or a tool that reports progress, as
+ * Server-Sent Events. Reading it produces the events: {@see self::read()} returns what there is
+ * to send, and waits while there is nothing. A tool runs during that time. The stream ends when
+ * the subscription or the tool does.
  *
  * Whoever emits the response must therefore pass on every chunk at once (read, echo,
  * flush) instead of reading the whole body first, which only returns at the end.
  *
- * Closing the stream cancels the subscription, as does a client that disconnects. PHP
- * notices a disconnected client only when it sends something, which the keep-alive
- * comments make sure of in quiet periods.
+ * Closing the stream cancels the subscription or stops the tool, as does a client that
+ * disconnects. PHP notices a disconnected client only when it sends something, which the
+ * keep-alive comments of a subscription make sure of in quiet periods.
  */
 final class EventStream implements StreamInterface
 {
@@ -37,13 +39,14 @@ final class EventStream implements StreamInterface
     private int $lastSentAt;
 
     /**
-     * @param Subscription $subscription The open subscription to carry.
+     * @param Subscription|ToolRun $source What gives the messages: an open subscription, or a
+     *                                     tool that reports progress.
      * @param \Closure(Notification|Response): ?string $encode Encodes a message as JSON, or
      *                                                         returns null to leave it out.
      * @param int $keepAliveMs After how long without an event a comment is sent.
      */
     public function __construct(
-        private readonly Subscription $subscription,
+        private readonly Subscription|ToolRun $source,
         private readonly \Closure $encode,
         private readonly int $keepAliveMs
     ) {
@@ -60,7 +63,7 @@ final class EventStream implements StreamInterface
      */
     public function read(int $length): string
     {
-        while ($this->buffer === '' && !$this->subscription->hasEnded()) {
+        while ($this->buffer === '' && !$this->source->hasEnded()) {
             if (connection_aborted()) {
                 $this->close();
                 break;
@@ -83,11 +86,16 @@ final class EventStream implements StreamInterface
      */
     private function produce(): void
     {
-        foreach ($this->subscription->next() as $message) {
+        foreach ($this->source->next() as $message) {
             $json = ($this->encode)($message);
             if ($json !== null) {
                 $this->buffer .= 'data: ' . $json . "\n\n";
             }
+        }
+
+        if ($this->source instanceof ToolRun) {
+            // It gives a message whenever it can go on, so there is nothing to wait for.
+            return;
         }
 
         $idleMs = intdiv(hrtime(true) - $this->lastSentAt, 1_000_000);
@@ -96,8 +104,8 @@ final class EventStream implements StreamInterface
         }
         if ($this->buffer !== '') {
             $this->lastSentAt = hrtime(true);
-        } elseif (!$this->subscription->hasEnded()) {
-            usleep(1000 * min($this->subscription->pollIntervalMs, $this->keepAliveMs - $idleMs));
+        } elseif (!$this->source->hasEnded()) {
+            usleep(1000 * min($this->source->pollIntervalMs, $this->keepAliveMs - $idleMs));
         }
     }
 
@@ -106,22 +114,22 @@ final class EventStream implements StreamInterface
      */
     public function eof(): bool
     {
-        return $this->buffer === '' && $this->subscription->hasEnded();
+        return $this->buffer === '' && $this->source->hasEnded();
     }
 
     /**
-     * Cancels the subscription and drops what was not read yet.
+     * Cancels the subscription or stops the tool, and drops what was not read yet.
      *
      * @return void
      */
     public function close(): void
     {
         $this->buffer = '';
-        $this->subscription->cancel();
+        $this->source->cancel();
     }
 
     /**
-     * Cancels the subscription; there is no underlying resource to return.
+     * Closes the stream; there is no underlying resource to return.
      *
      * @return null
      */
@@ -133,7 +141,7 @@ final class EventStream implements StreamInterface
     }
 
     /**
-     * Reads until the subscription ends, which may be never.
+     * Reads until the end, which a subscription may never reach.
      *
      * @return string
      */
@@ -148,7 +156,7 @@ final class EventStream implements StreamInterface
     }
 
     /**
-     * Reads until the subscription ends, which may be never.
+     * Reads until the end, which a subscription may never reach.
      *
      * @return string
      */
@@ -217,7 +225,7 @@ final class EventStream implements StreamInterface
      *
      * @return int
      *
-     * @throws \RuntimeException Always: the subscription is the only source of events.
+     * @throws \RuntimeException Always: the events only come from the source.
      */
     public function write(string $string): int
     {
