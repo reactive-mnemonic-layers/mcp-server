@@ -68,6 +68,8 @@ if (!$rpcResponse || !$rpcResponse->isNotification()) {
     // The body of a "subscriptions/listen" response is an event stream, which stays open:
     // send every piece at once, without collecting it in an output buffer first.
     set_time_limit(0);
+    // Ending its buffer would otherwise leave a "Content-Encoding" header on plain text.
+    ini_set('zlib.output_compression', '0');
     while (ob_get_level() > 0) {
         ob_end_flush();
     }

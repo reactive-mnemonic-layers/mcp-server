@@ -149,6 +149,7 @@ closing the connection.
 ```php
 $body = $transport->getOutput()->getBody();
 set_time_limit(0);
+ini_set('zlib.output_compression', '0');    // before any output
 while (ob_get_level() > 0) {
     ob_end_flush();          // an output buffer would hold the events back
 }

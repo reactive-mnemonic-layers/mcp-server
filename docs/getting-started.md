@@ -269,6 +269,7 @@ if (!$rpcResponse->isNotification()) {
         $body->rewind();
     }
     set_time_limit(0);                  // a subscription stays open: send each piece at once
+    ini_set('zlib.output_compression', '0');    // it would hold the pieces back
     while (ob_get_level() > 0) {
         ob_end_flush();
     }
