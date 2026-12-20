@@ -5,6 +5,7 @@ namespace Alcedo\Rml\McpServer\Tests\Validator;
 use Alcedo\Rml\McpServer\Exception\InvalidSchemaException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\LimitExceededException;
+use Alcedo\Rml\McpServer\Validator\JsonSchema\PatternMatcher;
 use Alcedo\Rml\McpServer\Validator\JsonSchema\ValidationLimits;
 use Alcedo\Rml\McpServer\Validator\SchemaValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -525,7 +526,11 @@ class JsonSchemaTest extends TestCase
 
     public function testTimesTooShortForAStepAddUp(): void
     {
-        $limits = new ValidationLimits();
+        $cpuTime = 0;
+        $limits = new ValidationLimits(static function () use (&$cpuTime): int {
+            return $cpuTime;
+        });
+        $cpuTime = PHP_INT_MAX;
 
         $this->expectException(LimitExceededException::class);
 
@@ -533,6 +538,35 @@ class JsonSchemaTest extends TestCase
         for ($i = 0; $i < 760_000; $i++) {
             $limits->spendTime(4_000);
         }
+    }
+
+    public function testTimeWithoutACpuDoesNotCount(): void
+    {
+        $limits = new ValidationLimits(static fn (): int => 0);
+
+        $limits->spendTime(60_000_000_000);
+        $limits->spend(ValidationLimits::MAX_STEPS);
+
+        $this->expectException(LimitExceededException::class);
+        $limits->spend(1);
+    }
+
+    public function testNothingIsMatchedOnceTheLimitIsReached(): void
+    {
+        $limits = new ValidationLimits();
+        $matcher = new PatternMatcher($limits);
+        self::assertTrue($matcher->matches('a', 'a'));
+
+        $failures = 0;
+        foreach (['^(?:\w|\s)*DROP' => str_repeat('a ', 100_000) . 'DROP', 'a' => 'a'] as $pattern => $text) {
+            try {
+                $matcher->matches($pattern, $text);
+            } catch (LimitExceededException) {
+                $failures++;
+            }
+        }
+
+        self::assertSame(2, $failures);
     }
 
     public function testALongListIsMatchedWithAnOrdinaryPattern(): void

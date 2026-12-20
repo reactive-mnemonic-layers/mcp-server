@@ -32,12 +32,15 @@ final readonly class PatternMatcher
      */
     public function matches(string $pattern, string $text): bool
     {
+        // The library goes on with other patterns while an exception is on its way.
+        $this->limits->spend(0);
+
         $start = hrtime(true);
         $result = preg_match(Helper::patternToRegex($pattern), $text);
         // PHP only limits a single match. The time is all that tells how much work one was.
         $this->limits->spendTime(hrtime(true) - $start);
         if ($result === false) {
-            throw new LimitExceededException('The value takes too much work to validate');
+            $this->limits->exhaust();
         }
 
         return $result === 1;

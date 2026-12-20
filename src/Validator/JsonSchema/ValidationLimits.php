@@ -2,6 +2,8 @@
 
 namespace Alcedo\Rml\McpServer\Validator\JsonSchema;
 
+use Closure;
+
 /**
  * Counts the work of one validation. A schema can take exponentially more work than its
  * size suggests (nested "anyOf"), or never end (a "$ref" to itself).
@@ -27,9 +29,24 @@ final class ValidationLimits
     private const int NANOSECONDS_PER_STEP = 10_000;
 
     /**
-     * @var int The nanoseconds spent that are not worth an evaluation yet.
+     * @var int The nanoseconds that count as work.
      */
     private int $nanoseconds = 0;
+
+    /**
+     * @var bool Whether nothing more may be done, whatever the counts are.
+     */
+    private bool $isExhausted = false;
+
+    /**
+     * @var Closure(): int Tells how many nanoseconds this process has been running on a CPU.
+     */
+    private readonly Closure $cpuTime;
+
+    /**
+     * @var int What the CPU time was when the validation began.
+     */
+    private readonly int $startedAt;
 
     /**
      * @var int How many evaluations are running inside each other.
@@ -40,6 +57,20 @@ final class ValidationLimits
      * @var int How many evaluations were started.
      */
     private int $steps = 0;
+
+    /**
+     * @param (Closure(): int)|null $cpuTime Replaces the CPU time of the process, for tests.
+     */
+    public function __construct(?Closure $cpuTime = null)
+    {
+        $this->cpuTime = $cpuTime ?? static function (): int {
+            $usage = getrusage();
+
+            return ($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) * 1_000_000_000
+                + ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) * 1_000;
+        };
+        $this->startedAt = ($this->cpuTime)();
+    }
 
     /**
      * Called before a subschema is evaluated.
@@ -66,8 +97,8 @@ final class ValidationLimits
     public function spend(int $steps): void
     {
         $this->steps += $steps;
-        if ($this->depth > self::MAX_DEPTH || $this->steps > self::MAX_STEPS) {
-            throw new LimitExceededException('The value takes too much work to validate');
+        if ($this->isExhausted || $this->depth > self::MAX_DEPTH || $this->isOutOfSteps()) {
+            $this->exhaust();
         }
     }
 
@@ -84,9 +115,38 @@ final class ValidationLimits
     public function spendTime(int $nanoseconds): void
     {
         $this->nanoseconds += $nanoseconds;
-        $steps = intdiv($this->nanoseconds, self::NANOSECONDS_PER_STEP);
-        $this->nanoseconds -= $steps * self::NANOSECONDS_PER_STEP;
-        $this->spend($steps);
+        $this->spend(0);
+    }
+
+    /**
+     * Ends the validation. Every later call for work fails too, so that nothing goes on while the
+     * exception is on its way.
+     *
+     * @return never
+     *
+     * @throws LimitExceededException Always.
+     */
+    public function exhaust(): never
+    {
+        $this->isExhausted = true;
+
+        throw new LimitExceededException('The value takes too much work to validate');
+    }
+
+    /**
+     * @return bool
+     */
+    private function isOutOfSteps(): bool
+    {
+        if ($this->steps + intdiv($this->nanoseconds, self::NANOSECONDS_PER_STEP) <= self::MAX_STEPS) {
+            return false;
+        }
+
+        // On a busy host the process may have waited for a CPU most of the time. The CPU time is
+        // not used in the first place, because asking for it takes longer than most matches.
+        $this->nanoseconds = min($this->nanoseconds, ($this->cpuTime)() - $this->startedAt);
+
+        return $this->steps + intdiv($this->nanoseconds, self::NANOSECONDS_PER_STEP) > self::MAX_STEPS;
     }
 
     /**
