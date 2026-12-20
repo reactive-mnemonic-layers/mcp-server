@@ -218,6 +218,37 @@ class MirroredHeadersTest extends TestCase
         return $tool;
     }
 
+    /**
+     * As in an asynchronous host: the first request waits while the application works, and the
+     * second one runs to its end meanwhile.
+     */
+    #[TestWith(['b', 400])]
+    #[TestWith(['a', 200])]
+    public function testACallIsCheckedWhenAnotherOneEndsMeanwhile(string $header, int $status): void
+    {
+        $tools = $this->createStub(ToolsContainer::class);
+        $tools->method('list')->willReturn([['name' => 'tool', 'inputSchema' => self::SCHEMA]]);
+        $tools->method('get')->willReturnCallback(static function (): \Closure {
+            if (\Fiber::getCurrent() !== null) {
+                \Fiber::suspend();
+            }
+
+            return static fn (string $region): string => 'ran';
+        });
+        $server = $this->server($tools);
+        $other = clone $server; // With the same McpProtocol.
+
+        $first = new \Fiber(
+            fn (): array => $this->call(['region' => 'a'], ['Mcp-Param-Region' => $header], server: $server)
+        );
+        $first->start();
+        self::assertSame(200, $this->call(['region' => 'c'], ['Mcp-Param-Region' => 'c'], server: $other)['status']);
+        $first->resume();
+
+        self::assertTrue($first->isTerminated());
+        self::assertSame($status, $first->getReturn()['status']);
+    }
+
     public function testTheSchemaIsFoundOnALaterPage(): void
     {
         $pages = [

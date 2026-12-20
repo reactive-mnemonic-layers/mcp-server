@@ -438,6 +438,27 @@ class ProgressTest extends TestCase
         self::assertSame('imported', $events[1]['result']['content'][0]['text']);
     }
 
+    public function testACallReportsWhenAnotherOneEndsMeanwhile(): void
+    {
+        $server = $this->server(
+            new ProgressTool(fn (Progress $progress): string => [$progress->report(1), 'done'][1]),
+            static function (): void {
+                if (\Fiber::getCurrent() !== null) {
+                    \Fiber::suspend();
+                }
+            }
+        );
+
+        $other = clone $server; // With the same McpProtocol.
+
+        $first = new \Fiber(fn (): string => (string) $this->handleHttp($server)[1]->getBody());
+        $first->start();
+        self::assertCount(2, $this->events((string) $this->handleHttp($other)[1]->getBody()));
+        $first->resume();
+
+        self::assertCount(2, $this->events($first->getReturn()));
+    }
+
     public function testAToolThatCannotBeClonedRunsWithoutProgress(): void
     {
         $tool = new class (fn (Progress $progress): string => [$progress->report(1), 'done'][1]) extends ProgressTool {
@@ -712,12 +733,16 @@ class ProgressTest extends TestCase
         return $tool instanceof \Closure ? new ProgressTool($tool) : $tool;
     }
 
-    private function server(mixed $tool): McpServer
+    private function server(mixed $tool, ?\Closure $beforeGet = null): McpServer
     {
         $tools = $this->createStub(ToolsContainer::class);
         $tools->method('has')->willReturn(true);
         $tools->method('list')->willReturn([]);
-        $tools->method('get')->willReturn($tool);
+        $tools->method('get')->willReturnCallback(static function () use ($tool, $beforeGet): mixed {
+            $beforeGet?->__invoke();
+
+            return $tool;
+        });
         $procedure = new ToolsProcedure($tools, logger: $this->logger);
         $container = $this->createStub(ContainerInterface::class);
         $container->method('has')->willReturn(true);

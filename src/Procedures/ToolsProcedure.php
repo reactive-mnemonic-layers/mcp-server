@@ -238,6 +238,10 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         array $inputResponses = [],
         array $_meta = []
     ): Result|ToolRun {
+        // Taken before any code of the application runs: that may wait, in an asynchronous host,
+        // and another request may replace them meanwhile. This call would then go unchecked.
+        $validator = $this->toolCallValidator;
+        $progressTransport = $this->progressTransport;
         $meta = $this->getServer()->meta();
         $resolved = false;
         $toolExists = null;
@@ -371,12 +375,12 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // only call()'s own flow should read that state.
             $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
-            $this->validateToolCall($tool, $name, $arguments);
+            $this->validateToolCall($validator, $tool, $name, $arguments);
             $toolInfo = $this->preToolExecution($tool, $name, $arguments);
             $run = fn (mixed $tool): Result => $this->runTool($tool, $name, $arguments, $toolInfo, $_meta, $meta);
 
             return $this->resolvePrimitiveObject($tool) instanceof RequireProgress
-                ? $this->runWithProgress($tool, $run, $name, $arguments, $_meta, $meta)
+                ? $this->runWithProgress($progressTransport, $tool, $run, $name, $arguments, $_meta, $meta)
                 : $run($tool);
         } catch (\Throwable $exception) {
             return $this->failedCall($exception, $name, $arguments, $meta, $resolved, $toolExists);
@@ -392,6 +396,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * So every run gets its own copy, also without progress, so that a tool does not behave
      * differently then. It is only made here, because rate-limit hooks may count in the tool.
      *
+     * @param ProgressTransport|null $transport The transport of this call, if it can send progress.
      * @param mixed $tool The tool resolved from the container: a {@see RequireProgress} object, a
      *                    pair of one and a method, or a closure made from a method of one.
      * @param \Closure(mixed): Result $run Runs it, see {@see self::runTool()}.
@@ -407,6 +412,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                    {@see self::failedCall()}.
      */
     private function runWithProgress(
+        ?ProgressTransport $transport,
         mixed $tool,
         \Closure $run,
         string $name,
@@ -427,7 +433,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         }
 
         $token = Progress::tokenFrom($_meta);
-        if (!$isCloneable || $token === null || $this->progressTransport?->acceptsProgress() !== true) {
+        if (!$isCloneable || $token === null || $transport?->acceptsProgress() !== true) {
             $theTool->setProgress(new Progress());
 
             return $run($tool);
@@ -933,6 +939,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * Has the transport check the call, if it needs to. Runs after the rate limiter, like
      * the validation of the arguments, so that a rejected call is counted too.
      *
+     * @param ToolCallValidator|null $validator The transport of this call, if it checks calls.
      * @param mixed $tool The tool resolved from the container.
      * @param string $name The tool name.
      * @param array $arguments The arguments of the call.
@@ -942,9 +949,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @throws DeliberateErrorException HEADER_MISMATCH if the check fails, INTERNAL_ERROR if
      *                                  the tool's schema cannot be found out.
      */
-    private function validateToolCall(mixed $tool, string $name, array $arguments): void
-    {
-        if ($this->toolCallValidator === null) {
+    private function validateToolCall(
+        ?ToolCallValidator $validator,
+        mixed $tool,
+        string $name,
+        array $arguments
+    ): void {
+        if ($validator === null) {
             return;
         }
 
@@ -967,7 +978,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         }
 
         try {
-            $this->toolCallValidator->validateToolCall($arguments, is_array($schema) ? $schema : []);
+            $validator->validateToolCall($arguments, is_array($schema) ? $schema : []);
         } catch (HeaderMismatchException $exception) {
             throw DeliberateErrorException::of(
                 McpErrorCodes::HEADER_MISMATCH,

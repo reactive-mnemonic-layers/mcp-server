@@ -123,9 +123,6 @@ class McpServer
         }
 
         $this->mcpProtocol->init($server, $this->transport instanceof StreamingTransport);
-        $this->mcpProtocol->setToolCallValidator(
-            $this->transport instanceof ToolCallValidator ? $this->transport : null
-        );
         $rpcRequest = null;
         try {
             $this->transport->validateInput();
@@ -142,6 +139,11 @@ class McpServer
         }
 
         $this->cancelSubscription($rpcRequest);
+        // Both right before the execution: in an asynchronous host, reading the request may wait,
+        // and another request may set and reset them meanwhile.
+        $this->mcpProtocol->setToolCallValidator(
+            $this->transport instanceof ToolCallValidator ? $this->transport : null
+        );
         // A notification gets no answer, so nothing may come before it either.
         $this->mcpProtocol->setProgressTransport(
             $this->transport instanceof ProgressTransport
