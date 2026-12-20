@@ -373,14 +373,20 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // even for a call that is then denied, so a shared (singleton) tool keeps
             // that denied call's requestState/_meta until its next call overwrites it;
             // only call()'s own flow should read that state.
-            $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
+            $wire = fn (?object $theTool) => $this->wireMultiRoundTripRequest(
+                $theTool,
+                $inputResponses,
+                $requestState,
+                $_meta
+            );
+            $wire($this->resolvePrimitiveObject($tool));
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $this->validateToolCall($validator, $tool, $name, $arguments);
             $toolInfo = $this->preToolExecution($tool, $name, $arguments);
             $run = fn (mixed $tool): Result => $this->runTool($tool, $name, $arguments, $toolInfo, $_meta, $meta);
 
             return $this->resolvePrimitiveObject($tool) instanceof RequireProgress
-                ? $this->runWithProgress($progressTransport, $tool, $run, $name, $arguments, $_meta, $meta)
+                ? $this->runWithProgress($progressTransport, $tool, $wire, $run, $name, $arguments, $_meta, $meta)
                 : $run($tool);
         } catch (\Throwable $exception) {
             return $this->failedCall($exception, $name, $arguments, $meta, $resolved, $toolExists);
@@ -399,6 +405,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param ProgressTransport|null $transport The transport of this call, if it can send progress.
      * @param mixed $tool The tool resolved from the container: a {@see RequireProgress} object, a
      *                    pair of one and a method, or a closure made from a method of one.
+     * @param \Closure(?object): void $wire Gives the tool object the state of this call.
      * @param \Closure(mixed): Result $run Runs it, see {@see self::runTool()}.
      * @param string $name The tool name.
      * @param array $arguments The arguments of the call.
@@ -414,6 +421,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     private function runWithProgress(
         ?ProgressTransport $transport,
         mixed $tool,
+        \Closure $wire,
         \Closure $run,
         string $name,
         array $arguments,
@@ -430,6 +438,9 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
                 is_array($tool) => [$theTool, $tool[1]],
                 default => $theTool,
             };
+            // Again, because the original may have got the state of another call since: the rate
+            // limiter and the container may wait, in an asynchronous host.
+            $wire($theTool);
         }
 
         $token = Progress::tokenFrom($_meta);

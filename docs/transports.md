@@ -248,6 +248,24 @@ HTTP/1.1 400 Bad Request
 > answered with an event stream (SSE). Every other response is a single JSON body. See
 > [Subscriptions](subscriptions.md#over-http) for how to emit the stream from your code.
 
+## Several requests in one process
+
+Some PHP servers handle many requests at once in one process, for example with Swoole, Revolt or
+Amp. When the code of one request waits, another request runs meanwhile. **The library does not
+support this while `handle()` runs:** call `handle()` for the next request only after it has
+returned for the last one.
+
+The reason is that the procedures, and the tools, prompts and resources container that your
+containers return, get the data of a request as state. If `handle()` is still running for one
+client when it starts for another, the first call can go on with the `_meta`, the request state or
+the input responses of the second client.
+
+- PHP-FPM, `php -S` and stdio are not affected: each process handles one request at a time.
+- Several **response bodies** may be open at the same time. You can call `handle()` while an event
+  stream of an earlier request is still being read.
+- To overlap `handle()` calls anyway, give every request its own objects: the `McpServer`, the
+  `McpProtocol`, the procedures, and the tools, prompts and resources container.
+
 ## Writing a custom transport
 
 Implement `Contract\Transport`, or extend `Transport\BaseTransport`, which already

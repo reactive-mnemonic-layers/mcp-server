@@ -8,6 +8,7 @@ use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\MultiRoundTripRequest;
 use Alcedo\Rml\McpServer\Contract\RequireMeta;
 use Alcedo\Rml\McpServer\Contract\RequireProgress;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
@@ -16,6 +17,7 @@ use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\McpServer;
+use Alcedo\Rml\McpServer\Model\MultiRoundTripRequestTrait;
 use Alcedo\Rml\McpServer\Model\ProgressAwareTrait;
 use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
 use Alcedo\Rml\McpServer\Model\Server;
@@ -438,6 +440,42 @@ class ProgressTest extends TestCase
         self::assertSame('imported', $events[1]['result']['content'][0]['text']);
     }
 
+    /**
+     * The container waits in list(), after the tool object has got the state of the call.
+     */
+    public function testAToolKeepsTheStateOfItsCallWhenAnotherOneEndsMeanwhile(): void
+    {
+        $tool = new class () implements MultiRoundTripRequest, RequireMeta, RequireProgress {
+            use MultiRoundTripRequestTrait;
+            use ProgressAwareTrait;
+            use RequestMetaAwareTrait;
+
+            public function __invoke(): string
+            {
+                return $this->getRequestMeta()['com.example/client'];
+            }
+        };
+        $server = $this->server($tool, beforeList: static function (): void {
+            if (\Fiber::getCurrent() !== null) {
+                \Fiber::suspend();
+            }
+        });
+        $other = clone $server; // With the same McpProtocol.
+        $call = fn (McpServer $server, string $client): string => json_decode(
+            (string) $this->handleHttp($server, ['com.example/client' => $client])[1]->getBody(),
+            true
+        )['result']['content'][0]['text'];
+
+        $first = new \Fiber(fn (): string => $call($server, 'alice'));
+        $first->start();
+        self::assertSame('bob', $call($other, 'bob'));
+        while (!$first->isTerminated()) {
+            $first->resume();
+        }
+
+        self::assertSame('alice', $first->getReturn());
+    }
+
     public function testACallReportsWhenAnotherOneEndsMeanwhile(): void
     {
         $server = $this->server(
@@ -733,11 +771,15 @@ class ProgressTest extends TestCase
         return $tool instanceof \Closure ? new ProgressTool($tool) : $tool;
     }
 
-    private function server(mixed $tool, ?\Closure $beforeGet = null): McpServer
+    private function server(mixed $tool, ?\Closure $beforeGet = null, ?\Closure $beforeList = null): McpServer
     {
         $tools = $this->createStub(ToolsContainer::class);
         $tools->method('has')->willReturn(true);
-        $tools->method('list')->willReturn([]);
+        $tools->method('list')->willReturnCallback(static function () use ($beforeList): array {
+            $beforeList?->__invoke();
+
+            return [];
+        });
         $tools->method('get')->willReturnCallback(static function () use ($tool, $beforeGet): mixed {
             $beforeGet?->__invoke();
 

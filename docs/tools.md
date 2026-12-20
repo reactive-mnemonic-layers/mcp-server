@@ -372,7 +372,8 @@ final class WhoAmI implements RequireMeta
 
 > If the container returns **the same instance** for every call (a shared service), the
 > injected state stays on the object until the next call overwrites it. Read it only while
-> `__invoke()` runs.
+> `__invoke()` runs. In a server that handles several requests at once in one process, see
+> [Several requests in one process](transports.md#several-requests-in-one-process).
 
 ## Reporting progress
 

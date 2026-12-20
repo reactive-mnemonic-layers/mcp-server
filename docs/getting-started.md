@@ -286,6 +286,10 @@ and return `$transport->getOutput()` from your controller. If you offer
 [subscriptions](subscriptions.md#over-http) or tools that
 [report progress](tools.md#reporting-progress), return it as a streamed response.
 
+> A process must finish `handle()` for one request before it starts the next. PHP-FPM always does.
+> If your server handles several requests at once in one process, as with Swoole or Amp, read
+> [Several requests in one process](transports.md#several-requests-in-one-process) first.
+
 See [Transports](transports.md) for the headers the HTTP transport requires and the
 HTTP status codes it returns.
 

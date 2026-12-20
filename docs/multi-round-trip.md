@@ -245,3 +245,7 @@ The client sends `requestState` back, and it can change it. **Never trust it**:
 If your container returns the same tool instance for every call, the state from the
 previous call stays on the object until the next call overwrites it. Read the state
 only while the tool runs, and do not keep it anywhere else.
+
+If your server handles several requests at once in one process, another client's call could
+overwrite the state too early. See
+[Several requests in one process](transports.md#several-requests-in-one-process).

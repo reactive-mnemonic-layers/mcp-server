@@ -13,6 +13,13 @@ Notable changes to `alcedo-rml/mcp-server`. Versions follow
   `Contract\ProgressTransport`. See [Reporting progress](docs/tools.md#reporting-progress)
   ([#70](https://github.com/reactive-mnemonic-layers/mcp-server/issues/70)).
 
+### Documentation
+
+- `handle()` calls on shared objects must not overlap in a server that handles several requests at
+  once in one process, such as Swoole, Revolt or Amp: one client's call could get the request data
+  of another. This also applies to 1.0.0. PHP-FPM and stdio are not affected. See
+  [Several requests in one process](docs/transports.md#several-requests-in-one-process).
+
 ## 1.0.0 - 2026-12-20
 
 The first stable release.
