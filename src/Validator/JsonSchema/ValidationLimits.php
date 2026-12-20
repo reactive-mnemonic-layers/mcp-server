@@ -154,7 +154,8 @@ final class ValidationLimits
         // On a busy host the process may have waited for a CPU most of the time. That is only
         // looked at here, because asking for the CPU time takes longer than most matches.
         $waited = ($this->waitingTime)();
-        $this->nanoseconds -= max(0.0, $waited - $this->waitedBefore);
+        // Never below zero: it may also have waited during other work, whose time is not in here.
+        $this->nanoseconds = max(0.0, $this->nanoseconds - max(0.0, $waited - $this->waitedBefore));
         $this->waitedBefore = $waited;
 
         return $this->nanoseconds > self::MAX_NANOSECONDS;

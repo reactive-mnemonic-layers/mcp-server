@@ -228,15 +228,17 @@ What to know when you write a schema:
   block the process for half a minute. Keep `pcre.jit` on, which is the default, because many
   patterns are slower without it.
 
-  The lower limit also rejects **some long valid texts**, from about 10,000 repetitions or steps
-  back. Typical patterns are:
+  The lower limit also rejects **some long valid texts**, typically from about 10,000 characters or
+  repetitions, with patterns such as:
 
   - A repeated group: `^(?:[A-Za-z0-9+/]{4})*$` fails from about 40,000 characters. Repeat a single
     character class instead, such as `^[A-Za-z0-9+/]*$`.
-  - A lazy quantifier: `^.*?foo$` fails from about 10,000 characters. Use `foo$`.
-  - A `.*` in the middle: `foo.*bar` fails if more than about 10,000 characters follow the `bar`.
+  - A lazy quantifier: `^.*?foo$`. Use `foo$`.
+  - A `.*` in the middle or in a lookahead: `foo.*bar` or `^(?!.*foo)`.
 
-  Without `pcre.jit`, more patterns are affected, such as the lookahead `^(?!.*foo)`. Test your patterns with the longest text you allow, or check it in the tool.
+  Where exactly depends on the text, the version of PCRE and `pcre.jit`, so test your patterns with
+  the longest text you allow. **This applies to the output schema too**: the tool has already run
+  when its result is rejected. If a result can be that long, leave the `pattern` out there.
 
   The library cannot lower the limit if `ini_set()` is disabled, or if PHP-FPM sets the value with
   `php_admin_value`. Set `pcre.backtrack_limit` to 10,000 in the configuration of PHP then.

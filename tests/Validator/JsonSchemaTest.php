@@ -510,13 +510,14 @@ class JsonSchemaTest extends TestCase
 
     public function testTheTimeOfAllMatchesTogetherIsBounded(): void
     {
+        $schema = ['type' => 'array', 'items' => ['type' => 'string', 'not' => ['pattern' => '[a-z]{3,}\d']]];
+        $text = str_repeat('a', 1_000) . '!';
+        // PHP finishes each match, which takes a few milliseconds.
+        $this->validate($schema, array_fill(0, 10, $text));
+
         $start = hrtime(true);
         try {
-            // Each match takes about a millisecond, and is finished.
-            $this->validate(
-                ['type' => 'array', 'items' => ['type' => 'string', 'not' => ['pattern' => '^(a+)+$']]],
-                array_fill(0, 50_000, str_repeat('a', 18) . '!')
-            );
+            $this->validate($schema, array_fill(0, 50_000, $text));
             self::fail('The validation was not stopped.');
         } catch (ValidationException $exception) {
             self::assertSame('The value takes too much work to validate', $exception->getMessage());
@@ -554,6 +555,20 @@ class JsonSchemaTest extends TestCase
         // The same waiting time is not taken off twice.
         $this->expectException(LimitExceededException::class);
         $limits->spendTime(2.9e9);
+    }
+
+    public function testWaitingDuringOtherWorkIsNoCreditForMatches(): void
+    {
+        $waited = 0.0;
+        $limits = new ValidationLimits(static function () use (&$waited): float {
+            return $waited;
+        });
+
+        $waited = 20e9;
+        $limits->spendTime(3.1e9);
+
+        $this->expectException(LimitExceededException::class);
+        $limits->spendTime(3.1e9);
     }
 
     #[TestWith(['1000000'])]
