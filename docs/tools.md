@@ -218,12 +218,16 @@ What to know when you write a schema:
   long text, because the pattern needs too much backtracking, the value is rejected. Avoid patterns
   such as `(a|b)*`, write `[ab]*`.
 
-  **Always give a `maxLength` to a text with a `pattern` that comes from an untrusted client.** It
-  is checked before the pattern. The time of all matches together is limited to about 3 seconds, but
-  nothing can stop a match that has started: with a pattern such as `[a-z]{3,}\d`, a single text of
-  100,000 characters blocks the process for half a minute. The same goes for the names of properties
-  under `patternProperties`, which have no such limit unless `propertyNames` sets one. Keep
-  `pcre.jit` on, which is the default, because many patterns are even slower without it.
+  **Always give a `maxLength` to a text with a `pattern` that comes from an untrusted client**, and
+  a `propertyNames` with one to an object with `patternProperties`. They are checked first, but only
+  if they are in the same schema object, not behind a `$ref` or in another part of an `allOf`.
+
+  Without one, a long text can be slow or be rejected although it is valid. All matches together may
+  take about 3 seconds, which is checked after each match. For a single one, the library lowers
+  PHP's `pcre.backtrack_limit` to 10,000 during the validation, unless yours is lower. This stops
+  most slow matches, but not every one: with `[a-z]{3,}\d`, a text of 1 MB made for it can still
+  block the process for half a minute. Keep `pcre.jit` on, which is the default, because many
+  patterns are slower without it.
 - **`{}` and `[]` are the same empty array in PHP**, and `{"0": "a"}` is the same as `["a"]`. The
   schema decides which one it is, so always give a `type`. If both are allowed, or neither is named,
   the value is accepted if one of them matches. The tool gets the same PHP array in every case.

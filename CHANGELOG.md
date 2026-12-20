@@ -114,8 +114,9 @@ The first stable release.
   ([#79](https://github.com/reactive-mnemonic-layers/mcp-server/pull/79)).
 - A value is rejected if PHP cannot finish matching it against a `pattern` or `patternProperties`
   of the schema, or if all matches together take too long. A long text could get past a pattern
-  under `not`, and a list of texts could keep a process busy for minutes. A single long text still
-  can: give it a `maxLength`, see [Supported JSON Schema](docs/tools.md#supported-json-schema)
+  under `not`, and a list of texts could keep a process busy for minutes. During
+  a validation, `pcre.backtrack_limit` is at most 10,000. Still give long texts a `maxLength`, see
+  [Supported JSON Schema](docs/tools.md#supported-json-schema)
   ([#79](https://github.com/reactive-mnemonic-layers/mcp-server/pull/79)).
 
 ## 0.9.0 - 2026-12-19

@@ -526,46 +526,64 @@ class JsonSchemaTest extends TestCase
 
     public function testShortTimesAddUp(): void
     {
-        $cpuTime = 0;
-        $limits = new ValidationLimits(static function () use (&$cpuTime): int {
-            return $cpuTime;
-        });
-        $cpuTime = PHP_INT_MAX;
+        $limits = new ValidationLimits(static fn (): float => 0.0);
 
-        $this->expectException(LimitExceededException::class);
-
-        // 750,000 times are exactly the limit.
-        for ($i = 0; $i < 760_000; $i++) {
+        // Exactly the limit.
+        for ($i = 0; $i < 750_000; $i++) {
             $limits->spendTime(4_000);
         }
+
+        $this->expectException(LimitExceededException::class);
+        $limits->spendTime(1);
     }
 
     public function testTimeWithoutACpuDoesNotCount(): void
     {
-        $limits = new ValidationLimits(static fn (): int => 0);
-
-        $limits->spendTime(60_000_000_000);
-        $limits->spend(ValidationLimits::MAX_STEPS);
-
-        $this->expectException(LimitExceededException::class);
-        $limits->spend(1);
-    }
-
-    public function testStepsAreNotCountedAgainAsTime(): void
-    {
-        $cpuTime = 0;
-        $limits = new ValidationLimits(static function () use (&$cpuTime): int {
-            return $cpuTime;
+        $waited = 5e9;
+        $limits = new ValidationLimits(static function () use (&$waited): float {
+            return $waited;
         });
 
-        // 160,000 steps took most of the CPU time, and the process waited for the rest.
-        $limits->spend(160_000);
-        $cpuTime = 1_700_000_000;
-        $limits->spendTime(4_000_000_000);
-        $limits->spend(140_000);
+        // 290,000 steps used the CPU for 2.9 seconds. The matches need 0.2 more, but take 3.1.
+        $limits->spend(290_000);
+        $waited += 2.9e9;
+        $limits->spendTime(3.1e9);
+        $limits->spend(10_000);
 
+        // The same waiting time is not taken off twice.
         $this->expectException(LimitExceededException::class);
-        $limits->spend(1);
+        $limits->spendTime(2.9e9);
+    }
+
+    public function testASingleLongTextIsGivenUpEarly(): void
+    {
+        $limit = ini_get('pcre.backtrack_limit');
+        $start = hrtime(true);
+        try {
+            $this->validate(['type' => 'string', 'pattern' => '[a-z]{3,}\d'], str_repeat('a', 100_000) . '@');
+            self::fail('The validation was not stopped.');
+        } catch (ValidationException $exception) {
+            self::assertSame('The value takes too much work to validate', $exception->getMessage());
+        }
+
+        // About 20 seconds with the default limit of PHP.
+        self::assertLessThan(5, (hrtime(true) - $start) / 1e9);
+        self::assertSame($limit, ini_get('pcre.backtrack_limit'));
+    }
+
+    public function testALowerBacktrackLimitIsKept(): void
+    {
+        $limit = ini_set('pcre.backtrack_limit', '100');
+        try {
+            // Needs more than 100, but less than 10,000.
+            $this->validate(['type' => 'string', 'pattern' => '[a-z]{3,}\d'], str_repeat('a', 1_000) . '@');
+            self::fail('The configured limit was raised.');
+        } catch (ValidationException $exception) {
+            self::assertSame('The value takes too much work to validate', $exception->getMessage());
+            self::assertSame('100', ini_get('pcre.backtrack_limit'));
+        } finally {
+            ini_set('pcre.backtrack_limit', $limit);
+        }
     }
 
     public function testManyCheapMatchesAreBoundedToo(): void

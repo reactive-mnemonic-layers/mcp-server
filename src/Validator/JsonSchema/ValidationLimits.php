@@ -25,14 +25,14 @@ final class ValidationLimits
 
     /**
      * How long work may take in total whose amount only shows in its time. About as long as
-     * {@see self::MAX_STEPS}, but counted apart from them.
+     * {@see self::MAX_STEPS}, but counted apart from them. Too much for an integer of 32 bits.
      */
-    public const int MAX_NANOSECONDS = 3_000_000_000;
+    public const float MAX_NANOSECONDS = 3e9;
 
     /**
-     * @var int How long the work took that is measured.
+     * @var float How long the work took that is measured.
      */
-    private int $nanoseconds = 0;
+    private float $nanoseconds = 0.0;
 
     /**
      * @var bool Whether nothing more may be done, whatever the counts are.
@@ -40,14 +40,15 @@ final class ValidationLimits
     private bool $isExhausted = false;
 
     /**
-     * @var Closure(): int Tells how many nanoseconds this process has been running on a CPU.
+     * @var Closure(): float Tells how many nanoseconds this process has been without a CPU, from
+     *                       any starting point.
      */
-    private readonly Closure $cpuTime;
+    private readonly Closure $waitingTime;
 
     /**
-     * @var int What the CPU time was when the validation began.
+     * @var float What the waiting time was when it was last taken off.
      */
-    private readonly int $startedAt;
+    private float $waitedBefore;
 
     /**
      * @var int How many evaluations are running inside each other.
@@ -60,17 +61,18 @@ final class ValidationLimits
     private int $steps = 0;
 
     /**
-     * @param (Closure(): int)|null $cpuTime Replaces the CPU time of the process, for tests.
+     * @param (Closure(): float)|null $waitingTime Replaces the waiting time, for tests.
      */
-    public function __construct(?Closure $cpuTime = null)
+    public function __construct(?Closure $waitingTime = null)
     {
-        $this->cpuTime = $cpuTime ?? static function (): int {
+        $this->waitingTime = $waitingTime ?? static function (): float {
             $usage = getrusage();
+            $cpuTime = ($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) * 1e9
+                + ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) * 1e3;
 
-            return ($usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']) * 1_000_000_000
-                + ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) * 1_000;
+            return hrtime(true) - $cpuTime;
         };
-        $this->startedAt = ($this->cpuTime)();
+        $this->waitedBefore = ($this->waitingTime)();
     }
 
     /**
@@ -106,13 +108,13 @@ final class ValidationLimits
     /**
      * Called for work whose amount only shows in the time it takes.
      *
-     * @param int $nanoseconds How long it took.
+     * @param float $nanoseconds How long it took.
      *
      * @return void
      *
      * @throws LimitExceededException If that would be too much.
      */
-    public function spendTime(int $nanoseconds): void
+    public function spendTime(float $nanoseconds): void
     {
         $this->nanoseconds += $nanoseconds;
         if ($this->isExhausted || $this->isOutOfTime()) {
@@ -144,9 +146,11 @@ final class ValidationLimits
             return false;
         }
 
-        // On a busy host the process may have waited for a CPU most of the time. The CPU time is
-        // not used in the first place, because asking for it takes longer than most matches.
-        $this->nanoseconds = min($this->nanoseconds, ($this->cpuTime)() - $this->startedAt);
+        // On a busy host the process may have waited for a CPU most of the time. That is only
+        // looked at here, because asking for the CPU time takes longer than most matches.
+        $waited = ($this->waitingTime)();
+        $this->nanoseconds -= max(0.0, $waited - $this->waitedBefore);
+        $this->waitedBefore = $waited;
 
         return $this->nanoseconds > self::MAX_NANOSECONDS;
     }
