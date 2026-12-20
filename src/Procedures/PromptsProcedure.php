@@ -6,8 +6,10 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\ProvideInputRequests;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
 use Alcedo\Rml\McpServer\Exception\DeliberateErrorException;
+use Alcedo\Rml\McpServer\Exception\InvalidInputRequestsException;
 use Alcedo\Rml\McpServer\Exception\MissingPromptArgumentException;
 use Alcedo\Rml\McpServer\Exception\ValidationException;
 use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
@@ -30,6 +32,7 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
     use ServerAwareTrait;
     use ReservedMetaTrait;
     use SanitizesCalledCodeErrorsTrait;
+    use ChecksInputRequestsTrait;
 
     /**
      * Constructor method.
@@ -78,16 +81,22 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * `com.alcedo-rml/` namespace this package reserves for its own `_meta`
      * extensions stripped first — see {@see ReservedMetaTrait}.
      *
+     * A prompt that implements {@see ProvideInputRequests} may ask the client for input
+     * instead. That result is sent as is, without the `_meta` of the server or the prompt,
+     * as for a tool or resources container.
+     *
      * @param string $name The prompt name to resolve.
      * @param array $arguments Arguments used to build the prompt's messages.
      * @param string $requestState Request state if a multi-round-trip request is used.
      * @param array $inputResponses The client's answers to a previous round of input requests.
      * @param array $_meta The request's `_meta` bag.
      *
-     * @return Result
+     * @return Result A {@see GetPromptResult}, or the input the prompt asks the client for.
      *
      * @throws ErrorException INVALID_PARAMS, among others, when the container returns
      *                        anything other than a {@see Prompt} (e.g. null) for $name.
+     *                        MISSING_REQUIRED_CLIENT_CAPABILITY when the prompt asks for input
+     *                        the client did not declare support for.
      */
     public function get(
         string $name,
@@ -116,6 +125,13 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $prompt->setRequestState($requestState);
             $prompt->setMeta($_meta);
 
+            $inputRequests = $prompt instanceof ProvideInputRequests ? $prompt->getInputRequests($arguments) : null;
+            if ($inputRequests !== null) {
+                $this->assertClientSupportsInputRequests($inputRequests, $_meta, ['prompt' => $name]);
+
+                return $inputRequests;
+            }
+
             // Build the messages with the provided arguments
             $prompt->buildPromptMessages($arguments);
 
@@ -123,8 +139,8 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
 
             return new GetPromptResult('complete', $prompt->messages, $prompt->description, $meta);
         } catch (DeliberateErrorException $exception) {
-            // Composed above (an unknown prompt): passed to the client as-is, not
-            // sanitized by the ErrorException branch below.
+            // Composed above (an unknown prompt, or input the client cannot give): passed
+            // to the client as-is, not sanitized by the ErrorException branch below.
             throw $exception;
         } catch (MissingPromptArgumentException $exception) {
             // The prompt's own check of the CLIENT's arguments. Only the argument's name
@@ -156,6 +172,9 @@ class PromptsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // reaches the client.
             $this->logCalledCodeProtocolError('warning', 'Prompt raised a protocol error', ['prompt' => $name], $exception);
             throw $this->sanitizeCalledCodeError($exception, ['prompt' => $name]);
+        } catch (InvalidInputRequestsException $exception) {
+            $this->logCalledCodeFailure('error', 'Called code returned invalid input requests', ['prompt' => $name], $exception);
+            throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, ['prompt' => $name]);
         } catch (ValidationException $exception) {
             // From the container, the prompt's hooks, or its message building (e.g. a
             // model built from server-side data): still the request being rejected, but

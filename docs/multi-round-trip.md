@@ -33,7 +33,7 @@ sequenceDiagram
 |-----------|--------------------|----------------------------------|
 | Tool object (`tools/call`) | ✅ when it implements `MultiRoundTripRequest` | ✅ return it from the tool |
 | Resources container (`resources/read`) | ✅ when it implements `MultiRoundTripRequest` | ✅ return it from `read()` |
-| `Prompt` (`prompts/get`) | ✅ always (`Prompt` implements the interface) | ❌ `prompts/get` always returns `GetPromptResult` |
+| `Prompt` (`prompts/get`) | ✅ always (`Prompt` implements the interface) | ✅ return it from `getInputRequests()` of a prompt that implements `ProvideInputRequests` |
 
 `requestState`, `inputResponses` and `_meta` (through `RequireMeta`) are set **before**
 the primitive runs. For tools they are set even before the rate-limit check, so a
@@ -99,6 +99,66 @@ The client then sends the request again:
   "_meta":{ ... }}}
 ```
 
+## Example: a prompt that asks for input
+
+A prompt has no method that returns a result, so it implements `Contract\ProvideInputRequests`.
+`getInputRequests()` runs for every `prompts/get`, before `buildPromptMessages()`. Return the
+input requests, or `null` to build the messages:
+
+```php
+use Alcedo\Rml\McpServer\Contract\ProvideInputRequests;
+use Alcedo\Rml\McpServer\Model\Annotations;
+use Alcedo\Rml\McpServer\Model\ElicitRequest;
+use Alcedo\Rml\McpServer\Result\InputRequestsResult;
+use Alcedo\Rml\McpServer\Result\Prompt\Prompt;
+use Alcedo\Rml\McpServer\Result\Prompt\PromptMessage;
+use Alcedo\Rml\McpServer\Role;
+
+final class ReleaseNotesPrompt extends Prompt implements ProvideInputRequests
+{
+    public function __construct()
+    {
+        parent::__construct('release_notes', messages: [
+            new PromptMessage(Role::User, 'Write release notes for {audience}.'),
+        ]);
+    }
+
+    public function getInputRequests(array $arguments): ?InputRequestsResult
+    {
+        if ($this->audience() !== null) {
+            return null;
+        }
+
+        return new InputRequestsResult([
+            'audience' => ElicitRequest::form('Who will read the notes?', [
+                'type' => 'object',
+                'properties' => ['audience' => ['type' => 'string']],
+                'required' => ['audience'],
+            ]),
+        ], '');
+    }
+
+    public function buildPromptMessages(array $arguments, ?Annotations $annotations = null): void
+    {
+        parent::buildPromptMessages(['audience' => $this->audience()] + $arguments, $annotations);
+    }
+
+    private function audience(): ?string
+    {
+        $answer = $this->getInputResponses()['audience'] ?? null;
+        if (($answer['action'] ?? null) !== 'accept') {
+            return $answer === null ? null : 'everyone';   // the user declined: use a default
+        }
+
+        return (string) ($answer['content']['audience'] ?? 'everyone');
+    }
+}
+```
+
+The arguments are not checked yet when `getInputRequests()` runs, so a prompt can also ask for a
+required argument that is missing. It then has to add the answer to the arguments in
+`buildPromptMessages()`, as above.
+
 ## Elicitation requests
 
 `Model\ElicitRequest` builds the `elicitation/create` input requests:
@@ -120,7 +180,7 @@ an `InvalidInputRequestsException`.
 ## What the client can do
 
 A client declares in the `_meta` of every request which input it can give. The server must not
-ask for anything else, so the library checks the result of your tool or resources container
+ask for anything else, so the library checks the result of your tool, prompt or resources container
 before it is sent:
 
 | Input request | Capability it needs |

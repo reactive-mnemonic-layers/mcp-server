@@ -9,16 +9,16 @@ use Alcedo\Rml\McpServer\Result\Result;
 
 /**
  * Keeps a result that asks the client for input from being sent to a client that cannot
- * give it. Shared by the procedures whose tool or container can return such a result.
+ * give it. Shared by the procedures whose tool, prompt or container can return such a result.
  *
  * The using class must also use {@see SanitizesCalledCodeErrorsTrait}.
  */
 trait ChecksInputRequestsTrait
 {
     /**
-     * @param Result $result The result that a tool or container returned.
+     * @param Result $result The result that a tool, prompt or container returned.
      * @param array $_meta The request's `_meta` bag, with the client's capabilities.
-     * @param array $context Identifying context (e.g. the tool or resource), also the
+     * @param array $context Identifying context (e.g. the tool, prompt or resource), also the
      *                       client-visible data of an internal error.
      *
      * @return void
@@ -49,7 +49,7 @@ trait ChecksInputRequestsTrait
             }
             $missing = ClientCapabilities::fromMeta($_meta)->missingFor($inputRequests);
         } catch (\Throwable $exception) {
-            // The fault of the tool or container, whatever it raised.
+            // The fault of the tool, prompt or container, whatever it raised.
             $this->logCalledCodeFailure('error', 'Called code returned invalid input requests', $context, $exception);
             throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $exception, $context);
         }

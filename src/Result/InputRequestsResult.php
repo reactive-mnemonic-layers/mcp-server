@@ -5,9 +5,9 @@ namespace Alcedo\Rml\McpServer\Result;
 use Alcedo\Rml\McpServer\Exception\InvalidInputRequestsException;
 
 /**
- * The result returned when a tool pauses execution to ask the client for
- * more input, carrying the pending input requests and the opaque request
- * state needed to resume, as part of an MCP multi-round-trip exchange.
+ * The result returned when a tool, prompt or resources container pauses execution
+ * to ask the client for more input, carrying the pending input requests and the
+ * opaque request state needed to resume, as part of an MCP multi-round-trip exchange.
  */
 readonly class InputRequestsResult extends Result
 {
