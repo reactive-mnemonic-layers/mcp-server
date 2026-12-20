@@ -105,6 +105,10 @@ will become part of the notes of the first tagged release.
 
 ### Added
 
+- Every pull request is tested on GitHub Actions: on PHP 8.4 and 8.5, with the lowest and the
+  newest dependencies, and with the MCP conformance suite. See
+  [Development](docs/development.md#continuous-integration)
+  ([#68](https://github.com/reactive-mnemonic-layers/mcp-server/issues/68)).
 - A prompt can ask the client for input: implement `Contract\ProvideInputRequests`. The input
   requests are checked against the client's capabilities, as for tools and resources. Other
   prompts are not affected
