@@ -10,6 +10,9 @@ use Alcedo\Rml\McpServer\Progress\Progress;
  * If the client asked for progress, such a tool runs in a {@see \Fiber}, and is paused while
  * a report is sent. Code in it that suspends the fiber itself, such as that of an event loop,
  * gets an exception then.
+ *
+ * Every run gets its own copy of the tool, because another call can start while it is paused. A
+ * tool that cannot be cloned runs without progress.
  */
 interface RequireProgress
 {

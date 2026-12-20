@@ -373,12 +373,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
             $this->validateToolCall($tool, $name, $arguments);
             $toolInfo = $this->preToolExecution($tool, $name, $arguments);
-            $run = fn (): Result => $this->runTool($tool, $name, $arguments, $toolInfo, $_meta, $meta);
-            $theTool = $this->resolvePrimitiveObject($tool);
+            $run = fn (mixed $tool): Result => $this->runTool($tool, $name, $arguments, $toolInfo, $_meta, $meta);
 
-            return $theTool instanceof RequireProgress
-                ? $this->runWithProgress($theTool, $run, $name, $arguments, $_meta, $meta)
-                : $run();
+            return $this->resolvePrimitiveObject($tool) instanceof RequireProgress
+                ? $this->runWithProgress($tool, $run, $name, $arguments, $_meta, $meta)
+                : $run($tool);
         } catch (\Throwable $exception) {
             return $this->failedCall($exception, $name, $arguments, $meta, $resolved, $toolExists);
         }
@@ -388,8 +387,14 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * Runs a tool that reports progress. If the client asked for it and the transport can send
      * it, the tool runs in a fiber, so that it can be paused while a report is sent.
      *
-     * @param RequireProgress $tool The tool.
-     * @param \Closure(): Result $run Runs it, see {@see self::runTool()}.
+     * Another call can start during such a pause. The container may return the same object for
+     * it, and would then have this call send its reports, and read the state, of the other client.
+     * So every run gets its own copy, also without progress, so that a tool does not behave
+     * differently then. It is only made here, because rate-limit hooks may count in the tool.
+     *
+     * @param mixed $tool The tool resolved from the container: a {@see RequireProgress} object, or
+     *                    a pair of one and a method.
+     * @param \Closure(mixed): Result $run Runs it, see {@see self::runTool()}.
      * @param string $name The tool name.
      * @param array $arguments The arguments of the call.
      * @param array $_meta The request's `_meta` bag.
@@ -402,29 +407,36 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      *                    {@see self::failedCall()}.
      */
     private function runWithProgress(
-        RequireProgress $tool,
+        mixed $tool,
         \Closure $run,
         string $name,
         array $arguments,
         array $_meta,
         array $meta
     ): Result|ToolRun {
-        $token = Progress::tokenFrom($_meta);
-        if ($token === null || $this->progressTransport?->acceptsProgress() !== true) {
-            $tool->setProgress(new Progress());
-
-            return $run();
+        $theTool = $this->resolvePrimitiveObject($tool);
+        $isCloneable = new \ReflectionClass($theTool)->isCloneable();
+        if ($isCloneable) {
+            $theTool = clone $theTool;
+            $tool = is_array($tool) ? [$theTool, $tool[1]] : $theTool;
         }
 
-        $toolRun = new ToolRun($token, function () use ($run, $name, $arguments, $meta): Result {
+        $token = Progress::tokenFrom($_meta);
+        if (!$isCloneable || $token === null || $this->progressTransport?->acceptsProgress() !== true) {
+            $theTool->setProgress(new Progress());
+
+            return $run($tool);
+        }
+
+        $toolRun = new ToolRun($token, function () use ($run, $tool, $name, $arguments, $meta): Result {
             try {
-                return $run();
+                return $run($tool);
             } catch (\Throwable $exception) {
                 // Here, because call() may have returned by now.
                 return $this->failedCall($exception, $name, $arguments, $meta, true, true);
             }
         });
-        $tool->setProgress($toolRun->progress);
+        $theTool->setProgress($toolRun->progress);
 
         return $toolRun->start() ?? $toolRun;
     }

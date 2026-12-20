@@ -63,10 +63,10 @@ flowchart TD
    looked at here too, so that a tool does not run in vain. Arguments that fail validation are the client's
    fault (`-32602`, with the message).
 6. **Invoke.** A value that can be run is called with **named** arguments. Anything else is
-   static content. See [Tools](tools.md#what-get-may-return). If the object implements
-   `RequireProgress`, the request has a `progressToken` and the transport can send progress, this
-   step and the next ones run in a fiber. At the first report, `call()` returns a `ToolRun`, and
-   the transport lets the tool go on from there. Failures are classified the same way, by
+   static content. See [Tools](tools.md#what-get-may-return). An object that implements
+   `RequireProgress` is cloned first, so that two calls cannot mix up their state. If the
+   request has a `progressToken` and the transport can send progress, this step and the next ones
+   run in a fiber. At the first report, `call()` returns a `ToolRun`, and the transport lets the tool go on from there. Failures are classified the same way, by
    `failedCall()`, but reach the client as the last message of the stream. If the tool ends
    without a report, nothing is different.
 7. **Body exceptions** are classified right where the tool is invoked (diagram above).

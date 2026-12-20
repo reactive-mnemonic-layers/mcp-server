@@ -421,8 +421,10 @@ The total and the message are optional. A report is only sent if the client aske
   `LogicException`. Do not report while an output buffer of the tool (`ob_start()`) is open: over
   HTTP, it would swallow the event.
 
-If the container returns the same instance for every call, read the note above: the same goes
-for the progress.
+Every call runs on its own **copy** of the tool object (`clone`), because another call can start
+while one is paused. What the tool changes in its own properties while it runs is therefore gone
+afterwards. Objects it refers to are shared as usual. A tool that cannot be cloned runs without
+progress.
 
 ## Pagination
 

@@ -8,12 +8,16 @@ use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Factory\RequestFactory;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
+use Alcedo\Rml\McpServer\Contract\RequireMeta;
+use Alcedo\Rml\McpServer\Contract\RequireProgress;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\Transport;
 use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\ToolExecutionException;
 use Alcedo\Rml\McpServer\McpProtocol;
 use Alcedo\Rml\McpServer\McpServer;
+use Alcedo\Rml\McpServer\Model\ProgressAwareTrait;
+use Alcedo\Rml\McpServer\Model\RequestMetaAwareTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Procedures\ToolsProcedure;
 use Alcedo\Rml\McpServer\Progress\Progress;
@@ -288,6 +292,64 @@ class ProgressTest extends TestCase
         self::assertSame(-32603, $invalid['error']['code']);
     }
 
+    /**
+     * As in a server that sends several responses at the same time.
+     */
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function testCallsOfASharedToolDoNotMix(bool $asPair): void
+    {
+        $tool = new class () implements RequireMeta, RequireProgress {
+            use ProgressAwareTrait;
+            use RequestMetaAwareTrait;
+
+            public function __invoke(): string
+            {
+                foreach ([1, 2] as $step) {
+                    $this->reportProgress($step, message: $this->getRequestMeta()['com.example/client']);
+                }
+
+                return $this->getRequestMeta()['com.example/client'];
+            }
+        };
+        $server = $this->server($asPair ? [$tool, '__invoke'] : $tool);
+        $bodies = [];
+        foreach (['alice', 'bob'] as $client) {
+            $bodies[$client] = $this->handleHttp(
+                $server,
+                ['progressToken' => $client, 'com.example/client' => $client]
+            )[1]->getBody();
+        }
+
+        $events = ['alice' => [], 'bob' => []];
+        while (!$bodies['alice']->eof() || !$bodies['bob']->eof()) {
+            foreach ($bodies as $client => $body) {
+                array_push($events[$client], ...$this->events($body->read(8192)));
+            }
+        }
+
+        foreach ($events as $client => $messages) {
+            self::assertCount(3, $messages);
+            self::assertSame([$client, $client], array_column(array_column($messages, 'params'), 'progressToken'));
+            self::assertSame([$client, $client], array_column(array_column($messages, 'params'), 'message'));
+            self::assertSame($client, $messages[2]['result']['content'][0]['text']);
+        }
+    }
+
+    public function testAToolThatCannotBeClonedRunsWithoutProgress(): void
+    {
+        $tool = new class (fn (Progress $progress): string => [$progress->report(1), 'done'][1]) extends ProgressTool {
+            private function __clone()
+            {
+            }
+        };
+
+        $response = $this->http($tool);
+
+        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
+        self::assertSame('done', json_decode((string) $response->getBody(), true)['result']['content'][0]['text']);
+    }
+
     public function testClosingTheStreamStopsTheTool(): void
     {
         $steps = [];
@@ -493,7 +555,7 @@ class ProgressTest extends TestCase
      * @return array{Response, ResponseInterface}
      */
     private function handleHttp(
-        \Closure|ProgressTool $tool,
+        \Closure|ProgressTool|McpServer $tool,
         array $meta = ['progressToken' => 'abc'],
         string $accept = 'application/json, text/event-stream',
         array $arguments = [],
@@ -508,7 +570,7 @@ class ProgressTest extends TestCase
         ], json_encode($this->message($meta, $arguments, 1), JSON_PRESERVE_ZERO_FRACTION)), new HttpResponse(
             headers: ['Content-Type' => 'application/json']
         ));
-        $server = $this->server($tool)->withTransport($transport);
+        $server = ($tool instanceof McpServer ? $tool : $this->server($tool))->withTransport($transport);
         if ($devMode) {
             $server->inDevMode();
         }
@@ -543,7 +605,7 @@ class ProgressTest extends TestCase
         return $id === null ? $message : $message + ['id' => $id];
     }
 
-    private function server(\Closure|ProgressTool $tool): McpServer
+    private function server(mixed $tool): McpServer
     {
         $tools = $this->createStub(ToolsContainer::class);
         $tools->method('has')->willReturn(true);
