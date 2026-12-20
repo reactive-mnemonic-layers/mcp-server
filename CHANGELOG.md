@@ -105,6 +105,8 @@ will become part of the notes of the first tagged release.
 
 ### Added
 
+- A `LICENSE` file with the text of the MIT license that `composer.json` declares
+  ([#66](https://github.com/reactive-mnemonic-layers/mcp-server/issues/66)).
 - `Model\ClientCapabilities`: what the client declared in the `_meta` of a request
   ([#49](https://github.com/reactive-mnemonic-layers/mcp-server/issues/49)).
 - JSON Schema 2020-12 and draft-07 for the input and output of tools, and

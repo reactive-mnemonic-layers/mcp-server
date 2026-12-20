@@ -7,6 +7,7 @@
 ├── composer.json
 ├── phpunit.xml.dist
 ├── CHANGELOG.md          # notable changes and upgrade steps
+├── LICENSE               # MIT
 ├── examples/
 │   ├── server.php        # a complete server configurations: tools, prompts, resources, completions, subscriptions
 │   ├── stdio.php         # stdio bootstrap: serve() until EOF
