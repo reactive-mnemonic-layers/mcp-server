@@ -364,6 +364,25 @@ class SubscriptionTest extends TestCase
         self::assertSame('notifications/tools/list_changed', $this->receive()['method']);
     }
 
+    public function testStdioDoesNotTakeAHugeNumberForAnotherId(): void
+    {
+        $this->start();
+        $this->send('subscriptions/listen', ['notifications' => ['toolsListChanged' => true]], 0);
+        $this->receive();
+
+        // As an integer, this would be 0.
+        $this->send('notifications/cancelled', ['requestId' => 1e300], null);
+        $this->send('tools/call', ['name' => 'touch'], 2);
+
+        self::assertSame(2, $this->receive()['id']);
+        self::assertSame('notifications/tools/list_changed', $this->receive()['method']);
+
+        $this->send('notifications/cancelled', ['requestId' => -0.0], null);
+        $this->send('tools/call', ['name' => 'touch'], 3);
+        self::assertSame(3, $this->receive()['id']);
+        $this->assertNothingIsReceived();
+    }
+
     public function testStdioEndsSubscriptionsWithAResponseWhenTheInputCloses(): void
     {
         $this->start();

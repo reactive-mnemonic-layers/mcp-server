@@ -32,8 +32,10 @@ abstract class BaseTransport implements Transport
 
     /**
      * The largest integer a float represents exactly, without also standing for others.
+     *
+     * @internal
      */
-    private const int MAX_SAFE_INTEGER = 2 ** 53 - 1;
+    public const int MAX_SAFE_INTEGER = 2 ** 53 - 1;
 
     /**
      * @var RequestFactory|null Lazily built, then reused for every message this
