@@ -66,6 +66,7 @@ tests/Conformance/run.sh --scenario tools-list --verbose  # one scenario
 
 Scenarios that are known to fail are listed in `tests/Conformance/expected-failures.yml`. The run
 fails if any other scenario fails, and also if a listed one passes: remove it from the list then.
+Currently, none is listed.
 
 ## Continuous integration
 
@@ -124,7 +125,8 @@ surprised by them:
 
 | Area | Limitation |
 |------|------------|
-| Streaming | Only `subscriptions/listen` is streamed. A tool cannot send `notifications/progress` or `notifications/message` while it runs. |
+| Streaming | A tool can send `notifications/progress` while it runs, but not `notifications/message`. Prompts and resources can send neither. Over stdio, a running call cannot be cancelled. |
+| Concurrency | `handle()` calls on shared objects must not overlap, or one client's call can get the request data of another. See [Several requests in one process](transports.md#several-requests-in-one-process). |
 | Batches | JSON-RPC batches are rejected by both transports. |
 | Pagination | `tools/list` calls `ToolsContainer::list()` twice per request, because the second page tells it whether to return a `nextCursor`. `prompts/list`, `resources/list` and `resources/templates/list` pass the cursor on but never return a `nextCursor`. |
 | Subscriptions | `InMemoryNotificationEmitter` works for one process only. Over HTTP, every open subscription occupies a PHP worker. On Windows, stdio notifications are only sent when the next message arrives. |

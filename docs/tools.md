@@ -18,6 +18,7 @@ You provide tools by implementing `Repository\ToolsContainer` and passing it to
 - [Reporting errors from a tool](#reporting-errors-from-a-tool)
 - [Contributing `_meta` to the result](#contributing-_meta-to-the-result)
 - [Reading the request's `_meta`](#reading-the-requests-_meta)
+- [Reporting progress](#reporting-progress)
 - [Pagination](#pagination)
 - [A complete class-based tool](#a-complete-class-based-tool)
 
@@ -371,7 +372,96 @@ final class WhoAmI implements RequireMeta
 
 > If the container returns **the same instance** for every call (a shared service), the
 > injected state stays on the object until the next call overwrites it. Read it only while
-> `__invoke()` runs.
+> `__invoke()` runs. In a server that handles several requests at once in one process, see
+> [Several requests in one process](transports.md#several-requests-in-one-process).
+
+## Reporting progress
+
+A tool object that implements `Contract\RequireProgress` can tell the client how far it is
+while it runs. `Model\ProgressAwareTrait` implements it:
+
+```php
+use Alcedo\Rml\McpServer\Contract\RequireProgress;
+use Alcedo\Rml\McpServer\Model\ProgressAwareTrait;
+
+final class ImportTool implements RequireProgress
+{
+    use ProgressAwareTrait;
+
+    public function __invoke(array $files): string
+    {
+        foreach ($files as $i => $file) {
+            $this->reportProgress($i, count($files), "Importing $file");
+            $this->importer->import($file);
+        }
+
+        return 'Imported ' . count($files) . ' files';
+    }
+}
+```
+
+The total and the message are optional. A report is only sent if the client asked for it with a
+`progressToken` in the request's `_meta`, so the tool can always report. What to know:
+
+- **`progress` must increase.** A report that is not higher than the last one is dropped, as are
+  reports after the tool has ended.
+- **Every other report is sent.** Do not report thousands of small steps one by one.
+- **Over HTTP, the response becomes an event stream** with the first report. The tool then runs
+  while your code reads the response body, so emit the body
+  [piece by piece](subscriptions.md#over-http). If nobody reads it, the tool does not finish. A
+  client whose `Accept` header does not allow `text/event-stream`, or gives it `q=0`, gets the
+  result alone.
+- **The HTTP status is 200 once a report was sent.** An error after that is the last message of
+  the stream. A call that ends without a report is answered as usual.
+- **If the client closes the HTTP stream, the tool stops** at one of its next reports, as MCP
+  requires. `finally` blocks run, `catch` blocks do not. Release locks and roll back transactions
+  in `finally`. Over stdio, a running call cannot be cancelled. Code that emits the body itself and
+  gives up early should call `$body->close()`. Otherwise the tool only stops once nothing holds the
+  response and the transport any more.
+- **Other calls may run while the tool is paused**, if your server keeps several response bodies
+  open in one process. They use the same process-wide state and the same shared connections. So do
+  not report while you have changed such state, for example with `set_error_handler()` or
+  `chdir()`, and do not report inside a transaction on a shared connection: the other calls would
+  write into that transaction, and lose their data if it is rolled back. Report before and after
+  it, or give the tool a connection of its own. With PHP-FPM and stdio, this cannot happen.
+- **The tool has a smaller stack when the client asks for progress.** A fiber's C stack is set by
+  `fiber.stack_size` and is much smaller than that of the main program. Code that PHP runs natively
+  and recursively, such as `json_decode()` or `serialize()` on deeply nested data, gets about a
+  quarter of the depth there. The check of a structured result against the output schema runs in
+  the fiber too. If such data can be deeply nested, raise `fiber.stack_size` in `php.ini`. Too deep
+  data fails with an error (`-32603`), it does not crash PHP.
+- **The tool is paused during a report.** It runs in a PHP `Fiber`, so it must not suspend that
+  fiber itself. Code that waits through an event loop, such as Revolt or Amp, does, and gets a
+  `LogicException`. If it catches that and suspends again, the tool is stopped: the call fails,
+  and its `finally` blocks run. Do not report while an output buffer of the tool (`ob_start()`) is
+  open: over HTTP, it would swallow the event.
+
+Every call runs on its own **copy** of the tool object (`clone`), because another call can start
+while one is paused. What the tool changes in its own properties while it runs, such as a counter
+for its [own rate limit](rate-limiting.md#3-the-tool-decides-itself-selfratelimited), is therefore
+gone afterwards. Objects it refers to are shared as usual. So the tool must be safe to clone:
+
+- **References to itself** still point to the original, for example a closure such as
+  `$this->import(...)` that the constructor stored in a property, or a helper that was given
+  `$this`. Progress reported through them is lost, and they may read the `_meta` or the request
+  state of another client's call. Create them when they are needed, or again in `__clone()`:
+
+  ```php
+  public function __construct()
+  {
+      $this->handlers = ['import' => $this->import(...)];
+  }
+
+  public function __clone()
+  {
+      $this->handlers = ['import' => $this->import(...)];
+  }
+  ```
+- **A destructor** runs after every call, for the copy. If it closes a file or a connection that
+  the constructor opened, the next call finds it closed. Keep such a resource in an object of its
+  own, which closes it: the copies share that object.
+
+A tool that cannot be cloned, because its `__clone()` is private or throws, runs without progress.
 
 ## Pagination
 

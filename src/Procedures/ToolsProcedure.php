@@ -6,8 +6,10 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
 use Alcedo\Rml\McpServer\Contract\McpPrimitive;
 use Alcedo\Rml\McpServer\Contract\McpProcedure;
+use Alcedo\Rml\McpServer\Contract\ProgressTransport;
 use Alcedo\Rml\McpServer\Contract\ProvideMeta;
 use Alcedo\Rml\McpServer\Contract\ProvideRateLimit;
+use Alcedo\Rml\McpServer\Contract\RequireProgress;
 use Alcedo\Rml\McpServer\Contract\SchemaAwareClass;
 use Alcedo\Rml\McpServer\Contract\SelfRateLimited;
 use Alcedo\Rml\McpServer\Contract\ServerAware;
@@ -26,6 +28,8 @@ use Alcedo\Rml\McpServer\Model\ReservedMetaTrait;
 use Alcedo\Rml\McpServer\Model\ResolvesPrimitiveObjectTrait;
 use Alcedo\Rml\McpServer\Model\Server;
 use Alcedo\Rml\McpServer\Model\ServerAwareTrait;
+use Alcedo\Rml\McpServer\Progress\Progress;
+use Alcedo\Rml\McpServer\Progress\ToolRun;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitContext;
 use Alcedo\Rml\McpServer\RateLimit\RateLimitGuard;
 use Alcedo\Rml\McpServer\Repository\ToolsContainer;
@@ -69,6 +73,21 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @var ToolCallValidator|null Checks each call before the tool runs, if set.
      */
     private ?ToolCallValidator $toolCallValidator = null;
+
+    /**
+     * @var ProgressTransport|null Sends the progress tools report, if set.
+     */
+    private ?ProgressTransport $progressTransport = null;
+
+    /**
+     * @var int The number of the last call.
+     */
+    private int $calls = 0;
+
+    /**
+     * @var \WeakMap<RequireProgress, int>|null The call whose state each tool object has.
+     */
+    private ?\WeakMap $wiredFor = null;
 
     /**
      * @var SchemaValidator Validates tool arguments and results against their declared schemas.
@@ -121,6 +140,18 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
     public function setToolCallValidator(?ToolCallValidator $validator): void
     {
         $this->toolCallValidator = $validator;
+    }
+
+    /**
+     * Sets what sends the progress that tools report.
+     *
+     * @param ProgressTransport|null $transport The transport, or null to drop the reports.
+     *
+     * @return void
+     */
+    public function setProgressTransport(?ProgressTransport $transport): void
+    {
+        $this->progressTransport = $transport;
     }
 
     /**
@@ -205,7 +236,8 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @param array $inputResponses The client's answers to a previous round of input requests
      * @param array $_meta Meta data
      *
-     * @return Result
+     * @return Result|ToolRun A {@see ToolRun} if the tool has reported progress to the client and
+     *                        has not ended yet.
      *
      * @throws ErrorException
      */
@@ -215,7 +247,11 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         string $requestState = '',
         array $inputResponses = [],
         array $_meta = []
-    ): Result {
+    ): Result|ToolRun {
+        // Taken before any code of the application runs: that may wait, in an asynchronous host,
+        // and another request may replace them meanwhile. This call would then go unchecked.
+        $validator = $this->toolCallValidator;
+        $progressTransport = $this->progressTransport;
         $meta = $this->getServer()->meta();
         $resolved = false;
         $toolExists = null;
@@ -347,91 +383,255 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             // even for a call that is then denied, so a shared (singleton) tool keeps
             // that denied call's requestState/_meta until its next call overwrites it;
             // only call()'s own flow should read that state.
-            $this->wireMultiRoundTripRequest($this->resolvePrimitiveObject($tool), $inputResponses, $requestState, $_meta);
+            $wire = fn (?object $theTool) => $this->wireMultiRoundTripRequest(
+                $theTool,
+                $inputResponses,
+                $requestState,
+                $_meta
+            );
+            $call = ++$this->calls;
+            $theTool = $this->resolvePrimitiveObject($tool);
+            if ($theTool instanceof RequireProgress) {
+                $this->wiredFor ??= new \WeakMap();
+                $this->wiredFor[$theTool] = $call;
+            }
+            $wire($theTool);
             $this->enforceRateLimit($tool, true, $name, $arguments, $_meta, $meta);
-            $this->validateToolCall($tool, $name, $arguments);
+            $this->validateToolCall($validator, $tool, $name, $arguments);
             $toolInfo = $this->preToolExecution($tool, $name, $arguments);
+            $run = fn (mixed $tool): Result => $this->runTool($tool, $name, $arguments, $toolInfo, $_meta, $meta);
+
+            return $theTool instanceof RequireProgress
+                ? $this->runWithProgress($progressTransport, $tool, $call, $wire, $run, $name, $arguments, $_meta, $meta)
+                : $run($tool);
+        } catch (\Throwable $exception) {
+            return $this->failedCall($exception, $name, $arguments, $meta, $resolved, $toolExists);
+        }
+    }
+
+    /**
+     * Runs a tool that reports progress. If the client asked for it and the transport can send
+     * it, the tool runs in a fiber, so that it can be paused while a report is sent.
+     *
+     * Another call can start during such a pause. The container may return the same object for
+     * it, and would then have this call send its reports, and read the state, of the other client.
+     * So every run gets its own copy, also without progress, so that a tool does not behave
+     * differently then. It is only made here, because rate-limit hooks may count in the tool.
+     *
+     * @param ProgressTransport|null $transport The transport of this call, if it can send progress.
+     * @param mixed $tool The tool resolved from the container: a {@see RequireProgress} object, a
+     *                    pair of one and a method, or a closure made from a method of one.
+     * @param int $call The number of this call.
+     * @param \Closure(?object): void $wire Gives the tool object the state of this call.
+     * @param \Closure(mixed): Result $run Runs it, see {@see self::runTool()}.
+     * @param string $name The tool name.
+     * @param array $arguments The arguments of the call.
+     * @param array $_meta The request's `_meta` bag.
+     * @param array $meta The result's `_meta` bag.
+     *
+     * @return Result|ToolRun The result, or the run if the tool has reported progress. Then the
+     *                        result comes from there.
+     *
+     * @throws \Throwable Whatever the tool raised before its first report, for
+     *                    {@see self::failedCall()}.
+     */
+    private function runWithProgress(
+        ?ProgressTransport $transport,
+        mixed $tool,
+        int $call,
+        \Closure $wire,
+        \Closure $run,
+        string $name,
+        array $arguments,
+        array $_meta,
+        array $meta
+    ): Result|ToolRun {
+        $theTool = $this->resolvePrimitiveObject($tool);
+        $isCloneable = new \ReflectionClass($theTool)->isCloneable();
+        if ($isCloneable) {
             try {
-                $content = $this->isInvokablePrimitive($tool) ? $tool(...$arguments) : $tool;
-            } catch (ToolExecutionException $toolError) {
-                // Explicitly client-facing: a tool execution error is reported in the
-                // result (isError: true) so the model can see and react to it, as MCP
-                // recommends.
-                return new Tool(
-                    'complete',
-                    [$this->prepareContent($toolError->getMessage())],
-                    isError: true,
-                    meta: $meta
-                );
-            } catch (Exception $toolError) {
-                // Any other exception the tool body raises -- its own or one from its
-                // dependencies (a database, cache, HTTP or JSON-RPC client, a service
-                // locator), this package's ErrorException, ValidationException (which
-                // its model constructors and schema validator throw with the offending,
-                // possibly internal, value) or a PSR container exception included -- is
-                // still a tool execution error (isError: true), but its
-                // message may carry infrastructure details, so the client only learns
-                // that the tool failed. Logged to a configured logger only, never to the
-                // error_log() fallback: tools routinely throw these for ordinary,
-                // client-triggerable failures ("not found"), which would otherwise let
-                // any client flood it.
-                $this->logToConfiguredLogger('warning', 'Tool body threw an exception', $name, $toolError);
-
-                return new Tool(
-                    'complete',
-                    [$this->prepareContent(self::GENERIC_TOOL_ERROR_MESSAGE)],
-                    isError: true,
-                    meta: $meta
-                );
-            } catch (Error $bindingError) {
-                // The client's arguments not binding to the tool's parameters (an
-                // unknown named parameter, too few arguments, a wrong argument type) is
-                // the CLIENT's error, not a server fault: report it as INVALID_PARAMS,
-                // with a safe message rather than PHP's own (which names internal
-                // classes and files). Any other \Error from the body is INTERNAL_ERROR.
-                if (!$this->isArgumentBindingError($bindingError)) {
-                    // Raised inside the tool body, which runs on client input (e.g. a
-                    // DivisionByZeroError from a client-supplied 0): logged to a
-                    // configured logger only, so no client can flood the error_log()
-                    // fallback with it.
-                    $this->logToConfiguredLogger('error', 'Tool body raised an internal error', $name, $bindingError);
-                    throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $bindingError, ['tool' => $name]);
-                }
-
-                // Usually a client mistake, but it can also be a server-side mismatch (e.g.
-                // a declared input schema that no longer matches the tool's signature),
-                // so it goes to a configured logger at info level -- never to the
-                // error_log() fallback, which any client could otherwise flood.
-                $this->logToConfiguredLogger('info', 'Tool arguments did not bind to its parameters', $name, $bindingError);
-                throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $bindingError, [
-                    'tool' => $name,
-                    'validation_message' => "The arguments do not match the tool's parameters",
-                ]);
+                $copy = clone $theTool;
+            } catch (\Throwable $exception) {
+                // Its __clone() refuses: as if it were private.
+                $this->logToConfiguredLogger('warning', 'Tool could not be cloned', $name, $exception);
+                $isCloneable = false;
             }
-            if ($content instanceof Result) {
-                // Returned exactly as the tool built it, deliberately without merging
-                // $meta (which may by now carry rate-limit bookkeeping from
-                // enforceRateLimit() above, consumed correctly regardless) into it:
-                // a tool/container that returns its own Result already takes full
-                // control of the response shape, the same way it already bypasses
-                // ProvideMeta's merge via this exact pattern elsewhere in this
-                // codebase (e.g. ResourcesProcedure::read()). The rate limit is still
-                // enforced correctly either way; only the informational _meta
-                // surfacing of the remaining allowance is unavailable on this path --
-                // and, since this bypasses ReservedMetaTrait's filtering too, a tool
-                // taking this path could itself embed a forged com.alcedo-rml/* entry
-                // in its own Result; that is this same, already-accepted tradeoff, not
-                // a new one, since the tool already has unrestricted control over
-                // everything else in a Result it builds and returns itself.
-                $this->assertClientSupportsInputRequests($content, $_meta, ['tool' => $name]);
-
-                return $content;
+        }
+        if ($isCloneable) {
+            $hasOwnState = $this->wiredFor[$theTool] === $call;
+            $theTool = $copy;
+            // Every shape that resolvePrimitiveObject() takes an object from.
+            $tool = match (true) {
+                $tool instanceof \Closure => $tool->bindTo($theTool),
+                is_array($tool) => [$theTool, $tool[1]],
+                default => $theTool,
+            };
+            // The original may have got the state of another call since: the rate limiter and the
+            // container may wait, in an asynchronous host. Only then, because a tool may accept
+            // its state just once, for example if it holds a nonce.
+            if (!$hasOwnState) {
+                $wire($theTool);
             }
-            $preparedContent = $this->prepareContent($content);
-            $isStructuredContent = is_array($content) || (is_object($content) && !($content instanceof ContentBlock));
-            $this->postToolExecution($tool, $name, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
+        }
 
-            return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
+        $token = Progress::tokenFrom($_meta);
+        if (!$isCloneable || $token === null || $transport?->acceptsProgress() !== true) {
+            $theTool->setProgress(new Progress());
+
+            return $run($tool);
+        }
+
+        // Here, because call() may have returned by now.
+        $failed = fn (\Throwable $exception): Result => $this->failedCall(
+            $exception,
+            $name,
+            $arguments,
+            $meta,
+            true,
+            true
+        );
+        $toolRun = new ToolRun($token, static function () use ($run, $tool, $failed): Result {
+            try {
+                return $run($tool);
+            } catch (\Throwable $exception) {
+                return $failed($exception);
+            }
+        }, $failed);
+        $theTool->setProgress($toolRun->progress);
+
+        return $toolRun->start() ?? $toolRun;
+    }
+
+    /**
+     * Invokes the tool and makes the result of what it returns.
+     *
+     * @param mixed $tool The tool resolved from the container.
+     * @param string $name The tool name.
+     * @param array $arguments The arguments of the call.
+     * @param array $toolInfo What {@see self::preToolExecution()} returned.
+     * @param array $_meta The request's `_meta` bag.
+     * @param array $meta The result's `_meta` bag.
+     *
+     * @return Result
+     *
+     * @throws \Throwable Whatever is not a result, for {@see self::failedCall()}.
+     */
+    private function runTool(
+        mixed $tool,
+        string $name,
+        array $arguments,
+        array $toolInfo,
+        array $_meta,
+        array $meta
+    ): Result {
+        try {
+            $content = $this->isInvokablePrimitive($tool) ? $tool(...$arguments) : $tool;
+        } catch (ToolExecutionException $toolError) {
+            // Explicitly client-facing: a tool execution error is reported in the
+            // result (isError: true) so the model can see and react to it, as MCP
+            // recommends.
+            return new Tool(
+                'complete',
+                [$this->prepareContent($toolError->getMessage())],
+                isError: true,
+                meta: $meta
+            );
+        } catch (Exception $toolError) {
+            // Any other exception the tool body raises -- its own or one from its
+            // dependencies (a database, cache, HTTP or JSON-RPC client, a service
+            // locator), this package's ErrorException, ValidationException (which
+            // its model constructors and schema validator throw with the offending,
+            // possibly internal, value) or a PSR container exception included -- is
+            // still a tool execution error (isError: true), but its
+            // message may carry infrastructure details, so the client only learns
+            // that the tool failed. Logged to a configured logger only, never to the
+            // error_log() fallback: tools routinely throw these for ordinary,
+            // client-triggerable failures ("not found"), which would otherwise let
+            // any client flood it.
+            $this->logToConfiguredLogger('warning', 'Tool body threw an exception', $name, $toolError);
+
+            return new Tool(
+                'complete',
+                [$this->prepareContent(self::GENERIC_TOOL_ERROR_MESSAGE)],
+                isError: true,
+                meta: $meta
+            );
+        } catch (Error $bindingError) {
+            // The client's arguments not binding to the tool's parameters (an
+            // unknown named parameter, too few arguments, a wrong argument type) is
+            // the CLIENT's error, not a server fault: report it as INVALID_PARAMS,
+            // with a safe message rather than PHP's own (which names internal
+            // classes and files). Any other \Error from the body is INTERNAL_ERROR.
+            if (!$this->isArgumentBindingError($bindingError)) {
+                // Raised inside the tool body, which runs on client input (e.g. a
+                // DivisionByZeroError from a client-supplied 0): logged to a
+                // configured logger only, so no client can flood the error_log()
+                // fallback with it.
+                $this->logToConfiguredLogger('error', 'Tool body raised an internal error', $name, $bindingError);
+                throw DeliberateErrorException::of(ErrorCodes::INTERNAL_ERROR, $bindingError, ['tool' => $name]);
+            }
+
+            // Usually a client mistake, but it can also be a server-side mismatch (e.g.
+            // a declared input schema that no longer matches the tool's signature),
+            // so it goes to a configured logger at info level -- never to the
+            // error_log() fallback, which any client could otherwise flood.
+            $this->logToConfiguredLogger('info', 'Tool arguments did not bind to its parameters', $name, $bindingError);
+            throw DeliberateErrorException::of(ErrorCodes::INVALID_PARAMS, $bindingError, [
+                'tool' => $name,
+                'validation_message' => "The arguments do not match the tool's parameters",
+            ]);
+        }
+        if ($content instanceof Result) {
+            // Returned exactly as the tool built it, deliberately without merging
+            // $meta (which may by now carry rate-limit bookkeeping from
+            // enforceRateLimit() above, consumed correctly regardless) into it:
+            // a tool/container that returns its own Result already takes full
+            // control of the response shape, the same way it already bypasses
+            // ProvideMeta's merge via this exact pattern elsewhere in this
+            // codebase (e.g. ResourcesProcedure::read()). The rate limit is still
+            // enforced correctly either way; only the informational _meta
+            // surfacing of the remaining allowance is unavailable on this path --
+            // and, since this bypasses ReservedMetaTrait's filtering too, a tool
+            // taking this path could itself embed a forged com.alcedo-rml/* entry
+            // in its own Result; that is this same, already-accepted tradeoff, not
+            // a new one, since the tool already has unrestricted control over
+            // everything else in a Result it builds and returns itself.
+            $this->assertClientSupportsInputRequests($content, $_meta, ['tool' => $name]);
+
+            return $content;
+        }
+        $preparedContent = $this->prepareContent($content);
+        $isStructuredContent = is_array($content) || (is_object($content) && !($content instanceof ContentBlock));
+        $this->postToolExecution($tool, $name, $isStructuredContent ? $content : $preparedContent, $toolInfo, $meta);
+
+        return new Tool('complete', [$preparedContent], $isStructuredContent ? $content : null, false, $meta);
+    }
+
+    /**
+     * Classifies what was raised during a call: what the client may see of it, and where it is
+     * logged.
+     *
+     * @param \Throwable $exception What was raised.
+     * @param string $name The tool name.
+     * @param array $arguments The arguments of the call.
+     * @param array $meta The result's `_meta` bag.
+     * @param bool $resolved Whether the container had returned the tool by then.
+     * @param bool|null $toolExists Whether the tool is registered, or null if not asked yet.
+     *
+     * @return Tool The result for a failure that is reported as one.
+     *
+     * @throws ErrorException For any other failure.
+     */
+    private function failedCall(
+        \Throwable $exception,
+        string $name,
+        array $arguments,
+        array $meta,
+        bool $resolved,
+        ?bool $toolExists
+    ): Tool {
+        try {
+            throw $exception;
         } catch (DeliberateErrorException $exception) {
             // Composed by this package (rate limiting, argument binding and input
             // validation, resolution, internal errors): passed to the client as-is.
@@ -789,6 +989,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * Has the transport check the call, if it needs to. Runs after the rate limiter, like
      * the validation of the arguments, so that a rejected call is counted too.
      *
+     * @param ToolCallValidator|null $validator The transport of this call, if it checks calls.
      * @param mixed $tool The tool resolved from the container.
      * @param string $name The tool name.
      * @param array $arguments The arguments of the call.
@@ -798,9 +999,13 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
      * @throws DeliberateErrorException HEADER_MISMATCH if the check fails, INTERNAL_ERROR if
      *                                  the tool's schema cannot be found out.
      */
-    private function validateToolCall(mixed $tool, string $name, array $arguments): void
-    {
-        if ($this->toolCallValidator === null) {
+    private function validateToolCall(
+        ?ToolCallValidator $validator,
+        mixed $tool,
+        string $name,
+        array $arguments
+    ): void {
+        if ($validator === null) {
             return;
         }
 
@@ -823,7 +1028,7 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         }
 
         try {
-            $this->toolCallValidator->validateToolCall($arguments, is_array($schema) ? $schema : []);
+            $validator->validateToolCall($arguments, is_array($schema) ? $schema : []);
         } catch (HeaderMismatchException $exception) {
             throw DeliberateErrorException::of(
                 McpErrorCodes::HEADER_MISMATCH,

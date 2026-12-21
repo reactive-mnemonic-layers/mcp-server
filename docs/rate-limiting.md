@@ -133,6 +133,11 @@ The store and the key resolver are **not** used for such a tool. A
 `isError` result with your message. A JSON-RPC `ErrorException` thrown there keeps its
 code.
 
+> If the tool also [reports progress](tools.md#reporting-progress), it runs on a copy of itself. A
+> counter that it raises **while it runs** must then be in an object or store that it refers to,
+> like `$this->quota` above. In a property of the tool, such as `$this->used++`, it would be lost,
+> and the limit never reached. `checkRateLimit()` itself is called on the original.
+
 ### 4. The server default
 
 `Server::$defaultRateLimit` applies to every tool that declares nothing.

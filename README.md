@@ -23,6 +23,7 @@ builds results, sanitizes errors and limits request rates.
   `Mcp-Name` headers.
 - **Subscriptions**: clients receive change notifications over an open stream, on both
   transports.
+- **Progress**: a tool can report how far it is while it runs, on both transports.
 - **Tools**: closures, invokable objects, `[object, 'method']` and static-method callables, or
   static content. Optional input/output **JSON Schema validation**, structured content,
   annotations, icons and `_meta`.
@@ -151,7 +152,7 @@ The full documentation is in [`docs/`](docs/README.md).
 | Guide | What it covers |
 |-------|----------------|
 | [Getting started](docs/getting-started.md) | Installation, wiring a server, running it over stdio and HTTP, connecting a client |
-| [Tools](docs/tools.md) | Tool descriptors, the callable shapes that run, schemas, return values, errors, `_meta` |
+| [Tools](docs/tools.md) | Tool descriptors, the callable shapes that run, schemas, return values, errors, `_meta`, progress |
 | [Prompts](docs/prompts.md) | Prompt definitions, arguments, message templates, content types, custom prompts |
 | [Resources](docs/resources.md) | Resources, templates, reading contents, not-found handling, caching hints |
 | [Completions](docs/completions.md) | Argument autocompletion for prompts and resource templates |

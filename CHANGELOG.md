@@ -3,6 +3,23 @@
 Notable changes to `alcedo-rml/mcp-server`. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+### Added
+
+- A tool can report progress while it runs: implement `Contract\RequireProgress`. The client gets
+  `notifications/progress` if it sent a `progressToken`. Over HTTP, the response is an event stream
+  then. Other tools are not affected. A custom transport can support it by implementing the new
+  `Contract\ProgressTransport`. See [Reporting progress](docs/tools.md#reporting-progress)
+  ([#70](https://github.com/reactive-mnemonic-layers/mcp-server/issues/70)).
+
+### Documentation
+
+- `handle()` calls on shared objects must not overlap in a server that handles several requests at
+  once in one process, such as Swoole, Revolt or Amp: one client's call could get the request data
+  of another. This also applies to 1.0.0. PHP-FPM and stdio are not affected. See
+  [Several requests in one process](docs/transports.md#several-requests-in-one-process).
+
 ## 1.0.0 - 2026-12-20
 
 The first stable release.

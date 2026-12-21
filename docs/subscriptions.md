@@ -159,6 +159,8 @@ while (!$body->eof()) {
 }
 ```
 
+The same loop sends the [progress of tools](tools.md#reporting-progress).
+
 Code that reads the whole body first, such as `echo $body`, never sends anything. In a
 framework, run the same loop in its streamed response. In Symfony and Laravel:
 

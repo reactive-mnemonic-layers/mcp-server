@@ -8,6 +8,7 @@ use Alcedo\Rml\JsonRpc\DTO\ErrorCodes;
 use Alcedo\Rml\JsonRpc\DTO\Request;
 use Alcedo\Rml\JsonRpc\DTO\Response;
 use Alcedo\Rml\JsonRpc\Exception\ErrorException;
+use Alcedo\Rml\McpServer\Contract\ProgressTransport;
 use Alcedo\Rml\McpServer\Contract\StreamingTransport;
 use Alcedo\Rml\McpServer\Contract\ToolCallValidator;
 use Alcedo\Rml\McpServer\Exception\BatchRequestNotSupportedException;
@@ -19,6 +20,7 @@ use Alcedo\Rml\McpServer\Exception\OutputWriteFailedException;
 use Alcedo\Rml\McpServer\Exception\ProcedureException;
 use Alcedo\Rml\McpServer\McpErrorCodes;
 use Alcedo\Rml\McpServer\Model\Notification;
+use Alcedo\Rml\McpServer\Progress\ToolRun;
 use Alcedo\Rml\McpServer\Subscription\Subscription;
 use Alcedo\Rml\McpServer\Transport\Validation\AcceptHeaderValidator;
 use Alcedo\Rml\McpServer\Transport\Validation\ContentTypeValidator;
@@ -34,10 +36,10 @@ use Psr\Log\LogLevel;
 /**
  * Transport that reads MCP requests from a PSR-7 HTTP request body and
  * writes responses to a PSR-7 HTTP response body. The response to
- * "subscriptions/listen" gets a body that produces Server-Sent Events while it
- * is read (see {@see EventStream}).
+ * "subscriptions/listen", and to a tool that reports progress, gets a body that produces
+ * Server-Sent Events while it is read (see {@see EventStream}).
  */
-class HttpTransport extends BaseTransport implements StreamingTransport, ToolCallValidator
+class HttpTransport extends BaseTransport implements StreamingTransport, ProgressTransport, ToolCallValidator
 {
     private const string HEADER_PROTOCOL_VERSION = 'MCP-Protocol-Version';
 
@@ -383,10 +385,79 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
     {
         new AcceptHeaderValidator(['text/event-stream'])->validate($this->input);
 
+        $this->openEventStream($subscription);
+        $this->log('Subscription opened');
+    }
+
+    /**
+     * @return bool Whether the client accepts an event stream. If not, it gets the result alone.
+     */
+    public function acceptsProgress(): bool
+    {
+        // Exactly, unlike the request validation: a client that gets an event stream it refused,
+        // with "q=0", cannot read the response at all.
+        $accept = $this->input->getHeaderLine('Accept');
+        if (trim($accept) === '') {
+            return true;
+        }
+
+        // The most specific range that matches decides.
+        $specificity = 0;
+        $quality = 0.0;
+        foreach (explode(',', $accept) as $range) {
+            $parameters = explode(';', $range);
+            $matches = match (strtolower(trim(array_shift($parameters)))) {
+                'text/event-stream' => 3,
+                'text/*' => 2,
+                '*/*' => 1,
+                default => 0,
+            };
+            if ($matches <= $specificity) {
+                continue;
+            }
+
+            $specificity = $matches;
+            $quality = 1.0;
+            foreach ($parameters as $parameter) {
+                [$key, $value] = array_map(trim(...), explode('=', $parameter, 2)) + [1 => ''];
+                if (strtolower($key) === 'q') {
+                    // A malformed weight counts as a refusal.
+                    $quality = is_numeric($value) ? (float) $value : 0.0;
+                }
+            }
+        }
+
+        return $quality > 0;
+    }
+
+    /**
+     * Makes the HTTP response an event stream that carries the reports of the tool and the
+     * response. The tool goes on while the body of {@see self::getOutput()} is read.
+     *
+     * @param ToolRun $run The tool, paused at its first report.
+     *
+     * @return void
+     */
+    public function sendProgress(ToolRun $run): void
+    {
+        $this->openEventStream($run);
+        $this->log('Event stream opened for a tool that reports progress');
+    }
+
+    /**
+     * @param Subscription|ToolRun $source Where the messages come from.
+     *
+     * @return void
+     */
+    private function openEventStream(Subscription|ToolRun $source): void
+    {
         // By default PHP stops the script when it finds the client gone, without the
-        // subscription releasing what it holds. The stream notices and ends instead.
+        // source releasing what it holds. The stream notices and ends instead.
         ignore_user_abort(true);
 
+        // A copy, because this transport keeps the stream: with a reference back, it would not be
+        // destroyed, and the source not stopped, when the response is dropped.
+        $encoder = clone $this;
         $this->output = $this->output
             ->withStatus(200)
             ->withoutHeader('Content-Length')
@@ -395,13 +466,12 @@ class HttpTransport extends BaseTransport implements StreamingTransport, ToolCal
             // Keeps reverse proxies such as nginx from holding events back.
             ->withHeader('X-Accel-Buffering', 'no')
             ->withBody(new EventStream(
-                $subscription,
-                fn (Notification|Response $message): ?string => $message instanceof Response
-                    ? $this->encodeResponse($message)
-                    : $this->encodeNotification($message),
+                $source,
+                static fn (Notification|Response $message): ?string => $message instanceof Response
+                    ? $encoder->encodeResponse($message)
+                    : $encoder->encodeNotification($message),
                 $this->keepAliveMs
             ));
-        $this->log('Subscription opened');
     }
 
     /**
