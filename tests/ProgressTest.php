@@ -704,6 +704,37 @@ class ProgressTest extends TestCase
         self::assertStringContainsString('cannot suspend', $this->logger->records[0][2]['exception']->getMessage());
     }
 
+    /**
+     * As code that retries whatever fails, such as an event loop.
+     */
+    public function testAToolThatSuspendsAgainIsStopped(): void
+    {
+        $steps = [];
+        $body = $this->http(function (Progress $progress) use (&$steps): string {
+            $progress->report(1);
+            try {
+                while (true) {
+                    try {
+                        \Fiber::suspend('waiting');
+                        break;
+                    } catch (\Throwable) {
+                        $steps[] = 'caught';
+                    }
+                }
+            } finally {
+                $steps[] = 'cleaned up';
+            }
+
+            return 'done';
+        })->getBody();
+
+        $last = $this->events($body->getContents())[1];
+
+        self::assertTrue($last['result']['isError']);
+        self::assertSame(['caught', 'cleaned up'], $steps);
+        self::assertStringContainsString('again', $this->logger->records[0][2]['exception']->getMessage());
+    }
+
     public function testANotificationGetsNoReports(): void
     {
         $output = fopen('php://memory', 'w+');

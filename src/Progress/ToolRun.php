@@ -59,8 +59,11 @@ final class ToolRun
     /**
      * @param int|string $token The client's progress token.
      * @param Closure(): Result $task Runs the tool.
+     * @param (Closure(Throwable): Result)|null $failed Makes the result of a tool that had to be
+     *                                                  stopped, or throws. Without it, the reason
+     *                                                  is thrown.
      */
-    public function __construct(int|string $token, Closure $task)
+    public function __construct(int|string $token, Closure $task, private readonly ?Closure $failed = null)
     {
         $this->fiber = new Fiber($task);
         $this->progress = new Progress($token, $this->add(...));
@@ -152,6 +155,16 @@ final class ToolRun
     {
         $this->ended = true;
         $this->reports = [];
+        $this->stop();
+    }
+
+    /**
+     * Destroys the fiber, so that the `finally` blocks of the tool run.
+     *
+     * @return void
+     */
+    private function stop(): void
+    {
         // First, since a fiber that is being destroyed cannot be paused by a report.
         $this->progress->close();
         try {
@@ -193,11 +206,23 @@ final class ToolRun
         $fiber = $this->fiber;
         try {
             $reason = $fiber->isStarted() ? $fiber->resume() : $fiber->start();
-            while (!$fiber->isTerminated() && $reason !== $this) {
+            if (!$fiber->isTerminated() && $reason !== $this) {
                 // Whoever was to resume it, such as an event loop, is not what gets control here.
                 $reason = $fiber->throw(new LogicException(
                     'A tool that reports progress cannot suspend its own fiber'
                 ));
+            }
+            if (!$fiber->isTerminated() && $reason !== $this) {
+                // It caught that and suspended again. Telling it once more could go on forever.
+                unset($fiber);
+                $this->stop();
+                $reason = new LogicException(
+                    'A tool that reports progress suspended its own fiber again, and was stopped'
+                );
+                $failed = $this->failed;
+                $this->outcome = static fn (): Result => $failed !== null ? $failed($reason) : throw $reason;
+
+                return;
             }
             if (!$fiber->isTerminated()) {
                 return;

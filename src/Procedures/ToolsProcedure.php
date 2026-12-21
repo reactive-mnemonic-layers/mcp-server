@@ -481,14 +481,22 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
             return $run($tool);
         }
 
-        $toolRun = new ToolRun($token, function () use ($run, $tool, $name, $arguments, $meta): Result {
+        // Here, because call() may have returned by now.
+        $failed = fn (\Throwable $exception): Result => $this->failedCall(
+            $exception,
+            $name,
+            $arguments,
+            $meta,
+            true,
+            true
+        );
+        $toolRun = new ToolRun($token, static function () use ($run, $tool, $failed): Result {
             try {
                 return $run($tool);
             } catch (\Throwable $exception) {
-                // Here, because call() may have returned by now.
-                return $this->failedCall($exception, $name, $arguments, $meta, true, true);
+                return $failed($exception);
             }
-        });
+        }, $failed);
         $theTool->setProgress($toolRun->progress);
 
         return $toolRun->start() ?? $toolRun;
