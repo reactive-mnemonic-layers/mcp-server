@@ -124,7 +124,26 @@ class ProgressTest extends TestCase
             'huge number' => [['progressToken' => 1e300], $both],
             'list' => [['progressToken' => ['a']], $both],
             'client without event streams' => [['progressToken' => 'a'], 'application/json'],
+            'event streams refused' => [['progressToken' => 'a'], 'application/json, text/event-stream;q=0'],
+            'refused with spaces' => [['progressToken' => 'a'], 'application/json, text/event-stream ; Q = 0.000'],
+            'text refused' => [['progressToken' => 'a'], 'application/json, text/*;q=0'],
+            'malformed weight' => [['progressToken' => 'a'], 'application/json, text/event-stream;q=x'],
+            'other text type' => [['progressToken' => 'a'], 'application/json, text/plain'],
+            'only a more general range' => [['progressToken' => 'a'], 'application/json, text/event-stream;q=0, */*'],
         ];
+    }
+
+    #[TestWith(['application/json, text/event-stream'])]
+    #[TestWith(['application/json, TEXT/Event-Stream;q=0.5'])]
+    #[TestWith(['application/json, text/*'])]
+    #[TestWith(['application/json, */*'])]
+    #[TestWith(['application/json;q=0.9, text/*;q=0, text/event-stream'])]
+    #[TestWith(['application/json, text/event-stream;charset=utf-8;q=1'])]
+    public function testAClientThatAcceptsEventStreamsGetsProgress(string $accept): void
+    {
+        $response = $this->http(fn (Progress $progress): string => [$progress->report(1), 'done'][1], accept: $accept);
+
+        self::assertSame('text/event-stream', $response->getHeaderLine('Content-Type'));
     }
 
     #[DataProvider('withoutProgress')]
@@ -537,6 +556,21 @@ class ProgressTest extends TestCase
         $tool = new class (fn (Progress $progress): string => [$progress->report(1), 'done'][1]) extends ProgressTool {
             private function __clone()
             {
+            }
+        };
+
+        $response = $this->http($tool);
+
+        self::assertSame('application/json', $response->getHeaderLine('Content-Type'));
+        self::assertSame('done', json_decode((string) $response->getBody(), true)['result']['content'][0]['text']);
+    }
+
+    public function testAToolThatRefusesToBeClonedRunsWithoutProgress(): void
+    {
+        $tool = new class (fn (Progress $progress): string => [$progress->report(1), 'done'][1]) extends ProgressTool {
+            public function __clone()
+            {
+                throw new \LogicException('One instance only');
             }
         };
 

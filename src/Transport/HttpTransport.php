@@ -394,13 +394,40 @@ class HttpTransport extends BaseTransport implements StreamingTransport, Progres
      */
     public function acceptsProgress(): bool
     {
-        try {
-            new AcceptHeaderValidator(['text/event-stream'])->validate($this->input);
-        } catch (NotAcceptableException) {
-            return false;
+        // Exactly, unlike the request validation: a client that gets an event stream it refused,
+        // with "q=0", cannot read the response at all.
+        $accept = $this->input->getHeaderLine('Accept');
+        if (trim($accept) === '') {
+            return true;
         }
 
-        return true;
+        // The most specific range that matches decides.
+        $specificity = 0;
+        $quality = 0.0;
+        foreach (explode(',', $accept) as $range) {
+            $parameters = explode(';', $range);
+            $matches = match (strtolower(trim(array_shift($parameters)))) {
+                'text/event-stream' => 3,
+                'text/*' => 2,
+                '*/*' => 1,
+                default => 0,
+            };
+            if ($matches <= $specificity) {
+                continue;
+            }
+
+            $specificity = $matches;
+            $quality = 1.0;
+            foreach ($parameters as $parameter) {
+                [$key, $value] = array_map(trim(...), explode('=', $parameter, 2)) + [1 => ''];
+                if (strtolower($key) === 'q') {
+                    // A malformed weight counts as a refusal.
+                    $quality = is_numeric($value) ? (float) $value : 0.0;
+                }
+            }
+        }
+
+        return $quality > 0;
     }
 
     /**

@@ -449,8 +449,17 @@ final class ToolsProcedure implements McpProcedure, ServerAware, McpPrimitive
         $theTool = $this->resolvePrimitiveObject($tool);
         $isCloneable = new \ReflectionClass($theTool)->isCloneable();
         if ($isCloneable) {
+            try {
+                $copy = clone $theTool;
+            } catch (\Throwable $exception) {
+                // Its __clone() refuses: as if it were private.
+                $this->logToConfiguredLogger('warning', 'Tool could not be cloned', $name, $exception);
+                $isCloneable = false;
+            }
+        }
+        if ($isCloneable) {
             $hasOwnState = $this->wiredFor[$theTool] === $call;
-            $theTool = clone $theTool;
+            $theTool = $copy;
             // Every shape that resolvePrimitiveObject() takes an object from.
             $tool = match (true) {
                 $tool instanceof \Closure => $tool->bindTo($theTool),

@@ -409,7 +409,8 @@ The total and the message are optional. A report is only sent if the client aske
 - **Over HTTP, the response becomes an event stream** with the first report. The tool then runs
   while your code reads the response body, so emit the body
   [piece by piece](subscriptions.md#over-http). If nobody reads it, the tool does not finish. A
-  client whose `Accept` header does not allow `text/event-stream` gets the result alone.
+  client whose `Accept` header does not allow `text/event-stream`, or gives it `q=0`, gets the
+  result alone.
 - **The HTTP status is 200 once a report was sent.** An error after that is the last message of
   the stream. A call that ends without a report is answered as usual.
 - **If the client closes the HTTP stream, the tool stops** at one of its next reports, as MCP
@@ -423,6 +424,12 @@ The total and the message are optional. A report is only sent if the client aske
   `chdir()`, and do not report inside a transaction on a shared connection: the other calls would
   write into that transaction, and lose their data if it is rolled back. Report before and after
   it, or give the tool a connection of its own. With PHP-FPM and stdio, this cannot happen.
+- **The tool has a smaller stack when the client asks for progress.** A fiber's C stack is set by
+  `fiber.stack_size` and is much smaller than that of the main program. Code that PHP runs natively
+  and recursively, such as `json_decode()` or `serialize()` on deeply nested data, gets about a
+  quarter of the depth there. The check of a structured result against the output schema runs in
+  the fiber too. If such data can be deeply nested, raise `fiber.stack_size` in `php.ini`. Too deep
+  data fails with an error (`-32603`), it does not crash PHP.
 - **The tool is paused during a report.** It runs in a PHP `Fiber`, so it must not suspend that
   fiber itself. Code that waits through an event loop, such as Revolt or Amp, does, and gets a
   `LogicException`. Do not report while an output buffer of the tool (`ob_start()`) is open: over
@@ -453,7 +460,7 @@ gone afterwards. Objects it refers to are shared as usual. So the tool must be s
   the constructor opened, the next call finds it closed. Keep such a resource in an object of its
   own, which closes it: the copies share that object.
 
-A tool that cannot be cloned, because its `__clone()` is private, runs without progress.
+A tool that cannot be cloned, because its `__clone()` is private or throws, runs without progress.
 
 ## Pagination
 
