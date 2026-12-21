@@ -432,8 +432,9 @@ The total and the message are optional. A report is only sent if the client aske
   data fails with an error (`-32603`), it does not crash PHP.
 - **The tool is paused during a report.** It runs in a PHP `Fiber`, so it must not suspend that
   fiber itself. Code that waits through an event loop, such as Revolt or Amp, does, and gets a
-  `LogicException`. Do not report while an output buffer of the tool (`ob_start()`) is open: over
-  HTTP, it would swallow the event.
+  `LogicException`. If it catches that and suspends again, the tool is stopped: the call fails,
+  and its `finally` blocks run. Do not report while an output buffer of the tool (`ob_start()`) is
+  open: over HTTP, it would swallow the event.
 
 Every call runs on its own **copy** of the tool object (`clone`), because another call can start
 while one is paused. What the tool changes in its own properties while it runs, such as a counter
